@@ -15,20 +15,25 @@ import java.io.File
 /** Cari kedudukan teks dalam halaman PDF (untuk "screenshot" bahagian yang ditukar). */
 object PdfLocator {
 
-    class PageText(val text: String, val boxes: List<RectF>, val width: Float)
+    class PageText(val text: String, val boxes: List<RectF>, val width: Float, val sizes: List<Float> = emptyList(), val height: Float = 0f)
+
+    /** Satu baris teks yang dijumpai: kotak (koordinat atas-kiri, unit point) + saiz fon asal. */
+    class LineBox(val rect: RectF, val fontSize: Float)
 
     private class Collector : PDFTextStripper() {
         val sb = StringBuilder()
         val boxes = mutableListOf<RectF>()
+        val sizes = mutableListOf<Float>()
 
         override fun writeString(text: String?, textPositions: MutableList<TextPosition>?) {
             textPositions?.forEach { tp ->
                 val u = tp.unicode ?: return@forEach
                 val top = tp.yDirAdj - tp.heightDir * 1.25f
                 val box = RectF(tp.xDirAdj, top, tp.xDirAdj + tp.widthDirAdj, tp.yDirAdj + tp.heightDir * 0.3f)
-                for (ch in u) { sb.append(ch); boxes += box }
+                val fs = tp.fontSizeInPt.takeIf { it > 0f } ?: tp.heightDir * 1.4f
+                for (ch in u) { sb.append(ch); boxes += box; sizes += fs }
             }
-            sb.append(' '); boxes += RectF()
+            sb.append(' '); boxes += RectF(); sizes += 0f
         }
     }
 
@@ -42,7 +47,8 @@ object PdfLocator {
                 c.startPage = pg
                 c.endPage = pg
                 c.getText(pd)
-                out[pg] = PageText(c.sb.toString(), c.boxes.toList(), pd.getPage(pg - 1).mediaBox.width)
+                val mb = pd.getPage(pg - 1).mediaBox
+                out[pg] = PageText(c.sb.toString(), c.boxes.toList(), mb.width, c.sizes.toList(), mb.height)
             }
         }
         return out
@@ -62,25 +68,54 @@ object PdfLocator {
         return sb.toString() to map.toIntArray()
     }
 
-    fun find(pt: PageText, query: String): RectF? {
+    /** Indeks aksara asal (dalam pt.text) yang sepadan dengan [query]; null jika tidak dijumpai. */
+    private fun matchIndices(pt: PageText, query: String, allowPartial: Boolean): List<Int>? {
         val (norm, map) = normalize(pt.text)
         val q = normalize(query).first.trim()
         if (q.isEmpty()) return null
         var i = norm.indexOf(q, ignoreCase = true)
         var len = q.length
-        if (i < 0 && q.length > 25) {
+        if (i < 0 && allowPartial && q.length > 25) {
             val q2 = q.take(25)
             i = norm.indexOf(q2, ignoreCase = true); len = q2.length
         }
         if (i < 0) return null
+        return (i until minOf(i + len, map.size)).map { map[it] }
+    }
+
+    fun find(pt: PageText, query: String): RectF? {
+        val idx = matchIndices(pt, query, true) ?: return null
         val u = RectF()
         var any = false
-        for (k in i until minOf(i + len, map.size)) {
-            val bx = pt.boxes.getOrNull(map[k]) ?: continue
+        for (k in idx) {
+            val bx = pt.boxes.getOrNull(k) ?: continue
             if (bx.width() <= 0f) continue
             if (!any) { u.set(bx); any = true } else u.union(bx)
         }
         return if (any) u else null
+    }
+
+    /** Kotak bagi setiap baris yang diliputi [query] (padanan penuh sahaja). */
+    fun findLines(pt: PageText, query: String): List<LineBox>? {
+        val idx = matchIndices(pt, query, false) ?: return null
+        val lines = mutableListOf<LineBox>()
+        var cur: RectF? = null
+        var curSize = 0f
+        for (k in idx) {
+            val bx = pt.boxes.getOrNull(k) ?: continue
+            if (bx.width() <= 0f) continue
+            val fs = pt.sizes.getOrNull(k) ?: 0f
+            val c = cur
+            val sameLine = c != null && kotlin.math.abs(bx.centerY() - c.centerY()) < c.height() * 0.5f && bx.left >= c.left - 2f
+            if (c == null || !sameLine) {
+                if (c != null) lines += LineBox(RectF(c), curSize)
+                cur = RectF(bx); curSize = fs
+            } else {
+                c.union(bx); if (fs > curSize) curSize = fs
+            }
+        }
+        cur?.let { lines += LineBox(RectF(it), curSize) }
+        return lines.ifEmpty { null }
     }
 }
 

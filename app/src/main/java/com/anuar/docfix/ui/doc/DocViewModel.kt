@@ -1,7 +1,6 @@
 package com.anuar.docfix.ui.doc
 
 import android.app.Application
-import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Base64
 import androidx.compose.runtime.getValue
@@ -17,7 +16,6 @@ import com.anuar.docfix.data.ClaudeException
 import com.anuar.docfix.data.Prefs
 import com.anuar.docfix.data.str
 import com.anuar.docfix.doc.*
-import com.anuar.docfix.image.ChangeSnapshot
 import com.anuar.docfix.util.FileUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -118,7 +116,7 @@ class DocViewModel(app: Application) : AndroidViewModel(app) {
         if (mode == CheckMode.RUJUKAN) { runRefFix(); return }
         if (mode == CheckMode.QUICK) {
             if (blocks.isEmpty()) { message = "Tiada teks untuk disemak. Guna semakan AI dahulu."; return }
-            val found = QuickCheck.run(blocks.toList()) { nextId++ }
+            val found = QuickCheck.run(blocks.toList(), { nextId++ }, d.type == DocType.PDF)
             comments.removeAll { it.status == CommentStatus.PENDING && it.source == "PANTAS" }
             comments.addAll(found)
             message = if (found.isEmpty()) "Semakan pantas: tiada isu asas dijumpai." else "Semakan pantas: ${found.size} isu dijumpai."
@@ -211,15 +209,7 @@ class DocViewModel(app: Application) : AndroidViewModel(app) {
                 if (refText != null && refText.isBlank()) throw Exception("Dokumen komen tiada teks yang boleh dibaca.")
                 content.put(ClaudeClient.text(Prompts.extractComments(r.name, refText)))
                 val rawList = client.send("Anda pembantu yang mengekstrak komen semakan dokumen dengan tepat dan lengkap.", content, 16000)
-                val listJson = ClaudeClient.parseJsonLenient(rawList)
-                val arr = (listJson as? JSONObject)?.optJSONArray("comments") ?: (listJson as? JSONArray) ?: JSONArray()
-                val refs = mutableListOf<RefComment>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    val t = o.str("text")
-                    if (t.isBlank()) continue
-                    refs += RefComment(o.str("ref").ifBlank { "${i + 1}" }, o.str("location"), t)
-                }
+                val refs = parseCommentList(rawList)
                 if (refs.isEmpty()) throw Exception("Tiada komen dijumpai dalam dokumen Skrin 2.")
 
                 // LANGKAH 2: baiki ikut kumpulan kecil komen (elak jawapan terpotong)
@@ -280,6 +270,31 @@ class DocViewModel(app: Application) : AndroidViewModel(app) {
                 busy = null
             }
         }
+    }
+
+    /** Baca senarai komen format "@@KOMEN n | lokasi" (kalis ralat petikan & jawapan terpotong). */
+    private fun parseCommentList(raw: String): List<RefComment> {
+        val header = Regex("(?m)^\\s*@@\\s*KOMEN\\s*([^|\\n]*?)\\s*(?:\\|\\s*(.*))?$")
+        val ms = header.findAll(raw).toList()
+        val out = mutableListOf<RefComment>()
+        ms.forEachIndexed { i, m ->
+            val end = if (i + 1 < ms.size) ms[i + 1].range.first else raw.length
+            val body = raw.substring(m.range.last + 1, end).trim()
+            if (body.isNotEmpty()) {
+                out += RefComment(m.groupValues[1].trim().trimEnd('.').ifBlank { "${i + 1}" }, m.groupValues[2].trim(), body)
+            }
+        }
+        if (out.isNotEmpty()) return out
+        // sandaran: jika Claude tetap jawab JSON
+        return try {
+            val j = ClaudeClient.parseJsonLenient(raw)
+            val arr = (j as? JSONObject)?.optJSONArray("comments") ?: (j as? JSONArray) ?: JSONArray()
+            (0 until arr.length()).mapNotNull { k ->
+                val o = arr.optJSONObject(k) ?: return@mapNotNull null
+                val t = o.str("text")
+                if (t.isBlank()) null else RefComment(o.str("ref").ifBlank { "${k + 1}" }, o.str("location"), t)
+            }
+        } catch (_: Exception) { emptyList() }
     }
 
     private suspend fun fixBatch(
@@ -430,9 +445,9 @@ class DocViewModel(app: Application) : AndroidViewModel(app) {
             if (!silent) message = "Teks asal tidak dijumpai (mungkin sudah diubah). Tekan blok untuk edit manual."
             return false
         }
-        val newText = b.text.substring(0, pos) + c.suggestion + b.text.substring(pos + c.original.length)
-        blocks[bi] = b.copy(text = newText)
-        comments[i] = c.copy(status = CommentStatus.ACCEPTED, beforeText = b.text, afterText = newText)
+        blocks[bi] = b.copy(text = b.text.substring(0, pos) + c.suggestion + b.text.substring(pos + c.original.length))
+        comments[i] = c.copy(status = CommentStatus.ACCEPTED)
+        if (!silent) checkComplete()
         return true
     }
 
@@ -511,59 +526,6 @@ class DocViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun report(): String = DocExporter.report(doc!!, blocks.toList(), comments.toList(), summary)
-
-    // ------------------------------------------------------------------ SCREENSHOT PINDAAN
-    var snapshotPreview by mutableStateOf<Pair<String, Bitmap>?>(null)
-
-    private fun changeItem(c: DocComment): ChangeSnapshot.Item? {
-        if (c.original.isEmpty()) return null
-        val blk = blocks.firstOrNull { it.id == c.blockId }
-        val before: String
-        val after: String
-        if (c.status == CommentStatus.ACCEPTED && c.beforeText.isNotEmpty()) {
-            before = c.beforeText; after = c.afterText
-        } else {
-            val b = blk ?: return null
-            var pos = b.text.indexOf(c.original)
-            if (pos < 0) pos = b.text.indexOf(c.original, ignoreCase = true)
-            if (pos < 0) return null
-            before = b.text
-            after = b.text.substring(0, pos) + c.suggestion + b.text.substring(pos + c.original.length)
-        }
-        val tag = if (c.ref.isNotEmpty()) "KOMEN #${c.ref}" else c.category
-        val status = when (c.status) {
-            CommentStatus.ACCEPTED -> "DITERIMA"
-            CommentStatus.REJECTED -> "DITOLAK"
-            CommentStatus.PENDING -> "CADANGAN"
-        }
-        return ChangeSnapshot.Item(
-            title = "$tag · ${blk?.label ?: ""} · $status",
-            docName = doc?.name ?: "",
-            comment = c.explanation,
-            action = c.action,
-            before = before, after = after, original = c.original, suggestion = c.suggestion
-        )
-    }
-
-    fun showSnapshot(c: DocComment) {
-        val item = changeItem(c) ?: run { message = "Tiada perubahan teks untuk ditangkap bagi item ini."; return }
-        viewModelScope.launch {
-            val bmp = withContext(Dispatchers.Default) { ChangeSnapshot.render(item) }
-            val tag = if (c.ref.isNotEmpty()) "komen_${c.ref}" else "pindaan_${c.id}"
-            snapshotPreview = "${doc?.name?.substringBeforeLast('.') ?: "dokumen"}_${tag}_${c.id}.png" to bmp
-        }
-    }
-
-    fun evidenceName(): String = (doc?.name?.substringBeforeLast('.') ?: "dokumen") + "_bukti_pembetulan.pdf"
-
-    suspend fun evidencePdf(): ByteArray {
-        val items = comments.filter { it.status == CommentStatus.ACCEPTED && it.original.isNotEmpty() }
-            .sortedWith(compareBy({ it.ref.toIntOrNull() ?: Int.MAX_VALUE }, { it.id }))
-            .mapNotNull { changeItem(it) }
-        if (items.isEmpty()) throw Exception("Belum ada pembetulan yang diterima.")
-        val header = "BUKTI PEMBETULAN DOKUMEN\nDokumen: ${doc?.name}\nDokumen komen: ${refDoc?.name ?: "-"}\nJumlah pindaan: ${items.size}"
-        return withContext(Dispatchers.Default) { ChangeSnapshot.pdf(header, items) }
-    }
 
     // ------------------------------------------------------------------ DIAGRAM
     fun generateMermaid() {

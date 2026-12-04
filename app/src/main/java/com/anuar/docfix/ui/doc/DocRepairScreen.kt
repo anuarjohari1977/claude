@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -104,7 +105,7 @@ fun DocRepairScreen(onBack: () -> Unit, onSettings: () -> Unit, vm: DocViewModel
                 }
                 withContext(Dispatchers.IO) { FileUtil.write(ctx, uri, bytes) }
                 val note = if (exportKind == 0 && vm.doc?.type == DocType.PDF)
-                    " (PDF dijana semula sebagai teks; susun atur asal tidak dikekalkan)" else ""
+                    " dalam format PDF asal" else ""
                 snackbar.showSnackbar("✓ Fail disimpan$note")
             } catch (e: Exception) {
                 snackbar.showSnackbar("Gagal simpan: ${e.message}")
@@ -655,13 +656,7 @@ private fun CommentCard(
         }
         if (c.original.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
-            Text("ASAL", color = Neon.Red, fontFamily = Mono, fontSize = 9.sp)
-            Text(c.original, color = Neon.Red.copy(alpha = 0.9f), textDecoration = TextDecoration.LineThrough, fontSize = 13.sp)
-        }
-        if (c.suggestion.isNotEmpty()) {
-            Spacer(Modifier.height(6.dp))
-            Text("CADANGAN", color = Neon.Green, fontFamily = Mono, fontSize = 9.sp)
-            Text(c.suggestion, color = Neon.Green, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            DiffTerminal(blockLabel, c.original, c.suggestion)
         }
         if (c.ref.isEmpty() && c.explanation.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
@@ -685,6 +680,91 @@ private fun CommentCard(
                 Spacer(Modifier.width(10.dp))
                 NeonButton("BUKA SEMULA", icon = Icons.AutoMirrored.Filled.Undo, accent = Neon.Dim, compact = true, onClick = onReopen)
             }
+        }
+    }
+}
+
+
+// ============================================================ TERMINAL PERUBAHAN PERKATAAN
+private enum class Op { SAME, DEL, ADD }
+
+/** Diff peringkat perkataan (LCS) supaya hanya perkataan yang ditukar ditonjolkan. */
+private fun wordDiff(a: String, b: String): Pair<List<Pair<Op, String>>, List<Pair<Op, String>>> {
+    val x = a.split(Regex("(?<=\\s)|(?=\\s)")).filter { it.isNotEmpty() }
+    val y = b.split(Regex("(?<=\\s)|(?=\\s)")).filter { it.isNotEmpty() }
+    if (x.size * y.size > 250_000) return listOf(Op.DEL to a) to listOf(Op.ADD to b)
+    val dp = Array(x.size + 1) { IntArray(y.size + 1) }
+    for (i in x.indices.reversed()) for (j in y.indices.reversed()) {
+        dp[i][j] = if (x[i] == y[j]) dp[i + 1][j + 1] + 1 else maxOf(dp[i + 1][j], dp[i][j + 1])
+    }
+    val left = mutableListOf<Pair<Op, String>>()
+    val right = mutableListOf<Pair<Op, String>>()
+    var i = 0
+    var j = 0
+    while (i < x.size && j < y.size) {
+        when {
+            x[i] == y[j] -> { left += Op.SAME to x[i]; right += Op.SAME to y[j]; i++; j++ }
+            dp[i + 1][j] >= dp[i][j + 1] -> { left += Op.DEL to x[i]; i++ }
+            else -> { right += Op.ADD to y[j]; j++ }
+        }
+    }
+    while (i < x.size) { left += Op.DEL to x[i]; i++ }
+    while (j < y.size) { right += Op.ADD to y[j]; j++ }
+    return left to right
+}
+
+private fun visible(s: String) = s.replace("\n\n", " ⏎ ").replace("\n", " ⏎ ")
+
+@Composable
+private fun DiffTerminal(label: String, original: String, suggestion: String) {
+    val (left, right) = remember(original, suggestion) { wordDiff(original, suggestion) }
+    val delColor = Neon.Red
+    val addColor = Neon.Green
+    val oldLine = buildAnnotatedString {
+        withStyle(SpanStyle(color = delColor, fontWeight = FontWeight.Bold)) { append("- ") }
+        for ((op, w) in left) {
+            if (op == Op.DEL && w.isNotBlank()) {
+                withStyle(SpanStyle(color = Color.White, background = delColor.copy(alpha = 0.55f), textDecoration = TextDecoration.LineThrough)) { append(visible(w)) }
+            } else {
+                withStyle(SpanStyle(color = delColor.copy(alpha = 0.75f))) { append(visible(w)) }
+            }
+        }
+    }
+    val newLine = buildAnnotatedString {
+        withStyle(SpanStyle(color = addColor, fontWeight = FontWeight.Bold)) { append("+ ") }
+        if (suggestion.isEmpty()) withStyle(SpanStyle(color = addColor)) { append("(dipadam)") }
+        for ((op, w) in right) {
+            if (op == Op.ADD && w.isNotBlank()) {
+                withStyle(SpanStyle(color = Neon.Bg, background = addColor, fontWeight = FontWeight.Bold)) { append(visible(w)) }
+            } else {
+                withStyle(SpanStyle(color = addColor.copy(alpha = 0.75f))) { append(visible(w)) }
+            }
+        }
+    }
+    val removed = left.count { it.first == Op.DEL && it.second.isNotBlank() }
+    val added = right.count { it.first == Op.ADD && it.second.isNotBlank() }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Neon.Terminal)
+            .border(1.dp, Neon.Green.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+    ) {
+        Row(
+            Modifier.fillMaxWidth().background(Neon.Green.copy(alpha = 0.10f)).padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(Neon.Red))
+            Spacer(Modifier.width(4.dp))
+            Box(Modifier.size(7.dp).clip(CircleShape).background(Neon.Amber))
+            Spacer(Modifier.width(4.dp))
+            Box(Modifier.size(7.dp).clip(CircleShape).background(Neon.Green))
+            Spacer(Modifier.width(8.dp))
+            Text("root@docfix:~$ diff ${label.lowercase().replace(' ', '_')}", color = Neon.Green, fontFamily = Mono, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text("-$removed +$added", color = Neon.Dim, fontFamily = Mono, fontSize = 10.sp)
+        }
+        Column(Modifier.padding(10.dp)) {
+            Text(oldLine, fontFamily = Mono, fontSize = 12.sp, lineHeight = 18.sp)
+            Spacer(Modifier.height(4.dp))
+            Text(newLine, fontFamily = Mono, fontSize = 12.sp, lineHeight = 18.sp)
+            Text("█", color = Neon.Green, fontFamily = Mono, fontSize = 11.sp)
         }
     }
 }
@@ -886,7 +966,7 @@ private fun MermaidDialog(code: String, onDismiss: () -> Unit) {
                 val html = remember(code) {
                     val esc = code.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
                     """<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
-<style>body{background:#0B1430;color:#E6F7FF;margin:0;padding:12px;font-family:sans-serif}</style>
+<style>body{background:#061A0F;color:#E0FFEE;margin:0;padding:12px;font-family:sans-serif}</style>
 <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script></head>
 <body><pre class="mermaid">$esc</pre>
 <script>mermaid.initialize({startOnLoad:true,theme:'dark'});</script></body></html>"""

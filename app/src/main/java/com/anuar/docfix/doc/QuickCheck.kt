@@ -32,7 +32,7 @@ object QuickCheck {
     private val lowerAfterStop = Regex("(\\p{L}{4,}[.!?])(\\s+)(\\p{Ll}\\p{L}*)")
     private val spellRes = SPELLING.map { (w, r) -> Regex("\\b${Regex.escape(w)}\\b", RegexOption.IGNORE_CASE) to r }
 
-    fun run(blocks: List<DocBlock>, nextId: () -> Int): List<DocComment> {
+    fun run(blocks: List<DocBlock>, nextId: () -> Int, isPdf: Boolean = false): List<DocComment> {
         val out = mutableListOf<DocComment>()
         for (b in blocks) {
             val t = b.text
@@ -43,9 +43,11 @@ object QuickCheck {
                 out += DocComment(nextId(), b.id, cat, "rendah", orig, sug, why, source = "PANTAS")
             }
             repeated.findAll(t).forEach { m ->
+                // PDF: "DOKUMEN Dokumen" biasanya kesan susun atur (tajuk/pengepala), bukan kesilapan
+                if (isPdf && m.groupValues[1] != m.groupValues[3]) return@forEach
                 add("PERKATAAN", m.value, m.groupValues[1], "Perkataan berulang: \"${m.groupValues[1]}\".")
             }
-            doubleSpace.findAll(t).forEach { m ->
+            if (!isPdf) doubleSpace.findAll(t).forEach { m ->
                 add("FORMAT", m.value, "${m.groupValues[1]} ${m.groupValues[2]}", "Ruang berganda.")
             }
             spaceBeforePunct.findAll(t).forEach { m ->

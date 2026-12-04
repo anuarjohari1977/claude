@@ -98,7 +98,7 @@ object ChangeSnapshots {
         val bmp = Bitmap.createBitmap(W, h.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val cv = Canvas(bmp)
         cv.drawColor(Color.WHITE)
-        cv.drawRect(2f, 2f, W - 2f, h - 2f, Paint().apply { style = Paint.Style.STROKE; strokeWidth = 4f; color = Color.rgb(0, 229, 255) })
+        cv.drawRect(2f, 2f, W - 2f, h - 2f, Paint().apply { style = Paint.Style.STROKE; strokeWidth = 4f; color = Color.rgb(0, 160, 80) })
         var y = pad
         for (l in parts) {
             cv.save(); cv.translate(pad, y); l.draw(cv); cv.restore()

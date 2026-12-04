@@ -8,18 +8,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 
 object Neon {
-    val Bg = Color(0xFF050A18)
-    val Panel = Color(0xFF0B1430)
-    val PanelHi = Color(0xFF121E44)
-    val Cyan = Color(0xFF00E5FF)
-    val Magenta = Color(0xFFFF2BD6)
-    val Violet = Color(0xFF8B5CFF)
-    val Blue = Color(0xFF4DA3FF)
-    val Green = Color(0xFF00FF9C)
-    val Red = Color(0xFFFF4D6D)
-    val Amber = Color(0xFFFFC857)
-    val Text = Color(0xFFE6F7FF)
-    val Dim = Color(0xFF7F9BB8)
+    // Tema HIJAU GELAP futuristik
+    val Bg = Color(0xFF020B06)
+    val Panel = Color(0xFF061A0F)
+    val PanelHi = Color(0xFF0A2817)
+    val Cyan = Color(0xFF39FF88)      // aksen utama (hijau neon) — Skrin 1
+    val Magenta = Color(0xFFB6FF3B)   // aksen kedua (hijau limau) — Skrin 2
+    val Violet = Color(0xFF1DE9B6)    // teal
+    val Blue = Color(0xFF4FC3F7)
+    val Green = Color(0xFF00E676)
+    val Red = Color(0xFFFF5252)
+    val Amber = Color(0xFFFFD54F)
+    val Text = Color(0xFFE0FFEE)
+    val Dim = Color(0xFF7BA892)
+    val Terminal = Color(0xFF000A04)
 }
 
 val Mono = FontFamily.Monospace

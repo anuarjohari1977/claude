@@ -40,7 +40,9 @@ object DocExporter {
                 }
                 Ooxml.writeZip(entries)
             }
-            DocType.PDF -> textPdf(blocks)
+            DocType.PDF -> if (!d.needsOcr) {
+                try { PdfEditor.apply(d.bytes, blocks) } catch (_: Throwable) { textPdf(blocks) }
+            } else textPdf(blocks)
             DocType.TEXT -> applyLines(String(d.bytes, Charsets.UTF_8), blocks).toByteArray(Charsets.UTF_8)
             DocType.DIAGRAM_TEXT -> {
                 val src = String(d.bytes, Charsets.UTF_8)

@@ -29,7 +29,7 @@ Peraturan:
 - "severity" salah satu: tinggi, sederhana, rendah.
 - Kekalkan bahasa asal setiap blok (jangan terjemah). Tulis "explanation" dan "summary" dalam $lang.
 - Jangan ubah nama khas, nombor rujukan, kod, alamat atau istilah teknikal yang betul.
-- Jangan ulang komen yang sama. Maksimum 60 komen; utamakan yang paling penting.
+- Jangan ulang komen yang sama. Maksimum 40 komen; utamakan yang paling penting.
 """.trim()
 
     private fun focus(mode: CheckMode, type: DocType): String {
@@ -60,7 +60,7 @@ Peraturan:
         append("Pulangkan JSON mengikut format yang ditetapkan. Gunakan blockId daripada [#id].")
     }
 
-    fun chunk(blocks: List<DocBlock>, max: Int = 24000): List<List<DocBlock>> {
+    fun chunk(blocks: List<DocBlock>, max: Int = 12000): List<List<DocBlock>> {
         val out = mutableListOf<List<DocBlock>>()
         var cur = mutableListOf<DocBlock>()
         var size = 0
@@ -106,9 +106,13 @@ Jawab HANYA JSON: {"comments":[{"ref":"1","location":"m/s ii, Kawalan Dokumen","
         appendLine("Dokumen komen/semakan: \"$refName\"${if (refText == null) " (dilampirkan di atas)" else ""}.")
         if (refText != null) { appendLine(); appendLine(refText); appendLine() }
         appendLine("Senaraikan SEMUA komen / perkara yang perlu dibaiki, ikut nombor asal. Salin teks setiap komen dengan LENGKAP (termasuk sub-perkara i, ii, iii dan cadangan penyemak).")
-        appendLine("Sertakan lokasi (muka surat, perenggan, jadual, rajah) dan tahap keterukan jika ada.")
         appendLine("Abaikan pengepala, hak cipta, sejarah semakan dan jadual penerangan kod kategori/keterukan/status.")
-        append("Jawab HANYA JSON: {\"comments\":[{\"ref\":\"1\",\"location\":\"m/s ii, Kawalan Dokumen\",\"severity\":\"3\",\"text\":\"teks penuh komen\"}]}")
+        appendLine("Gunakan format TEKS BIASA ini sahaja (bukan JSON), satu blok bagi setiap komen:")
+        appendLine("@@KOMEN 1 | lokasi (muka surat, perenggan, jadual, rajah)")
+        appendLine("teks penuh komen")
+        appendLine("@@KOMEN 2 | lokasi")
+        appendLine("teks penuh komen")
+        append("Jangan tulis apa-apa selain blok-blok tersebut.")
     }
 
     fun refUser(target: LoadedDoc, refName: String, refText: String?, chunk: List<DocBlock>, part: String) = buildString {
