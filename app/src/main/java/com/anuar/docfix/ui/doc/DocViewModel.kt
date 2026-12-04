@@ -52,7 +52,7 @@ class DocViewModel(app: Application) : AndroidViewModel(app) {
                     val mime = FileUtil.mime(ctx, uri) ?: ""
                     DocLoader.load(ctx, name, mime, FileUtil.readBytes(ctx, uri))
                 }
-                setDoc(loaded)
+                loadDoc(loaded)
                 message = when {
                     loaded.needsOcr -> "PDF ini imej imbasan. Tekan butang semakan AI — Claude akan membaca teksnya dahulu."
                     loaded.type == DocType.DIAGRAM_IMAGE -> "Diagram dimuatkan. Tekan SEMAKAN PENUH untuk analisis AI."
@@ -67,11 +67,11 @@ class DocViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openText(name: String, text: String) {
-        setDoc(DocLoader.fromText(name, text))
+        loadDoc(DocLoader.fromText(name, text))
         message = "Teks dimuatkan — sedia untuk disemak."
     }
 
-    private fun setDoc(d: LoadedDoc) {
+    private fun loadDoc(d: LoadedDoc) {
         doc = d
         blocks.clear(); blocks.addAll(d.blocks)
         comments.clear()
