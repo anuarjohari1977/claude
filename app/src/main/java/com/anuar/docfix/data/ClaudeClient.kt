@@ -17,6 +17,11 @@ class ClaudeException(msg: String) : Exception(msg)
 /** Klien ringkas untuk Claude Messages API (https://api.anthropic.com/v1/messages). */
 class ClaudeClient(private val apiKey: String, private val model: String) {
 
+    /** stop_reason panggilan terakhir ("end_turn", "max_tokens", ...). */
+    @Volatile
+    var lastStopReason: String = ""
+        private set
+
     suspend fun send(system: String, content: JSONArray, maxTokens: Int = 8000): String =
         withContext(Dispatchers.IO) { sendBlocking(system, content, maxTokens) }
 
@@ -37,7 +42,9 @@ class ClaudeClient(private val apiKey: String, private val model: String) {
                 .build()
             val (code, txt) = http.newCall(req).execute().use { it.code to (it.body?.string() ?: "") }
             if (code in 200..299) {
-                val arr = JSONObject(txt).optJSONArray("content") ?: JSONArray()
+                val root = JSONObject(txt)
+                lastStopReason = root.optString("stop_reason")
+                val arr = root.optJSONArray("content") ?: JSONArray()
                 val sb = StringBuilder()
                 for (i in 0 until arr.length()) {
                     val b = arr.getJSONObject(i)
@@ -102,17 +109,50 @@ class ClaudeClient(private val apiKey: String, private val model: String) {
         fun parseJsonLenient(raw: String): Any {
             val s = extractJson(raw)
             tryParse(s)?.let { return it }
+            repairTruncated(s)?.let { return it }
             var end = s.lastIndexOf('}')
             var tries = 0
             while (end > 0 && tries < 120) {
                 val base = s.substring(0, end + 1)
-                for (suffix in listOf("]}", "]", "}", "]}]}")) {
+                for (suffix in listOf("]}", "]}]}", "}]}", "]", "}", "\"}]}]}", "\"}]}")) {
                     tryParse(base + suffix)?.let { return it }
                 }
                 end = s.lastIndexOf('}', end - 1)
                 tries++
             }
             throw ClaudeException("Jawapan AI tidak lengkap. Cuba lagi atau pilih model lain.")
+        }
+
+        /** Tutup JSON yang terpotong: potong di elemen lengkap terakhir dan tutup semua kurungan. */
+        fun repairTruncated(s: String): Any? {
+            val stack = StringBuilder()
+            var inStr = false
+            var esc = false
+            val cuts = ArrayList<Pair<Int, String>>()
+            for (i in s.indices) {
+                val ch = s[i]
+                if (inStr) {
+                    if (esc) esc = false
+                    else if (ch == '\\') esc = true
+                    else if (ch == '"') inStr = false
+                    continue
+                }
+                when (ch) {
+                    '"' -> inStr = true
+                    '{', '[' -> stack.append(ch)
+                    '}', ']' -> {
+                        if (stack.isNotEmpty()) stack.setLength(stack.length - 1)
+                        cuts += i to stack.toString()
+                    }
+                }
+            }
+            for (k in cuts.indices.reversed()) {
+                val (idx, open) = cuts[k]
+                val closers = open.reversed().map { if (it == '{') '}' else ']' }.joinToString("")
+                tryParse(s.substring(0, idx + 1) + closers)?.let { return it }
+                if (cuts.size - k > 60) break
+            }
+            return null
         }
 
         private fun tryParse(s: String): Any? = try {

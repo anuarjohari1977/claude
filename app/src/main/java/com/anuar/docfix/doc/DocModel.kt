@@ -46,5 +46,8 @@ data class DocComment(
     /** Maklum balas / tindakan yang diambil bagi komen tersebut. */
     val action: String = "",
     /** Status cadangan Claude: DONE / PARTIALLY UPDATED / NO CHANGES. */
-    val refStatus: String = ""
+    val refStatus: String = "",
+    /** Teks blok sebelum & selepas pembetulan diterima (untuk screenshot bukti). */
+    val beforeText: String = "",
+    val afterText: String = ""
 )

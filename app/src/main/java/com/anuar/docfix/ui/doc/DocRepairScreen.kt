@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Spellcheck
 import androidx.compose.material.icons.filled.Summarize
 import androidx.compose.material.icons.filled.TextFields
@@ -85,7 +86,7 @@ fun DocRepairScreen(onBack: () -> Unit, onSettings: () -> Unit, vm: DocViewModel
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var menu by remember { mutableStateOf(false) }
-    var exportReport by remember { mutableStateOf(false) }
+    var exportKind by remember { mutableIntStateOf(0) } // 0 dokumen, 1 laporan teks, 2 PDF gambar perubahan
 
     val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.open(uri)
@@ -96,9 +97,13 @@ fun DocRepairScreen(onBack: () -> Unit, onSettings: () -> Unit, vm: DocViewModel
     val saveLauncher = rememberLauncherForActivityResult(CreateFileContract()) { uri ->
         if (uri != null) scope.launch {
             try {
-                val bytes = if (exportReport) vm.report().toByteArray() else vm.exportDoc()
+                val bytes = when (exportKind) {
+                    1 -> vm.report().toByteArray()
+                    2 -> vm.exportSnapshotsPdf()
+                    else -> vm.exportDoc()
+                }
                 withContext(Dispatchers.IO) { FileUtil.write(ctx, uri, bytes) }
-                val note = if (!exportReport && vm.doc?.type == DocType.PDF)
+                val note = if (exportKind == 0 && vm.doc?.type == DocType.PDF)
                     " (PDF dijana semula sebagai teks; susun atur asal tidak dikekalkan)" else ""
                 snackbar.showSnackbar("✓ Fail disimpan$note")
             } catch (e: Exception) {
@@ -145,6 +150,11 @@ fun DocRepairScreen(onBack: () -> Unit, onSettings: () -> Unit, vm: DocViewModel
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Menu", tint = Neon.Cyan) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(
+                                text = { Text("Lihat dokumen lengkap & perubahan") },
+                                leadingIcon = { Icon(Icons.Filled.TaskAlt, null, tint = Neon.Green) },
+                                onClick = { menu = false; vm.openComplete() }
+                            )
+                            DropdownMenuItem(
                                 text = { Text("Terima semua pembetulan") },
                                 leadingIcon = { Icon(Icons.Filled.CheckCircle, null, tint = Neon.Green) },
                                 onClick = { menu = false; vm.acceptAll() }
@@ -152,12 +162,12 @@ fun DocRepairScreen(onBack: () -> Unit, onSettings: () -> Unit, vm: DocViewModel
                             DropdownMenuItem(
                                 text = { Text("Simpan dokumen diperbaiki") },
                                 leadingIcon = { Icon(Icons.Filled.Save, null, tint = Neon.Cyan) },
-                                onClick = { menu = false; exportReport = false; saveLauncher.launch(vm.exportTarget()) }
+                                onClick = { menu = false; exportKind = 0; saveLauncher.launch(vm.exportTarget()) }
                             )
                             DropdownMenuItem(
                                 text = { Text("Simpan laporan komen (.txt)") },
                                 leadingIcon = { Icon(Icons.Filled.Summarize, null, tint = Neon.Violet) },
-                                onClick = { menu = false; exportReport = true; saveLauncher.launch(vm.reportName() to "text/plain") }
+                                onClick = { menu = false; exportKind = 1; saveLauncher.launch(vm.reportName() to "text/plain") }
                             )
                             DropdownMenuItem(
                                 text = { Text("Kongsi laporan komen") },
@@ -196,6 +206,17 @@ fun DocRepairScreen(onBack: () -> Unit, onSettings: () -> Unit, vm: DocViewModel
     }
 
     vm.mermaid?.let { code -> MermaidDialog(code) { vm.mermaid = null } }
+
+    if (vm.showComplete && vm.doc != null) {
+        CompleteDialog(
+            vm = vm,
+            onDismiss = { vm.showComplete = false },
+            onSaveDoc = { exportKind = 0; saveLauncher.launch(vm.exportTarget()) },
+            onSaveSnaps = { exportKind = 2; saveLauncher.launch(vm.snapshotsName() to "application/pdf") },
+            onSaveReport = { exportKind = 1; saveLauncher.launch(vm.reportName() to "text/plain") },
+            onShare = { FileUtil.shareText(ctx, vm.report()) }
+        )
+    }
 }
 
 @Composable
@@ -213,6 +234,9 @@ private fun ActionBar(vm: DocViewModel) {
         NeonButton("SEMAK AYAT", icon = Icons.Filled.TextFields, accent = Neon.Cyan, enabled = enabled, compact = true) { vm.runCheck(CheckMode.AYAT) }
         NeonButton("AYAT + PERKATAAN", icon = Icons.Filled.Spellcheck, accent = Neon.Violet, enabled = enabled, compact = true) { vm.runCheck(CheckMode.AYAT_PERKATAAN) }
         NeonButton("SEMAKAN PENUH", icon = Icons.Filled.AutoAwesome, accent = Neon.Magenta, enabled = enabled, compact = true) { vm.runCheck(CheckMode.PENUH) }
+        if (vm.comments.any { it.original.isNotEmpty() } || vm.blocks.any { it.text != it.original }) {
+            NeonButton("DOKUMEN LENGKAP", icon = Icons.Filled.Description, accent = Neon.Green, enabled = enabled, compact = true) { vm.openComplete() }
+        }
         if (vm.isDiagram) {
             NeonButton("MERMAID", icon = Icons.Filled.AccountTree, accent = Neon.Green, enabled = enabled, compact = true) { vm.generateMermaid() }
         }
@@ -719,6 +743,119 @@ private fun EmptyDocState(refName: String?, onOpen: () -> Unit, onOpenRef: () ->
             }
         }
     }
+}
+
+// ============================================================ POPUP DOKUMEN LENGKAP
+@Composable
+private fun CompleteDialog(
+    vm: DocViewModel,
+    onDismiss: () -> Unit,
+    onSaveDoc: () -> Unit,
+    onSaveSnaps: () -> Unit,
+    onSaveReport: () -> Unit,
+    onShare: () -> Unit
+) {
+    val d = vm.doc ?: return
+    var tab by remember { mutableIntStateOf(0) }
+    val changed = vm.blocks.count { it.text != it.original }
+    val accepted = vm.comments.count { it.status == CommentStatus.ACCEPTED && it.original.isNotEmpty() }
+    val report = remember(vm.comments.toList(), vm.blocks.toList()) { vm.report() }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.fillMaxWidth(0.97f).fillMaxHeight(0.94f).clip(RoundedCornerShape(16.dp))
+                .background(Neon.Panel).border(1.dp, Neon.Green.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+        ) {
+            HudTopBar("DOKUMEN LENGKAP", "${d.name} · $changed blok diubah · $accepted pembetulan diterima", onDismiss)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                NeonChip("DOKUMEN", tab == 0, Neon.Green) { tab = 0 }
+                NeonChip("PERUBAHAN (${vm.snapshots.size})", tab == 1, Neon.Green) { tab = 1 }
+                NeonChip("MAKLUM BALAS", tab == 2, Neon.Green) { tab = 2 }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (tab) {
+                    0 -> LazyColumn(
+                        Modifier.fillMaxSize(), contentPadding = PaddingValues(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(vm.blocks.toList(), key = { it.id }) { b ->
+                            val mod = b.text != b.original
+                            Column(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                    .background(if (mod) Neon.Green.copy(alpha = 0.06f) else Color.Transparent)
+                                    .border(1.dp, if (mod) Neon.Green.copy(alpha = 0.6f) else Neon.Cyan.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
+                                    .padding(10.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(b.label.uppercase(), color = Neon.Cyan, fontFamily = Mono, fontSize = 9.sp)
+                                    if (mod) { Spacer(Modifier.width(6.dp)); TagPill("DIUBAH", Neon.Green) }
+                                }
+                                Text(diffHighlight(b.original, b.text), color = Neon.Text, fontSize = 14.sp, lineHeight = 20.sp)
+                            }
+                        }
+                    }
+                    1 -> Column(Modifier.fillMaxSize()) {
+                        if (vm.snapBusy) BusyBar("Menjana gambar bahagian yang ditukar…")
+                        if (!vm.snapBusy && vm.snapshots.isEmpty()) {
+                            Text(
+                                "Tiada perubahan untuk dipaparkan. Terima pembetulan di Skrin 2 dahulu.",
+                                color = Neon.Dim, fontSize = 13.sp, modifier = Modifier.padding(16.dp)
+                            )
+                        }
+                        LazyColumn(
+                            Modifier.fillMaxSize(), contentPadding = PaddingValues(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            items(vm.snapshots.toList(), key = { it.commentId }) { snap ->
+                                Column(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                        .border(1.dp, Neon.Green.copy(alpha = 0.5f), RoundedCornerShape(10.dp)).padding(8.dp)
+                                ) {
+                                    Text(snap.title, color = Neon.Green, fontFamily = Mono, fontSize = 11.sp)
+                                    Spacer(Modifier.height(6.dp))
+                                    snap.crop?.let { c ->
+                                        val img = remember(c) { c.asImageBitmap() }
+                                        Text("LOKASI DALAM DOKUMEN ASAL", color = Neon.Dim, fontFamily = Mono, fontSize = 9.sp)
+                                        Image(img, null, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)))
+                                        Spacer(Modifier.height(6.dp))
+                                    }
+                                    val card = remember(snap.card) { snap.card.asImageBitmap() }
+                                    Image(card, null, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)))
+                                }
+                            }
+                        }
+                    }
+                    else -> SelectionContainer(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+                        Text(report, color = Neon.Text, fontFamily = Mono, fontSize = 11.sp, lineHeight = 16.sp)
+                    }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                NeonButton("SIMPAN DOKUMEN", icon = Icons.Filled.Save, accent = Neon.Cyan, filled = true, compact = true, onClick = onSaveDoc)
+                NeonButton("SIMPAN GAMBAR PERUBAHAN (PDF)", icon = Icons.Filled.PhotoLibrary, accent = Neon.Magenta, compact = true,
+                    enabled = vm.snapshots.isNotEmpty() && !vm.snapBusy, onClick = onSaveSnaps)
+                NeonButton("SIMPAN MAKLUM BALAS", icon = Icons.Filled.Summarize, accent = Neon.Violet, compact = true, onClick = onSaveReport)
+                NeonButton("KONGSI", icon = Icons.Filled.Share, accent = Neon.Amber, compact = true, onClick = onShare)
+            }
+        }
+    }
+}
+
+/** Tonjolkan bahagian teks yang berubah (hijau) berbanding teks asal. */
+private fun diffHighlight(orig: String, now: String): AnnotatedString = buildAnnotatedString {
+    append(now)
+    if (orig == now) return@buildAnnotatedString
+    var p = 0
+    while (p < orig.length && p < now.length && orig[p] == now[p]) p++
+    var s = 0
+    while (s < orig.length - p && s < now.length - p && orig[orig.length - 1 - s] == now[now.length - 1 - s]) s++
+    val end = now.length - s
+    if (end > p) addStyle(SpanStyle(background = Neon.Green.copy(alpha = 0.28f), color = Neon.Green), p, end)
 }
 
 // ============================================================ MERMAID

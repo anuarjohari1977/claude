@@ -98,12 +98,25 @@ Peraturan:
 - Tulis "comment", "action" dan "summary" dalam $lang.
 """.trim()
 
+    const val EXTRACT_COMMENTS = """Dokumen yang dilampirkan/diberi ialah DOKUMEN KOMEN SEMAKAN (contoh: borang Document Review Comment Form).
+Senaraikan SETIAP komen dengan lengkap mengikut nombor asal. Salin teks komen sepenuhnya (termasuk sub-perkara i, ii, a, b), bersama lokasi (muka surat, perenggan/seksyen, jadual, rajah) dan kategori/keterukan jika ada.
+Jawab HANYA JSON: {"comments":[{"ref":"1","location":"m/s ii, Kawalan Dokumen","text":"teks komen penuh","severity":"3"}]}"""
+
+    fun extractComments(refName: String, refText: String?) = buildString {
+        appendLine("Dokumen komen/semakan: \"$refName\"${if (refText == null) " (dilampirkan di atas)" else ""}.")
+        if (refText != null) { appendLine(); appendLine(refText); appendLine() }
+        appendLine("Senaraikan SEMUA komen / perkara yang perlu dibaiki, ikut nombor asal. Salin teks setiap komen dengan LENGKAP (termasuk sub-perkara i, ii, iii dan cadangan penyemak).")
+        appendLine("Sertakan lokasi (muka surat, perenggan, jadual, rajah) dan tahap keterukan jika ada.")
+        appendLine("Abaikan pengepala, hak cipta, sejarah semakan dan jadual penerangan kod kategori/keterukan/status.")
+        append("Jawab HANYA JSON: {\"comments\":[{\"ref\":\"1\",\"location\":\"m/s ii, Kawalan Dokumen\",\"severity\":\"3\",\"text\":\"teks penuh komen\"}]}")
+    }
+
     fun refUser(target: LoadedDoc, refName: String, refText: String?, chunk: List<DocBlock>, part: String) = buildString {
         appendLine("(A) DOKUMEN KOMEN: $refName")
         if (refText != null) {
             appendLine(refText)
         } else {
-            appendLine("(dilampirkan di atas)")
+            appendLine("(tiada)")
         }
         appendLine()
         appendLine("(B) DOKUMEN SASARAN: ${target.name} (jenis: ${target.type.label})$part")
