@@ -1,0 +1,646 @@
+package com.anuar.docfix.ui.doc
+
+import android.annotation.SuppressLint
+import android.webkit.WebView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Spellcheck
+import androidx.compose.material.icons.filled.Summarize
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.anuar.docfix.Handoff
+import com.anuar.docfix.ai.CheckMode
+import com.anuar.docfix.data.Prefs
+import com.anuar.docfix.doc.CommentStatus
+import com.anuar.docfix.doc.DocBlock
+import com.anuar.docfix.doc.DocComment
+import com.anuar.docfix.doc.DocType
+import com.anuar.docfix.ui.components.*
+import com.anuar.docfix.ui.theme.Mono
+import com.anuar.docfix.ui.theme.Neon
+import com.anuar.docfix.util.CreateFileContract
+import com.anuar.docfix.util.FileUtil
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun DocRepairScreen(onBack: () -> Unit, onSettings: () -> Unit, vm: DocViewModel = viewModel()) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    var menu by remember { mutableStateOf(false) }
+    var exportReport by remember { mutableStateOf(false) }
+
+    val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.open(uri)
+    }
+    val saveLauncher = rememberLauncherForActivityResult(CreateFileContract()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                val bytes = if (exportReport) vm.report().toByteArray() else vm.exportDoc()
+                withContext(Dispatchers.IO) { FileUtil.write(ctx, uri, bytes) }
+                val note = if (!exportReport && vm.doc?.type == DocType.PDF)
+                    " (PDF dijana semula sebagai teks; susun atur asal tidak dikekalkan)" else ""
+                snackbar.showSnackbar("✓ Fail disimpan$note")
+            } catch (e: Exception) {
+                snackbar.showSnackbar("Gagal simpan: ${e.message}")
+            }
+        }
+    }
+
+    // Data dari skrin lain / apps lain
+    val pendingUri = Handoff.docUri
+    LaunchedEffect(pendingUri) {
+        if (pendingUri != null) { Handoff.docUri = null; vm.open(pendingUri) }
+    }
+    val pendingText = Handoff.text
+    LaunchedEffect(pendingText) {
+        if (pendingText != null) { Handoff.text = null; vm.openText("Teks_OCR.txt", pendingText) }
+    }
+    val msg = vm.message
+    LaunchedEffect(msg) {
+        if (msg != null) { snackbar.showSnackbar(msg); vm.message = null }
+    }
+
+    val d = vm.doc
+    Scaffold(
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = {
+            SnackbarHost(snackbar) { data ->
+                Snackbar(data, containerColor = Neon.PanelHi, contentColor = Neon.Text, actionColor = Neon.Cyan)
+            }
+        }
+    ) { pad ->
+        Column(Modifier.fillMaxSize().padding(pad)) {
+            HudTopBar(
+                "PEMBAIKAN DOKUMEN",
+                d?.let { "${it.type.label} · ${it.name}" } ?: "PDF · WORD · SLIDES · DIAGRAM",
+                onBack
+            ) {
+                IconButton(onClick = { openLauncher.launch(arrayOf("*/*")) }) {
+                    Icon(Icons.Filled.FolderOpen, "Buka", tint = Neon.Cyan)
+                }
+                if (d != null) {
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Menu", tint = Neon.Cyan) }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Terima semua pembetulan") },
+                                leadingIcon = { Icon(Icons.Filled.CheckCircle, null, tint = Neon.Green) },
+                                onClick = { menu = false; vm.acceptAll() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Simpan dokumen diperbaiki") },
+                                leadingIcon = { Icon(Icons.Filled.Save, null, tint = Neon.Cyan) },
+                                onClick = { menu = false; exportReport = false; saveLauncher.launch(vm.exportTarget()) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Simpan laporan komen (.txt)") },
+                                leadingIcon = { Icon(Icons.Filled.Summarize, null, tint = Neon.Violet) },
+                                onClick = { menu = false; exportReport = true; saveLauncher.launch(vm.reportName() to "text/plain") }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Kongsi laporan komen") },
+                                leadingIcon = { Icon(Icons.Filled.Share, null, tint = Neon.Magenta) },
+                                onClick = { menu = false; FileUtil.shareText(ctx, vm.report()) }
+                            )
+                            if (vm.isDiagram) {
+                                DropdownMenuItem(
+                                    text = { Text("Jana diagram diperbaiki (Mermaid)") },
+                                    leadingIcon = { Icon(Icons.Filled.AccountTree, null, tint = Neon.Green) },
+                                    onClick = { menu = false; vm.generateMermaid() }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            vm.busy?.let { BusyBar(it) }
+
+            if (d == null) {
+                EmptyDocState(onOpen = { openLauncher.launch(arrayOf("*/*")) }, onSettings = onSettings)
+            } else {
+                ActionBar(vm)
+                SplitPane(first = { DocumentPane(vm) }, second = { CommentPane(vm) })
+            }
+        }
+    }
+
+    vm.mermaid?.let { code -> MermaidDialog(code) { vm.mermaid = null } }
+}
+
+@Composable
+private fun ActionBar(vm: DocViewModel) {
+    val enabled = vm.busy == null
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        NeonButton("PANTAS", icon = Icons.Filled.Bolt, accent = Neon.Amber, enabled = enabled, compact = true) { vm.runCheck(CheckMode.QUICK) }
+        NeonButton("SEMAK AYAT", icon = Icons.Filled.TextFields, accent = Neon.Cyan, enabled = enabled, compact = true) { vm.runCheck(CheckMode.AYAT) }
+        NeonButton("AYAT + PERKATAAN", icon = Icons.Filled.Spellcheck, accent = Neon.Violet, enabled = enabled, compact = true) { vm.runCheck(CheckMode.AYAT_PERKATAAN) }
+        NeonButton("SEMAKAN PENUH", icon = Icons.Filled.AutoAwesome, accent = Neon.Magenta, filled = true, enabled = enabled, compact = true) { vm.runCheck(CheckMode.PENUH) }
+        if (vm.isDiagram) {
+            NeonButton("MERMAID", icon = Icons.Filled.AccountTree, accent = Neon.Green, enabled = enabled, compact = true) { vm.generateMermaid() }
+        }
+    }
+}
+
+/** Dwi-skrin: sebelah-menyebelah (tablet/landskap) atau atas-bawah dengan pemisah boleh diseret (telefon). */
+@Composable
+private fun SplitPane(first: @Composable () -> Unit, second: @Composable () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        var frac by remember { mutableFloatStateOf(0.55f) }
+        val wide = maxWidth > 720.dp
+        val totalPx = if (wide) constraints.maxWidth.toFloat() else constraints.maxHeight.toFloat()
+        val handle = Modifier.pointerInput(wide, totalPx) {
+            detectDragGestures { change, drag ->
+                change.consume()
+                val delta = if (wide) drag.x else drag.y
+                frac = (frac + delta / totalPx).coerceIn(0.15f, 0.85f)
+            }
+        }
+        if (wide) {
+            Row(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(frac).fillMaxHeight()) { first() }
+                Box(handle.fillMaxHeight().width(18.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(4.dp).height(56.dp).clip(CircleShape).background(Neon.Cyan.copy(alpha = 0.7f)))
+                }
+                Box(Modifier.weight(1f - frac).fillMaxHeight()) { second() }
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(frac).fillMaxWidth()) { first() }
+                Box(handle.fillMaxWidth().height(20.dp), contentAlignment = Alignment.Center) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(40.dp).height(4.dp).clip(CircleShape).background(Neon.Cyan.copy(alpha = 0.7f)))
+                        Text("  SERET  ", color = Neon.Dim, fontFamily = Mono, fontSize = 9.sp)
+                        Box(Modifier.width(40.dp).height(4.dp).clip(CircleShape).background(Neon.Magenta.copy(alpha = 0.7f)))
+                    }
+                }
+                Box(Modifier.weight(1f - frac).fillMaxWidth()) { second() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PaneFrame(
+    title: String,
+    subtitle: String,
+    accent: Color,
+    trailing: @Composable RowScope.() -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 2.dp)
+            .clip(shape).background(Neon.Bg.copy(alpha = 0.6f)).border(1.dp, accent.copy(alpha = 0.5f), shape)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().background(accent.copy(alpha = 0.10f)).padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, color = accent, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.5.sp)
+                Text(subtitle, color = Neon.Dim, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            trailing()
+        }
+        Column(Modifier.fillMaxSize(), content = content)
+    }
+}
+
+// ============================================================ SKRIN 1 · DOKUMEN
+@Composable
+private fun DocumentPane(vm: DocViewModel) {
+    val d = vm.doc ?: return
+    var preview by remember(d) { mutableStateOf(d.type == DocType.DIAGRAM_IMAGE) }
+    var editing by remember { mutableStateOf<DocBlock?>(null) }
+    val listState = rememberLazyListState()
+    val pendingByBlock = vm.comments.filter { it.status == CommentStatus.PENDING }.groupBy { it.blockId }
+    val selected = vm.comments.firstOrNull { it.id == vm.selectedCommentId }
+    val changed = vm.blocks.count { it.text != it.original }
+
+    LaunchedEffect(vm.selectedCommentId) {
+        val c = selected ?: return@LaunchedEffect
+        val idx = vm.blocks.indexOfFirst { it.id == c.blockId }
+        if (idx >= 0) {
+            preview = false
+            listState.animateScrollToItem(idx)
+        }
+    }
+
+    PaneFrame(
+        "SKRIN 1 · DOKUMEN",
+        "${vm.blocks.size} blok · $changed diubah · tekan blok untuk edit",
+        Neon.Cyan,
+        trailing = {
+            if (d.previews.isNotEmpty()) {
+                NeonChip("TEKS", !preview) { preview = false }
+                Spacer(Modifier.width(4.dp))
+                NeonChip("ASAL", preview) { preview = true }
+            }
+        }
+    ) {
+        when {
+            preview -> LazyColumn(
+                Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(d.previews) { bmp ->
+                    val img = remember(bmp) { bmp.asImageBitmap() }
+                    Image(
+                        img, null, contentScale = ContentScale.FillWidth,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                    )
+                }
+                if (d.type == DocType.PDF) item {
+                    Text("Pratonton halaman asal (maks 15 halaman)", color = Neon.Dim, fontSize = 10.sp, fontFamily = Mono)
+                }
+            }
+            vm.blocks.isEmpty() -> Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    if (d.needsOcr || d.type == DocType.DIAGRAM_IMAGE)
+                        "Teks belum dibaca.\nTekan SEMAKAN PENUH — Claude akan membaca dan menyemak."
+                    else "Tiada teks dalam dokumen ini.",
+                    color = Neon.Dim, textAlign = TextAlign.Center, fontSize = 13.sp
+                )
+            }
+            else -> LazyColumn(
+                state = listState, modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                itemsIndexed(vm.blocks, key = { _, b -> b.id }) { _, b ->
+                    BlockCard(b, pendingByBlock[b.id].orEmpty(), selected) { editing = b }
+                }
+            }
+        }
+    }
+
+    editing?.let { b ->
+        val current = vm.blocks.firstOrNull { it.id == b.id } ?: b
+        EditBlockDialog(
+            block = current,
+            onDismiss = { editing = null },
+            onSave = { vm.editBlock(b.id, it); editing = null },
+            onRestore = { vm.editBlock(b.id, current.original); editing = null }
+        )
+    }
+}
+
+@Composable
+private fun BlockCard(b: DocBlock, pending: List<DocComment>, selected: DocComment?, onClick: () -> Unit) {
+    val isSel = selected?.blockId == b.id
+    val modified = b.text != b.original
+    val accent = when {
+        isSel -> Neon.Amber
+        pending.isNotEmpty() -> Neon.Magenta
+        modified -> Neon.Green
+        else -> Neon.Cyan.copy(alpha = 0.6f)
+    }
+    HudCard(Modifier.fillMaxWidth(), accent = accent, selected = isSel, onClick = onClick, contentPadding = 12.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(b.label.uppercase(), color = Neon.Cyan, fontFamily = Mono, fontSize = 10.sp)
+            Spacer(Modifier.weight(1f))
+            if (pending.isNotEmpty()) TagPill("${pending.size} ISU", Neon.Magenta)
+            if (modified) { Spacer(Modifier.width(4.dp)); TagPill("DIUBAH", Neon.Green) }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(highlight(b.text, pending, selected), color = Neon.Text, fontSize = 14.sp, lineHeight = 20.sp)
+    }
+}
+
+private fun highlight(text: String, pending: List<DocComment>, selected: DocComment?): AnnotatedString =
+    buildAnnotatedString {
+        append(text)
+        for (c in pending) {
+            if (c.original.isEmpty()) continue
+            var i = text.indexOf(c.original)
+            if (i < 0) i = text.indexOf(c.original, ignoreCase = true)
+            if (i < 0) continue
+            val sel = c.id == selected?.id
+            addStyle(
+                SpanStyle(
+                    background = (if (sel) Neon.Amber else Neon.Magenta).copy(alpha = if (sel) 0.45f else 0.22f),
+                    textDecoration = TextDecoration.Underline
+                ),
+                i, i + c.original.length
+            )
+        }
+    }
+
+@Composable
+private fun EditBlockDialog(block: DocBlock, onDismiss: () -> Unit, onSave: (String) -> Unit, onRestore: () -> Unit) {
+    var t by remember(block.id) { mutableStateOf(block.text) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Neon.PanelHi,
+        title = { Text(block.label, fontFamily = Mono, color = Neon.Cyan, fontSize = 16.sp) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = t, onValueChange = { t = it }, colors = neonFieldColors(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 380.dp)
+                )
+                if (block.text != block.original) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Asal: ${block.original}", color = Neon.Dim, fontSize = 11.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(t) }) { Text("SIMPAN", color = Neon.Green, fontFamily = Mono) } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onRestore) { Text("PULIH ASAL", color = Neon.Amber, fontFamily = Mono) }
+                TextButton(onClick = onDismiss) { Text("BATAL", color = Neon.Dim, fontFamily = Mono) }
+            }
+        }
+    )
+}
+
+// ============================================================ SKRIN 2 · KOMEN
+@Composable
+private fun CommentPane(vm: DocViewModel) {
+    var statusFilter by remember { mutableIntStateOf(0) }
+    var catFilter by remember { mutableStateOf<String?>(null) }
+    val all = vm.comments.toList()
+    val pending = all.count { it.status == CommentStatus.PENDING }
+    val accepted = all.count { it.status == CommentStatus.ACCEPTED }
+    val cats = all.map { it.category }.distinct().sorted()
+    val shown = all.filter {
+        val st = when (statusFilter) {
+            1 -> it.status == CommentStatus.PENDING
+            2 -> it.status == CommentStatus.ACCEPTED
+            3 -> it.status == CommentStatus.REJECTED
+            else -> true
+        }
+        st && (catFilter == null || it.category == catFilter)
+    }.sortedWith(compareBy({ it.status != CommentStatus.PENDING }, { severityRank(it.severity) }, { it.blockId }))
+
+    PaneFrame("SKRIN 2 · KOMEN", "$pending perlu diperbaiki · $accepted diterima · ${all.size} jumlah", Neon.Magenta) {
+        LazyColumn(
+            Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (vm.summary.isNotBlank()) item {
+                HudCard(Modifier.fillMaxWidth(), accent = Neon.Violet, contentPadding = 12.dp) {
+                    SectionLabel("RUMUSAN AI", Neon.Violet)
+                    Spacer(Modifier.height(4.dp))
+                    Text(vm.summary, color = Neon.Text, fontSize = 13.sp, lineHeight = 18.sp)
+                }
+            }
+            if (all.isNotEmpty()) item {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("SEMUA", "BELUM", "DITERIMA", "DITOLAK").forEachIndexed { i, s ->
+                        NeonChip(s, statusFilter == i, Neon.Magenta) { statusFilter = i }
+                    }
+                }
+            }
+            if (cats.size > 1) item {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    NeonChip("SEMUA JENIS", catFilter == null, Neon.Cyan) { catFilter = null }
+                    cats.forEach { c -> NeonChip(c, catFilter == c, categoryColor(c)) { catFilter = if (catFilter == c) null else c } }
+                }
+            }
+            if (shown.isEmpty()) item {
+                Text(
+                    if (all.isEmpty())
+                        "Belum ada komen.\n\nTekan butang di atas:\n⚡ PANTAS — semakan asas offline\n• SEMAK AYAT — struktur & tatabahasa ayat\n• AYAT + PERKATAAN — ayat, ejaan & istilah\n• SEMAKAN PENUH — editor AI menyeluruh"
+                    else "Tiada komen untuk penapis ini.",
+                    color = Neon.Dim, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(8.dp)
+                )
+            }
+            items(shown, key = { it.id }) { c ->
+                CommentCard(
+                    c = c,
+                    blockLabel = vm.blocks.firstOrNull { it.id == c.blockId }?.label ?: "Umum",
+                    selected = vm.selectedCommentId == c.id,
+                    onSelect = { vm.selectedCommentId = c.id },
+                    onAccept = { vm.accept(c.id) },
+                    onReject = { vm.reject(c.id) },
+                    onReopen = { vm.reopen(c.id) }
+                )
+            }
+        }
+    }
+}
+
+private fun severityRank(s: String) = when (s) { "tinggi" -> 0; "sederhana" -> 1; else -> 2 }
+
+fun categoryColor(c: String): Color = when (c) {
+    "EJAAN", "PERKATAAN" -> Neon.Amber
+    "TATABAHASA", "AYAT" -> Neon.Cyan
+    "TANDA_BACA" -> Neon.Violet
+    "GAYA" -> Neon.Magenta
+    "STRUKTUR", "FORMAT", "KONSISTENSI" -> Neon.Blue
+    "FAKTA" -> Neon.Red
+    "DIAGRAM" -> Neon.Green
+    else -> Neon.Dim
+}
+
+@Composable
+private fun CommentCard(
+    c: DocComment,
+    blockLabel: String,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    onAccept: () -> Unit,
+    onReject: () -> Unit,
+    onReopen: () -> Unit
+) {
+    val color = categoryColor(c.category)
+    val sevColor = when (c.severity) { "tinggi" -> Neon.Red; "sederhana" -> Neon.Amber; else -> Neon.Green }
+    HudCard(
+        Modifier.fillMaxWidth(), accent = if (selected) Neon.Amber else color, selected = selected,
+        onClick = onSelect, contentPadding = 12.dp
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TagPill(c.category, color)
+            Spacer(Modifier.width(6.dp))
+            Box(Modifier.size(8.dp).clip(CircleShape).background(sevColor))
+            Spacer(Modifier.width(4.dp))
+            Text(c.severity.uppercase(), color = Neon.Dim, fontFamily = Mono, fontSize = 10.sp)
+            if (c.source == "PANTAS") { Spacer(Modifier.width(6.dp)); TagPill("OFFLINE", Neon.Dim) }
+            Spacer(Modifier.weight(1f))
+            Text(blockLabel, color = Neon.Dim, fontFamily = Mono, fontSize = 10.sp, maxLines = 1)
+        }
+        if (c.original.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text("ASAL", color = Neon.Red, fontFamily = Mono, fontSize = 9.sp)
+            Text(c.original, color = Neon.Red.copy(alpha = 0.9f), textDecoration = TextDecoration.LineThrough, fontSize = 13.sp)
+        }
+        if (c.suggestion.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text("CADANGAN", color = Neon.Green, fontFamily = Mono, fontSize = 9.sp)
+            Text(c.suggestion, color = Neon.Green, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        }
+        if (c.explanation.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text(c.explanation, color = Neon.Dim, fontSize = 12.sp, lineHeight = 17.sp)
+        }
+        Spacer(Modifier.height(10.dp))
+        when (c.status) {
+            CommentStatus.PENDING -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NeonButton(if (c.original.isNotEmpty()) "TERIMA" else "OK", icon = Icons.Filled.Check, accent = Neon.Green, compact = true, onClick = onAccept)
+                NeonButton("TOLAK", icon = Icons.Filled.Close, accent = Neon.Red, compact = true, onClick = onReject)
+                NeonButton("LIHAT", icon = Icons.Filled.MyLocation, accent = Neon.Cyan, compact = true, onClick = onSelect)
+            }
+            CommentStatus.ACCEPTED -> Text("✓ DITERIMA", color = Neon.Green, fontFamily = Mono, fontSize = 11.sp)
+            CommentStatus.REJECTED -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("✗ DITOLAK", color = Neon.Red, fontFamily = Mono, fontSize = 11.sp)
+                Spacer(Modifier.width(10.dp))
+                NeonButton("BUKA SEMULA", icon = Icons.AutoMirrored.Filled.Undo, accent = Neon.Dim, compact = true, onClick = onReopen)
+            }
+        }
+    }
+}
+
+// ============================================================ KEADAAN KOSONG
+@Composable
+private fun EmptyDocState(onOpen: () -> Unit, onSettings: () -> Unit) {
+    val ctx = LocalContext.current
+    val hasKey = remember { Prefs(ctx).apiKey.isNotBlank() }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(Modifier.height(24.dp))
+        Box(
+            Modifier.size(110.dp).clip(CircleShape).background(Neon.Cyan.copy(alpha = 0.08f))
+                .border(2.dp, Neon.Cyan.copy(alpha = 0.7f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.Filled.Description, null, tint = Neon.Cyan, modifier = Modifier.size(52.dp)) }
+        Spacer(Modifier.height(20.dp))
+        GlowText("MUAT NAIK DOKUMEN", 20.sp)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Skrin 1 memaparkan dokumen, Skrin 2 menyenaraikan komen yang perlu diperbaiki.",
+            color = Neon.Dim, textAlign = TextAlign.Center, fontSize = 13.sp
+        )
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            listOf("PDF", "DOCX", "PPTX", "TXT", "PNG/JPG", "DRAWIO", "SVG", "MMD").forEach { TagPill(it, Neon.Cyan) }
+        }
+        Spacer(Modifier.height(24.dp))
+        NeonButton("BUKA DOKUMEN", Modifier.fillMaxWidth(), Icons.Filled.FolderOpen, filled = true, onClick = onOpen)
+        Spacer(Modifier.height(10.dp))
+        Text("Fail .doc / .ppt lama: simpan semula sebagai .docx / .pptx", color = Neon.Dim, fontSize = 11.sp)
+        if (!hasKey) {
+            Spacer(Modifier.height(20.dp))
+            HudCard(Modifier.fillMaxWidth(), accent = Neon.Red) {
+                Text("Claude API key belum ditetapkan. Semakan PANTAS (offline) masih boleh digunakan.", color = Neon.Text, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                NeonButton("BUKA TETAPAN", accent = Neon.Red, compact = true, onClick = onSettings)
+            }
+        }
+    }
+}
+
+// ============================================================ MERMAID
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun MermaidDialog(code: String, onDismiss: () -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    var showCode by remember { mutableStateOf(false) }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.9f).clip(RoundedCornerShape(16.dp))
+                .background(Neon.Panel).border(1.dp, Neon.Green.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+        ) {
+            HudTopBar("DIAGRAM DIPERBAIKI", "Mermaid · dijana Claude", onDismiss) {
+                IconButton(onClick = { clipboard.setText(AnnotatedString(code)) }) {
+                    Icon(Icons.Filled.ContentCopy, "Salin", tint = Neon.Green)
+                }
+            }
+            Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                NeonChip("PRATONTON", !showCode, Neon.Green) { showCode = false }
+                NeonChip("KOD", showCode, Neon.Green) { showCode = true }
+            }
+            if (showCode) {
+                SelectionContainer(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+                    Text(code, color = Neon.Text, fontFamily = Mono, fontSize = 12.sp)
+                }
+            } else {
+                val html = remember(code) {
+                    val esc = code.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                    """<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{background:#0B1430;color:#E6F7FF;margin:0;padding:12px;font-family:sans-serif}</style>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script></head>
+<body><pre class="mermaid">$esc</pre>
+<script>mermaid.initialize({startOnLoad:true,theme:'dark'});</script></body></html>"""
+                }
+                AndroidView(
+                    factory = { c ->
+                        WebView(c).apply {
+                            settings.javaScriptEnabled = true
+                            settings.builtInZoomControls = true
+                            settings.displayZoomControls = false
+                            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                            loadDataWithBaseURL("https://cdn.jsdelivr.net/", html, "text/html", "UTF-8", null)
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize().padding(8.dp)
+                )
+            }
+        }
+    }
+}

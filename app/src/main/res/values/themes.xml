@@ -1,0 +1,10 @@
+<resources>
+    <color name="bg">#050A18</color>
+    <color name="neon_cyan">#00E5FF</color>
+    <style name="Theme.DocFix" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:colorAccent">@color/neon_cyan</item>
+    </style>
+</resources>
