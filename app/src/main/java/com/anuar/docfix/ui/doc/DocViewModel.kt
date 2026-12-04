@@ -41,6 +41,10 @@ class DocViewModel(app: Application) : AndroidViewModel(app) {
     var mermaid by mutableStateOf<String?>(null)
     private var nextId = 1
 
+    /** Dokumen komen / rujukan (Skrin 2). */
+    var refDoc by mutableStateOf<LoadedDoc?>(null)
+        private set
+
     val isDiagram get() = doc?.type == DocType.DIAGRAM_IMAGE || doc?.type == DocType.DIAGRAM_TEXT
 
     fun open(uri: Uri) {
@@ -66,6 +70,26 @@ class DocViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun openRef(uri: Uri) {
+        viewModelScope.launch {
+            busy = "Membuka dokumen komen…"
+            try {
+                val loaded = withContext(Dispatchers.IO) {
+                    val name = FileUtil.displayName(ctx, uri)
+                    val mime = FileUtil.mime(ctx, uri) ?: ""
+                    DocLoader.load(ctx, name, mime, FileUtil.readBytes(ctx, uri))
+                }
+                refDoc = loaded
+                message = if (doc == null) "Dokumen komen dimuatkan. Sekarang buka dokumen yang hendak dibaiki (Skrin 1)."
+                else "Dokumen komen dimuatkan. Tekan BAIKI IKUT KOMEN."
+            } catch (e: Exception) {
+                message = "Gagal buka dokumen komen: ${e.message}"
+            } finally {
+                busy = null
+            }
+        }
+    }
+
     fun openText(name: String, text: String) {
         loadDoc(DocLoader.fromText(name, text))
         message = "Teks dimuatkan — sedia untuk disemak."
@@ -81,6 +105,7 @@ class DocViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ SEMAKAN
     fun runCheck(mode: CheckMode) {
         val d = doc ?: return
+        if (mode == CheckMode.RUJUKAN) { runRefFix(); return }
         if (mode == CheckMode.QUICK) {
             if (blocks.isEmpty()) { message = "Tiada teks untuk disemak. Guna semakan AI dahulu."; return }
             val found = QuickCheck.run(blocks.toList()) { nextId++ }
@@ -140,6 +165,119 @@ class DocViewModel(app: Application) : AndroidViewModel(app) {
                 busy = null
             }
         }
+    }
+
+    // ------------------------------------------------------------------ BAIKI IKUT DOKUMEN KOMEN
+    private fun runRefFix() {
+        val d = doc ?: run { message = "Buka dokumen yang hendak dibaiki di Skrin 1 dahulu."; return }
+        val r = refDoc ?: run { message = "Buka dokumen komen di Skrin 2 dahulu."; return }
+        val client = clientOrNull() ?: return
+        viewModelScope.launch {
+            try {
+                if (d.needsOcr && blocks.isEmpty()) {
+                    busy = "Claude sedang membaca PDF imbasan (Skrin 1)…"
+                    val tb = transcribePdf(client, d)
+                    if (tb.isEmpty()) throw Exception("Tiada teks dapat dibaca daripada dokumen Skrin 1.")
+                    blocks.clear(); blocks.addAll(tb)
+                }
+                if (blocks.isEmpty()) throw Exception("Dokumen Skrin 1 tiada teks untuk dibaiki.")
+                busy = "Menyediakan dokumen komen…"
+                // Dokumen komen: PDF/gambar dihantar terus (jadual lebih jelas), lain-lain sebagai teks
+                val base = mutableListOf<JSONObject>()
+                var refText: String? = r.blocks.joinToString("\n") { it.text }
+                when {
+                    r.type == DocType.PDF && r.bytes.size < 20 * 1024 * 1024 -> {
+                        val b64 = withContext(Dispatchers.Default) { Base64.encodeToString(r.bytes, Base64.NO_WRAP) }
+                        base += ClaudeClient.pdf(b64); refText = null
+                    }
+                    r.type == DocType.DIAGRAM_IMAGE && r.previews.isNotEmpty() -> {
+                        val b64 = withContext(Dispatchers.Default) { FileUtil.bitmapToBase64(r.previews.first(), 1568, 92) }
+                        base += ClaudeClient.image(b64); refText = null
+                    }
+                }
+                if (refText != null && refText.isBlank()) throw Exception("Dokumen komen tiada teks yang boleh dibaca.")
+
+                val chunks = Prompts.chunk(blocks.toList(), 100_000)
+                val found = mutableListOf<DocComment>()
+                val sums = mutableListOf<String>()
+                chunks.forEachIndexed { i, chunk ->
+                    busy = "Claude sedang membaiki dokumen ikut komen… ${i + 1}/${chunks.size} (boleh ambil beberapa minit)"
+                    val part = if (chunks.size > 1) " — bahagian ${i + 1} daripada ${chunks.size}; hanya edit blok dalam bahagian ini" else ""
+                    val content = JSONArray()
+                    base.forEach { content.put(it) }
+                    content.put(ClaudeClient.text(Prompts.refUser(d, r.name, refText, chunk, part)))
+                    val raw = client.send(Prompts.refSystem(prefs.language), content, 16000)
+                    val json = ClaudeClient.parseJsonLenient(raw)
+                    val (cs, s) = parseRefItems(json)
+                    found += cs; if (s.isNotBlank()) sums += s
+                }
+                // Buang nota berganda: jika komen ada suntingan, nota "tiada edit" bagi komen sama dibuang
+                val withEdits = found.filter { it.original.isNotEmpty() }.map { it.ref }.toSet()
+                val seenNotes = mutableSetOf<String>()
+                val merged = found.filter { c ->
+                    when {
+                        c.original.isNotEmpty() -> true
+                        c.ref in withEdits -> false
+                        else -> seenNotes.add(c.ref)
+                    }
+                }
+                comments.removeAll { it.status == CommentStatus.PENDING }
+                comments.addAll(merged)
+                summary = sums.joinToString("\n\n")
+                selectedCommentId = null
+                val refs = merged.map { it.ref }.distinct().size
+                message = "Siap: $refs komen diproses, ${merged.count { it.original.isNotEmpty() }} pembetulan sedia untuk diterima."
+            } catch (e: Exception) {
+                message = "Ralat: ${e.message}"
+            } finally {
+                busy = null
+            }
+        }
+    }
+
+    private fun parseRefItems(json: Any): Pair<List<DocComment>, String> {
+        val items: JSONArray
+        val summaryText: String
+        when (json) {
+            is JSONObject -> { items = json.optJSONArray("items") ?: JSONArray(); summaryText = json.str("summary") }
+            is JSONArray -> { items = json; summaryText = "" }
+            else -> throw Exception("Format jawapan AI tidak dikenali")
+        }
+        val out = mutableListOf<DocComment>()
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            val ref = item.str("ref").ifBlank { "${i + 1}" }
+            val comment = item.str("comment")
+            val status = item.str("status").uppercase().trim().ifBlank { "DONE" }
+            val action = item.str("action")
+            val sev = item.str("severity").lowercase().trim().ifBlank { "sederhana" }
+            val edits = item.optJSONArray("edits") ?: JSONArray()
+            var added = 0
+            for (j in 0 until edits.length()) {
+                val e = edits.optJSONObject(j) ?: continue
+                val original = e.str("original")
+                if (original.isEmpty()) continue
+                var bid = e.optInt("blockId", -1)
+                val blk = blocks.firstOrNull { b -> b.id == bid }
+                if (blk == null || !blk.text.contains(original, true)) {
+                    bid = blocks.firstOrNull { b -> b.text.contains(original) }?.id ?: bid
+                }
+                out += DocComment(
+                    id = nextId++, blockId = bid, category = "KOMEN", severity = sev,
+                    original = original, suggestion = e.str("suggestion"), explanation = comment,
+                    source = "RUJUKAN", ref = ref, action = action, refStatus = status
+                )
+                added++
+            }
+            if (added == 0) {
+                out += DocComment(
+                    id = nextId++, blockId = -1, category = "KOMEN", severity = sev,
+                    original = "", suggestion = "", explanation = comment,
+                    source = "RUJUKAN", ref = ref, action = action, refStatus = status
+                )
+            }
+        }
+        return out to summaryText
     }
 
     private fun clientOrNull(): ClaudeClient? {

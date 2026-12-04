@@ -4,9 +4,11 @@ Android (Kotlin + Jetpack Compose), tema futuristic neon/HUD.
 Disediakan oleh: KHAIRUL ANUAR JOHARI
 
 ## Modul
-**01 · Pembaikan Dokumen** — PDF, Word (.docx), Slides (.pptx), Diagram (PNG/JPG, .drawio, .svg, .mmd), TXT
-- **Skrin 1 – Dokumen**: blok teks (perenggan/slaid/halaman), isu ditanda, tekan blok untuk edit manual, paparan halaman asal (PDF/diagram)
-- **Skrin 2 – Komen**: senarai perkara perlu diperbaiki (ASAL → CADANGAN + sebab), TERIMA / TOLAK / LIHAT, tapis ikut status & jenis, rumusan AI
+**01 · Pembaikan Dokumen ikut Komen** — PDF, Word (.docx), Slides (.pptx), Diagram (PNG/JPG, .drawio, .svg, .mmd), TXT
+- **Skrin 1 – Dokumen dibaiki**: dokumen sasaran (cth. CADANGAN_DRP.docx). Blok yang terlibat ditanda; tekan blok untuk edit manual
+- **Skrin 2 – Dokumen komen**: dokumen rujukan (cth. borang DRCF / Document Review Comment Form). Tab KOMEN papar dokumen komen; tab PEMBETULAN senaraikan pembetulan bagi setiap komen
+- **BAIKI IKUT KOMEN**: Claude membaca setiap komen di Skrin 2, kemudian menjana pembetulan pada Skrin 1 (ASAL → BAHARU), termasuk menambah perenggan baharu (akronim, glosari, nota, prosedur). Setiap item ada status DONE / PARTIALLY UPDATED / NO CHANGES + tindakan
+- TERIMA / TOLAK setiap pembetulan → simpan dokumen diperbaiki + **laporan maklum balas** (status & tindakan bagi setiap nombor komen, sedia disalin ke borang komen)
 - Telefon: skrin atas-bawah (pemisah boleh diseret). Tablet/landskap: sebelah-menyebelah
 - Butang semakan:
   - ⚡ **PANTAS** – offline: ruang berganda, perkataan berulang, tanda baca, ejaan lazim BM/English

@@ -13,7 +13,7 @@ import java.util.zip.ZipOutputStream
 object Ooxml {
 
     class XRun(val openStart: Int, val openEnd: Int, val contentEnd: Int, val seg: Int)
-    class XPara(val runs: List<XRun>, val text: String, val fallback: Boolean)
+    class XPara(val runs: List<XRun>, val text: String, val fallback: Boolean, val start: Int, val end: Int)
     private class Rep(val start: Int, val end: Int, val text: String)
 
     private val TAG = Regex("<(/?)([A-Za-z_][\\w:.\\-]*)([^>]*)>")
@@ -44,7 +44,7 @@ object Ooxml {
         return bos.toByteArray()
     }
 
-    private class Building(val fallback: Boolean) {
+    private class Building(val fallback: Boolean, val start: Int) {
         val runs = mutableListOf<XRun>()
         val sb = StringBuilder()
         var seg = 0
@@ -79,7 +79,7 @@ object Ooxml {
                 }
                 if (name == pTag) {
                     if (!selfClose) {
-                        building += Building(stack.contains("mc:Fallback"))
+                        building += Building(stack.contains("mc:Fallback"), m.range.first)
                         stack += name
                     }
                 } else if (!selfClose) {
@@ -97,7 +97,7 @@ object Ooxml {
                 }
                 if (name == pTag) {
                     val b = building.removeLastOrNull()
-                    if (b != null) result += XPara(b.runs.toList(), b.sb.toString(), b.fallback)
+                    if (b != null) result += XPara(b.runs.toList(), b.sb.toString(), b.fallback, b.start, m.range.last + 1)
                 }
             }
             m = m.next()
@@ -118,9 +118,12 @@ object Ooxml {
             reps += Rep(r.openStart, r.contentEnd, openTag + xmlEscape(txt))
         }
 
-        for ((idx, newText) in edits) {
+        for ((idx, fullText) in edits) {
             val p = paras.getOrNull(idx) ?: continue
             if (p.runs.isEmpty()) continue
+            // "\n\n" = perenggan baharu selepas perenggan ini (format perenggan asal disalin)
+            val parts = fullText.split("\n\n")
+            val newText = parts[0]
             val segs = newText.split('\t', '\n')
             val origSegCount = p.text.count { it == '\t' || it == '\n' } + 1
             val bySeg = p.runs.groupBy { it.seg }
@@ -134,6 +137,15 @@ object Ooxml {
             } else {
                 val flat = newText.replace('\t', ' ').replace('\n', ' ')
                 p.runs.forEachIndexed { k, r -> rep(r, if (k == 0) flat else "") }
+            }
+            if (parts.size > 1) {
+                val template = xml.substring(p.start, p.end)
+                val extra = StringBuilder()
+                for (part in parts.drop(1)) {
+                    if (part.isBlank()) continue
+                    extra.append(replaceParagraphs(template, prefix, mapOf(0 to part.trim('\n'))))
+                }
+                if (extra.isNotEmpty()) reps += Rep(p.end, p.end, extra.toString())
             }
         }
         val sb = StringBuilder(xml)

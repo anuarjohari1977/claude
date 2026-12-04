@@ -40,5 +40,11 @@ data class DocComment(
     val suggestion: String,
     val explanation: String,
     val source: String = "AI",
-    val status: CommentStatus = CommentStatus.PENDING
+    val status: CommentStatus = CommentStatus.PENDING,
+    /** Untuk mod "Baiki ikut komen": nombor komen dalam dokumen komen (Skrin 2). */
+    val ref: String = "",
+    /** Maklum balas / tindakan yang diambil bagi komen tersebut. */
+    val action: String = "",
+    /** Status cadangan Claude: DONE / PARTIALLY UPDATED / NO CHANGES. */
+    val refStatus: String = ""
 )

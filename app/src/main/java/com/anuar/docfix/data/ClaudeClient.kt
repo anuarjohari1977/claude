@@ -74,7 +74,7 @@ class ClaudeClient(private val apiKey: String, private val model: String) {
         private val http = OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(180, TimeUnit.SECONDS)
-            .readTimeout(300, TimeUnit.SECONDS)
+            .readTimeout(600, TimeUnit.SECONDS)
             .build()
 
         fun text(t: String): JSONObject = JSONObject().put("type", "text").put("text", t)

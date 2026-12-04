@@ -28,6 +28,8 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.TaskAlt
+import androidx.compose.material.icons.filled.RateReview
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MyLocation
@@ -87,6 +89,9 @@ fun DocRepairScreen(onBack: () -> Unit, onSettings: () -> Unit, vm: DocViewModel
 
     val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.open(uri)
+    }
+    val refLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.openRef(uri)
     }
     val saveLauncher = rememberLauncherForActivityResult(CreateFileContract()) { uri ->
         if (uri != null) scope.launch {
@@ -174,10 +179,18 @@ fun DocRepairScreen(onBack: () -> Unit, onSettings: () -> Unit, vm: DocViewModel
             vm.busy?.let { BusyBar(it) }
 
             if (d == null) {
-                EmptyDocState(onOpen = { openLauncher.launch(arrayOf("*/*")) }, onSettings = onSettings)
+                EmptyDocState(
+                    refName = vm.refDoc?.name,
+                    onOpen = { openLauncher.launch(arrayOf("*/*")) },
+                    onOpenRef = { refLauncher.launch(arrayOf("*/*")) },
+                    onSettings = onSettings
+                )
             } else {
                 ActionBar(vm)
-                SplitPane(first = { DocumentPane(vm) }, second = { CommentPane(vm) })
+                SplitPane(
+                    first = { DocumentPane(vm) },
+                    second = { CommentPane(vm, onOpenRef = { refLauncher.launch(arrayOf("*/*")) }) }
+                )
             }
         }
     }
@@ -192,10 +205,14 @@ private fun ActionBar(vm: DocViewModel) {
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        NeonButton(
+            "BAIKI IKUT KOMEN", icon = Icons.Filled.TaskAlt, accent = Neon.Green, filled = true,
+            enabled = enabled && vm.refDoc != null, compact = true
+        ) { vm.runCheck(CheckMode.RUJUKAN) }
         NeonButton("PANTAS", icon = Icons.Filled.Bolt, accent = Neon.Amber, enabled = enabled, compact = true) { vm.runCheck(CheckMode.QUICK) }
         NeonButton("SEMAK AYAT", icon = Icons.Filled.TextFields, accent = Neon.Cyan, enabled = enabled, compact = true) { vm.runCheck(CheckMode.AYAT) }
         NeonButton("AYAT + PERKATAAN", icon = Icons.Filled.Spellcheck, accent = Neon.Violet, enabled = enabled, compact = true) { vm.runCheck(CheckMode.AYAT_PERKATAAN) }
-        NeonButton("SEMAKAN PENUH", icon = Icons.Filled.AutoAwesome, accent = Neon.Magenta, filled = true, enabled = enabled, compact = true) { vm.runCheck(CheckMode.PENUH) }
+        NeonButton("SEMAKAN PENUH", icon = Icons.Filled.AutoAwesome, accent = Neon.Magenta, enabled = enabled, compact = true) { vm.runCheck(CheckMode.PENUH) }
         if (vm.isDiagram) {
             NeonButton("MERMAID", icon = Icons.Filled.AccountTree, accent = Neon.Green, enabled = enabled, compact = true) { vm.generateMermaid() }
         }
@@ -290,7 +307,7 @@ private fun DocumentPane(vm: DocViewModel) {
     }
 
     PaneFrame(
-        "SKRIN 1 · DOKUMEN",
+        "SKRIN 1 · DOKUMEN DIBAIKI",
         "${vm.blocks.size} blok · $changed diubah · tekan blok untuk edit",
         Neon.Cyan,
         trailing = {
@@ -417,15 +434,17 @@ private fun EditBlockDialog(block: DocBlock, onDismiss: () -> Unit, onSave: (Str
     )
 }
 
-// ============================================================ SKRIN 2 · KOMEN
+// ============================================================ SKRIN 2 · DOKUMEN KOMEN + PEMBETULAN
 @Composable
-private fun CommentPane(vm: DocViewModel) {
+private fun CommentPane(vm: DocViewModel, onOpenRef: () -> Unit) {
+    var tab by remember { mutableIntStateOf(0) } // 0 = pembetulan, 1 = dokumen komen
     var statusFilter by remember { mutableIntStateOf(0) }
     var catFilter by remember { mutableStateOf<String?>(null) }
+    val ref = vm.refDoc
     val all = vm.comments.toList()
     val pending = all.count { it.status == CommentStatus.PENDING }
     val accepted = all.count { it.status == CommentStatus.ACCEPTED }
-    val cats = all.map { it.category }.distinct().sorted()
+    val cats = all.map { if (it.ref.isNotEmpty()) "KOMEN" else it.category }.distinct().sorted()
     val shown = all.filter {
         val st = when (statusFilter) {
             1 -> it.status == CommentStatus.PENDING
@@ -434,9 +453,34 @@ private fun CommentPane(vm: DocViewModel) {
             else -> true
         }
         st && (catFilter == null || it.category == catFilter)
-    }.sortedWith(compareBy({ it.status != CommentStatus.PENDING }, { severityRank(it.severity) }, { it.blockId }))
+    }.sortedWith(
+        compareBy<DocComment>({ it.status != CommentStatus.PENDING }, { it.ref.toIntOrNull() ?: Int.MAX_VALUE })
+            .thenBy { severityRank(it.severity) }.thenBy { it.blockId }
+    )
 
-    PaneFrame("SKRIN 2 · KOMEN", "$pending perlu diperbaiki · $accepted diterima · ${all.size} jumlah", Neon.Magenta) {
+    PaneFrame(
+        "SKRIN 2 · DOKUMEN KOMEN",
+        ref?.let { "${it.name} · $pending perlu dibaiki · $accepted diterima" } ?: "Muat naik dokumen komen / rujukan",
+        Neon.Magenta,
+        trailing = {
+            if (ref != null) {
+                NeonChip("PEMBETULAN", tab == 0, Neon.Magenta) { tab = 0 }
+                Spacer(Modifier.width(4.dp))
+                NeonChip("KOMEN", tab == 1, Neon.Magenta) { tab = 1 }
+            }
+            IconButton(onClick = onOpenRef, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Filled.RateReview, "Buka dokumen komen", tint = Neon.Magenta)
+            }
+        }
+    ) {
+        if (ref == null && all.isEmpty()) {
+            RefEmptyState(onOpenRef)
+            return@PaneFrame
+        }
+        if (tab == 1 && ref != null) {
+            RefDocView(ref)
+            return@PaneFrame
+        }
         LazyColumn(
             Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -464,8 +508,8 @@ private fun CommentPane(vm: DocViewModel) {
             if (shown.isEmpty()) item {
                 Text(
                     if (all.isEmpty())
-                        "Belum ada komen.\n\nTekan butang di atas:\n⚡ PANTAS — semakan asas offline\n• SEMAK AYAT — struktur & tatabahasa ayat\n• AYAT + PERKATAAN — ayat, ejaan & istilah\n• SEMAKAN PENUH — editor AI menyeluruh"
-                    else "Tiada komen untuk penapis ini.",
+                        "Dokumen komen sedia.\n\nTekan BAIKI IKUT KOMEN — Claude akan membaca setiap komen di Skrin 2 dan membaiki dokumen di Skrin 1.\n\nSemak setiap pembetulan, kemudian TERIMA atau TOLAK. Akhir sekali simpan dokumen dan laporan maklum balas (menu ⋮)."
+                    else "Tiada item untuk penapis ini.",
                     color = Neon.Dim, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(8.dp)
                 )
             }
@@ -479,6 +523,59 @@ private fun CommentPane(vm: DocViewModel) {
                     onReject = { vm.reject(c.id) },
                     onReopen = { vm.reopen(c.id) }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RefEmptyState(onOpenRef: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
+    ) {
+        Icon(Icons.Filled.RateReview, null, tint = Neon.Magenta, modifier = Modifier.size(44.dp))
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Muat naik DOKUMEN KOMEN (cth. borang Document Review Comment Form / DRCF) — senarai perkara yang perlu dibaiki.",
+            color = Neon.Text, fontSize = 13.sp, textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(12.dp))
+        NeonButton("BUKA DOKUMEN KOMEN", icon = Icons.Filled.FolderOpen, accent = Neon.Magenta, filled = true, onClick = onOpenRef)
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "Tanpa dokumen komen, butang semakan AI biasa (SEMAK AYAT, AYAT + PERKATAAN, SEMAKAN PENUH) masih boleh digunakan.",
+            color = Neon.Dim, fontSize = 11.sp, textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun RefDocView(ref: com.anuar.docfix.doc.LoadedDoc) {
+    var preview by remember(ref) { mutableStateOf(ref.previews.isNotEmpty()) }
+    Column(Modifier.fillMaxSize()) {
+        if (ref.previews.isNotEmpty() && ref.blocks.isNotEmpty()) {
+            Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                NeonChip("HALAMAN", preview, Neon.Magenta) { preview = true }
+                NeonChip("TEKS", !preview, Neon.Magenta) { preview = false }
+            }
+        }
+        LazyColumn(
+            Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (preview && ref.previews.isNotEmpty()) {
+                items(ref.previews) { bmp ->
+                    val img = remember(bmp) { bmp.asImageBitmap() }
+                    Image(img, null, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)))
+                }
+            } else {
+                items(ref.blocks, key = { it.id }) { b ->
+                    Column {
+                        Text(b.label.uppercase(), color = Neon.Magenta, fontFamily = Mono, fontSize = 9.sp)
+                        Text(b.text, color = Neon.Text, fontSize = 13.sp, lineHeight = 18.sp)
+                    }
+                }
             }
         }
     }
@@ -514,14 +611,23 @@ private fun CommentCard(
         onClick = onSelect, contentPadding = 12.dp
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TagPill(c.category, color)
+            TagPill(if (c.ref.isNotEmpty()) "KOMEN #${c.ref}" else c.category, if (c.ref.isNotEmpty()) Neon.Green else color)
             Spacer(Modifier.width(6.dp))
             Box(Modifier.size(8.dp).clip(CircleShape).background(sevColor))
             Spacer(Modifier.width(4.dp))
             Text(c.severity.uppercase(), color = Neon.Dim, fontFamily = Mono, fontSize = 10.sp)
             if (c.source == "PANTAS") { Spacer(Modifier.width(6.dp)); TagPill("OFFLINE", Neon.Dim) }
+            if (c.refStatus.isNotEmpty()) {
+                Spacer(Modifier.width(6.dp))
+                TagPill(c.refStatus, when (c.refStatus) { "DONE" -> Neon.Green; "NO CHANGES" -> Neon.Red; else -> Neon.Amber })
+            }
             Spacer(Modifier.weight(1f))
             Text(blockLabel, color = Neon.Dim, fontFamily = Mono, fontSize = 10.sp, maxLines = 1)
+        }
+        if (c.ref.isNotEmpty() && c.explanation.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text("KOMEN PENYEMAK", color = Neon.Magenta, fontFamily = Mono, fontSize = 9.sp)
+            Text(c.explanation, color = Neon.Text, fontSize = 12.sp, lineHeight = 17.sp)
         }
         if (c.original.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
@@ -533,9 +639,14 @@ private fun CommentCard(
             Text("CADANGAN", color = Neon.Green, fontFamily = Mono, fontSize = 9.sp)
             Text(c.suggestion, color = Neon.Green, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
         }
-        if (c.explanation.isNotEmpty()) {
+        if (c.ref.isEmpty() && c.explanation.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
             Text(c.explanation, color = Neon.Dim, fontSize = 12.sp, lineHeight = 17.sp)
+        }
+        if (c.action.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text("TINDAKAN / MAKLUM BALAS", color = Neon.Cyan, fontFamily = Mono, fontSize = 9.sp)
+            Text(c.action, color = Neon.Dim, fontSize = 12.sp, lineHeight = 17.sp)
         }
         Spacer(Modifier.height(10.dp))
         when (c.status) {
@@ -556,38 +667,53 @@ private fun CommentCard(
 
 // ============================================================ KEADAAN KOSONG
 @Composable
-private fun EmptyDocState(onOpen: () -> Unit, onSettings: () -> Unit) {
+private fun EmptyDocState(refName: String?, onOpen: () -> Unit, onOpenRef: () -> Unit, onSettings: () -> Unit) {
     val ctx = LocalContext.current
     val hasKey = remember { Prefs(ctx).apiKey.isNotBlank() }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(12.dp))
         Box(
-            Modifier.size(110.dp).clip(CircleShape).background(Neon.Cyan.copy(alpha = 0.08f))
+            Modifier.size(96.dp).clip(CircleShape).background(Neon.Cyan.copy(alpha = 0.08f))
                 .border(2.dp, Neon.Cyan.copy(alpha = 0.7f), CircleShape),
             contentAlignment = Alignment.Center
-        ) { Icon(Icons.Filled.Description, null, tint = Neon.Cyan, modifier = Modifier.size(52.dp)) }
-        Spacer(Modifier.height(20.dp))
-        GlowText("MUAT NAIK DOKUMEN", 20.sp)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Skrin 1 memaparkan dokumen, Skrin 2 menyenaraikan komen yang perlu diperbaiki.",
-            color = Neon.Dim, textAlign = TextAlign.Center, fontSize = 13.sp
-        )
+        ) { Icon(Icons.Filled.Description, null, tint = Neon.Cyan, modifier = Modifier.size(46.dp)) }
         Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            listOf("PDF", "DOCX", "PPTX", "TXT", "PNG/JPG", "DRAWIO", "SVG", "MMD").forEach { TagPill(it, Neon.Cyan) }
+        GlowText("BAIKI DOKUMEN IKUT KOMEN", 18.sp)
+        Spacer(Modifier.height(16.dp))
+
+        HudCard(Modifier.fillMaxWidth(), accent = Neon.Cyan) {
+            SectionLabel("LANGKAH 1 · SKRIN 1")
+            Text("Dokumen yang hendak dibaiki (cth. CADANGAN_DRP). Paling baik guna fail .docx asal supaya format dikekalkan.", color = Neon.Text, fontSize = 13.sp)
+            Spacer(Modifier.height(8.dp))
+            NeonButton("BUKA DOKUMEN DIBAIKI", Modifier.fillMaxWidth(), Icons.Filled.FolderOpen, filled = true, compact = true, onClick = onOpen)
         }
-        Spacer(Modifier.height(24.dp))
-        NeonButton("BUKA DOKUMEN", Modifier.fillMaxWidth(), Icons.Filled.FolderOpen, filled = true, onClick = onOpen)
+        Spacer(Modifier.height(12.dp))
+        HudCard(Modifier.fillMaxWidth(), accent = Neon.Magenta) {
+            SectionLabel("LANGKAH 2 · SKRIN 2", Neon.Magenta)
+            Text("Dokumen komen / rujukan (cth. borang DRCF) yang menyenaraikan perkara perlu dibaiki.", color = Neon.Text, fontSize = 13.sp)
+            Spacer(Modifier.height(8.dp))
+            if (refName != null) {
+                Text("✓ $refName", color = Neon.Green, fontFamily = Mono, fontSize = 12.sp)
+                Spacer(Modifier.height(6.dp))
+            }
+            NeonButton(if (refName == null) "BUKA DOKUMEN KOMEN" else "TUKAR DOKUMEN KOMEN", Modifier.fillMaxWidth(), Icons.Filled.RateReview, Neon.Magenta, compact = true, onClick = onOpenRef)
+        }
+        Spacer(Modifier.height(12.dp))
+        HudCard(Modifier.fillMaxWidth(), accent = Neon.Green) {
+            SectionLabel("LANGKAH 3", Neon.Green)
+            Text("Tekan BAIKI IKUT KOMEN. Claude merujuk setiap komen di Skrin 2 dan membaiki kandungan Skrin 1. Terima / tolak setiap pembetulan, kemudian simpan dokumen & laporan maklum balas.", color = Neon.Text, fontSize = 13.sp)
+        }
         Spacer(Modifier.height(10.dp))
-        Text("Fail .doc / .ppt lama: simpan semula sebagai .docx / .pptx", color = Neon.Dim, fontSize = 11.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            listOf("DOCX", "PPTX", "PDF", "TXT", "PNG/JPG", "DRAWIO", "SVG").forEach { TagPill(it, Neon.Cyan) }
+        }
         if (!hasKey) {
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
             HudCard(Modifier.fillMaxWidth(), accent = Neon.Red) {
-                Text("Claude API key belum ditetapkan. Semakan PANTAS (offline) masih boleh digunakan.", color = Neon.Text, fontSize = 13.sp)
+                Text("Claude API key belum ditetapkan.", color = Neon.Text, fontSize = 13.sp)
                 Spacer(Modifier.height(8.dp))
                 NeonButton("BUKA TETAPAN", accent = Neon.Red, compact = true, onClick = onSettings)
             }

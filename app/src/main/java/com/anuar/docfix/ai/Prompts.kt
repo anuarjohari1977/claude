@@ -6,6 +6,7 @@ import com.anuar.docfix.doc.DocType
 import com.anuar.docfix.doc.LoadedDoc
 
 enum class CheckMode(val title: String) {
+    RUJUKAN("BAIKI IKUT KOMEN"),
     QUICK("SEMAKAN PANTAS"),
     AYAT("SEMAK AYAT"),
     AYAT_PERKATAAN("AYAT + PERKATAAN"),
@@ -36,7 +37,7 @@ Peraturan:
             CheckMode.AYAT -> "FOKUS: PEMERIKSAAN AYAT — struktur ayat, ayat tergantung/tidak lengkap, ayat terlalu panjang atau berbelit, tatabahasa, kata hubung, tanda baca, kejelasan maksud dan aliran antara ayat. Beri ayat yang telah diperbaiki sebagai suggestion."
             CheckMode.AYAT_PERKATAAN -> "FOKUS: PEMERIKSAAN AYAT DAN PERKATAAN — semua isu ayat (struktur, tatabahasa, tanda baca, kejelasan) serta ejaan, typo, perkataan salah guna, imbuhan, 'di' sebagai kata sendi vs awalan, kata pinjaman, perkataan berulang, istilah tidak konsisten dan huruf besar/kecil."
             CheckMode.PENUH -> "FOKUS: SEMAKAN PENUH sebagai editor kanan — semua isu ayat dan perkataan, serta struktur dokumen, susunan isi, tajuk, konsistensi format (nombor, tarikh, unit, singkatan), nada profesional, dan maklumat yang bercanggah atau kurang lengkap."
-            CheckMode.QUICK -> ""
+            CheckMode.QUICK, CheckMode.RUJUKAN -> ""
         }
         val extra = when (type) {
             DocType.PPTX -> "\nIni ialah slaid pembentangan: pastikan teks padat, selari (parallel structure) dan sesuai untuk slaid."
@@ -71,6 +72,48 @@ Peraturan:
         }
         if (cur.isNotEmpty()) out += cur
         return out
+    }
+
+    // ================================================================ BAIKI IKUT DOKUMEN KOMEN
+    fun refSystem(lang: String) = """
+Anda ialah penulis teknikal kanan yang membetulkan dokumen berdasarkan KOMEN SEMAKAN (contoh: borang Document Review Comment Form daripada IV&V, penyemak atau pelanggan).
+Anda diberi:
+(A) DOKUMEN KOMEN — senarai perkara yang perlu dibaiki (rujukan).
+(B) DOKUMEN SASARAN — blok teks bertanda [#id | label] yang perlu dibaiki.
+Tugas: bagi SETIAP komen dalam (A), cari bahagian berkaitan dalam (B) dan hasilkan suntingan teks yang menyelesaikan komen itu.
+
+Jawab HANYA dalam JSON yang sah, tanpa teks lain:
+{"summary":"rumusan ringkas","items":[{"ref":"1","comment":"ringkasan komen penyemak","severity":"sederhana","status":"DONE","action":"maklum balas kepada penyemak: apa yang dibuat dan di mana","edits":[{"blockId":12,"original":"teks asal tepat","suggestion":"teks baharu"}]}]}
+
+Peraturan:
+- Satu item bagi setiap komen dalam (A), ikut nombor komen asal dalam "ref". Jangan langkau mana-mana komen.
+- "original" MESTI salinan tepat (huruf demi huruf, termasuk tanda baca) sebahagian teks blok itu dan unik dalam blok tersebut. "suggestion" ialah teks gantian penuh untuk "original".
+- Untuk MENAMBAH kandungan baharu (akronim, istilah glosari, nota, prosedur, perenggan), pilih blok paling sesuai sebagai lokasi, letak "original" = beberapa perkataan terakhir blok itu, dan "suggestion" = perkataan yang sama + "\n\n" + kandungan baharu. "\n\n" menjadi perenggan baharu dalam dokumen. Untuk senarai, gunakan satu "\n\n" bagi setiap baris baharu.
+- Jika komen menyebut beberapa lokasi atau angka yang mesti selaras, betulkan SEMUA tempat berkaitan supaya dokumen konsisten.
+- Jangan reka fakta, nama orang, nilai yang perlu dipersetujui pihak lain atau hasil ukuran sebenar. Masukkan penanda jelas seperti "[UNTUK DISAHKAN: ...]" (status PARTIALLY UPDATED), atau tiada edit dengan status NO CHANGES dan terangkan sebabnya dalam "action".
+- Perubahan format sahaja (italic, merge cells, susun atur jadual, rajah/gambar) tidak boleh dibuat melalui teks: nyatakan tindakan manual yang perlu dibuat dalam "action" dan beri status PARTIALLY UPDATED atau NO CHANGES.
+- "status": DONE (selesai sepenuhnya), PARTIALLY UPDATED atau NO CHANGES. "severity": tinggi, sederhana atau rendah (ikut tahap keterukan komen).
+- Kekalkan bahasa, gaya, istilah teknikal dan penomboran dokumen asal.
+- Label "Hlm N" ialah nombor halaman fizikal fail. Nombor muka surat dalam komen mungkin berbeza (contoh i, ii, atau "1 daripada 27"), jadi cari lokasi berdasarkan kandungan.
+- Tulis "comment", "action" dan "summary" dalam $lang.
+""".trim()
+
+    fun refUser(target: LoadedDoc, refName: String, refText: String?, chunk: List<DocBlock>, part: String) = buildString {
+        appendLine("(A) DOKUMEN KOMEN: $refName")
+        if (refText != null) {
+            appendLine(refText)
+        } else {
+            appendLine("(dilampirkan di atas)")
+        }
+        appendLine()
+        appendLine("(B) DOKUMEN SASARAN: ${target.name} (jenis: ${target.type.label})$part")
+        appendLine("Blok teks (format [#id | label]):")
+        chunk.forEach {
+            appendLine("[#${it.id} | ${it.label}]")
+            appendLine(it.text)
+            appendLine()
+        }
+        append("Pulangkan JSON mengikut format yang ditetapkan. Gunakan blockId daripada [#id].")
     }
 
     fun diagramImage(d: LoadedDoc, mode: CheckMode) = """

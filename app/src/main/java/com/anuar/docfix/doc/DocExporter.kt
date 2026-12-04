@@ -134,8 +134,35 @@ object DocExporter {
             appendLine("RUMUSAN:")
             appendLine(summary)
         }
+        val refComments = comments.filter { it.source == "RUJUKAN" }
+        if (refComments.isNotEmpty()) {
+            appendLine()
+            appendLine("=".repeat(48))
+            appendLine("MAKLUM BALAS KEPADA DOKUMEN KOMEN")
+            appendLine("(salin ke ruangan Status / Remarks dalam borang komen)")
+            appendLine("=".repeat(48))
+            refComments.groupBy { it.ref }
+                .toSortedMap(compareBy<String>({ it.toIntOrNull() ?: Int.MAX_VALUE }, { it }))
+                .forEach { (ref, list) ->
+                    val first = list.first()
+                    val edits = list.filter { it.original.isNotEmpty() }
+                    val acc = edits.count { it.status == CommentStatus.ACCEPTED }
+                    val status = when {
+                        edits.isEmpty() -> first.refStatus.ifBlank { "NO CHANGES" }
+                        acc == 0 -> "NO CHANGES"
+                        acc < edits.size -> "PARTIALLY UPDATED"
+                        else -> first.refStatus.ifBlank { "DONE" }
+                    }
+                    appendLine("Komen No. $ref  —  STATUS: $status")
+                    if (first.explanation.isNotBlank()) appendLine("   Komen    : ${first.explanation}")
+                    if (first.action.isNotBlank()) appendLine("   Tindakan : ${first.action}")
+                    if (edits.isNotEmpty()) appendLine("   Pembetulan diterima: $acc daripada ${edits.size}")
+                    appendLine()
+                }
+        }
         appendLine()
         appendLine("=".repeat(48))
+        appendLine("SENARAI PEMBETULAN TERPERINCI")
         comments.forEachIndexed { i, c ->
             val label = blocks.firstOrNull { it.id == c.blockId }?.label ?: "Umum"
             val st = when (c.status) {
@@ -143,10 +170,12 @@ object DocExporter {
                 CommentStatus.REJECTED -> "DITOLAK"
                 CommentStatus.PENDING -> "BELUM"
             }
-            appendLine("${i + 1}. [${c.category} | ${c.severity}] $label — $st")
+            val tag = if (c.ref.isNotEmpty()) "KOMEN #${c.ref}" else c.category
+            appendLine("${i + 1}. [$tag | ${c.severity}] $label — $st")
             if (c.original.isNotEmpty()) appendLine("   Asal     : ${c.original}")
             if (c.suggestion.isNotEmpty()) appendLine("   Cadangan : ${c.suggestion}")
             if (c.explanation.isNotEmpty()) appendLine("   Sebab    : ${c.explanation}")
+            if (c.action.isNotEmpty() && c.original.isNotEmpty()) appendLine("   Tindakan : ${c.action}")
             appendLine()
         }
     }
