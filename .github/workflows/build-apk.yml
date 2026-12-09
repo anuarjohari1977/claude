@@ -23,6 +23,20 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
+      - name: Prepare signing key
+        env:
+          KS_B64: ${{ secrets.LEGALS_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.LEGALS_KS_PASS }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/legals.jks"
+            echo "LEGALS_KEYSTORE=$RUNNER_TEMP/legals.jks" >> "$GITHUB_ENV"
+            echo "LEGALS_KS_PASS=$KS_PASS" >> "$GITHUB_ENV"
+            echo "Signing with fixed LEGALS key"
+          else
+            echo "No signing secret set - using temporary debug key"
+          fi
+
       - name: Build APK
         run: |
           set -o pipefail

@@ -11,18 +11,32 @@ android {
         applicationId = "my.com.fhsb.legals"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        val run = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+        versionCode = run
+        versionName = "1.$run"
+    }
+    // Kunci tandatangan tetap dibaca daripada GitHub Secrets (tidak disimpan dalam repo).
+    val ks = System.getenv("LEGALS_KEYSTORE")
+    signingConfigs {
+        if (ks != null) create("legals") {
+            storeFile = file(ks)
+            storePassword = System.getenv("LEGALS_KS_PASS")
+            keyAlias = "legals"
+            keyPassword = System.getenv("LEGALS_KS_PASS")
+        }
     }
     buildTypes {
-        debug { isMinifyEnabled = false }
+        debug {
+            isMinifyEnabled = false
+            if (ks != null) signingConfig = signingConfigs.getByName("legals")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
 }
 
 dependencies {

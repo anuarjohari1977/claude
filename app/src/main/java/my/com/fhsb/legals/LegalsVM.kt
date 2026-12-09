@@ -62,7 +62,33 @@ class LegalsVM(app: Application) : AndroidViewModel(app) {
     var upYear by mutableStateOf(Calendar.getInstance().get(Calendar.YEAR).toString())
     var upState by mutableStateOf<UploadState>(UploadState.Idle)
 
-    init { loadCsv() }
+    // Kemas kini automatik
+    var update by mutableStateOf<Updater.Release?>(null)
+    var updating by mutableStateOf<String?>(null)
+
+    init { loadCsv(); checkUpdate(false) }
+
+    fun checkUpdate(manual: Boolean) = viewModelScope.launch {
+        try {
+            val r = withContext(Dispatchers.IO) { Updater.latest() }
+            if (r != null && r.build > BuildConfig.VERSION_CODE) update = r
+            else if (manual) toast = "Anda sudah guna versi terkini (build ${BuildConfig.VERSION_CODE})."
+        } catch (e: Exception) { if (manual) toast = "Semakan kemas kini gagal: ${e.message}" }
+    }
+
+    fun installUpdate() {
+        val r = update ?: return
+        val ctx = getApplication<Application>()
+        if (!Updater.canInstall(ctx)) { Updater.askPermission(ctx); toast = "Benarkan LEGALS memasang kemas kini, kemudian ketik Kemas kini semula."; return }
+        updating = "Memuat turun build ${r.build}…"
+        viewModelScope.launch {
+            try {
+                val f = withContext(Dispatchers.IO) { Updater.download(ctx, r) }
+                Updater.install(ctx, f)
+            } catch (e: Exception) { toast = "Kemas kini gagal: ${e.message}" }
+            updating = null
+        }
+    }
 
     val projects: List<Pair<String, Int>>
         get() = rows.groupBy { it.col("projek", "project").ifBlank { "(Tanpa nama projek)" } }
@@ -188,10 +214,11 @@ class LegalsVM(app: Application) : AndroidViewModel(app) {
         upState = UploadState.Working("Memuat naik ke Box…")
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { Box.upload(prefs.storageLink, prefs.storagePass, path, f.bytes, f.mime) }
+                val saved = withContext(Dispatchers.IO) { Box.upload(prefs.storageLink, prefs.storagePass, path, f.bytes, f.mime) }
                 upState = UploadState.Working("Mengemas kini pangkalan data…")
-                val note = withContext(Dispatchers.IO) { appendCsv(year, name, ver, f.name, path) }
-                upState = UploadState.Done(path, note)
+                var note = withContext(Dispatchers.IO) { appendCsv(year, name, ver, f.name, saved) }
+                if (saved != path) note = "Box tidak membenarkan cipta folder melalui pautan ini, jadi fail disimpan dengan nama rata. " + note
+                upState = UploadState.Done(saved, note)
                 loadCsv()
             } catch (e: Exception) { upState = UploadState.Failed(e.message ?: "Ralat") }
         }

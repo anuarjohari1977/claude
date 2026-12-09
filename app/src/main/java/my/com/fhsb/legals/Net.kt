@@ -163,79 +163,82 @@ object Box {
     private fun enc(path: String) = path.split("/").filter { it.isNotEmpty() }
         .joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
 
-    private fun auth(s: Share, pass: String) = Credentials.basic(s.token, pass)
+    /** Dua laluan WebDAV awam Nextcloud: baharu (NC 29+) dan lama. */
+    private fun roots(s: Share, pass: String): List<Pair<String, String?>> = listOf(
+        "${s.base}/public.php/dav/files/${s.token}" to (if (pass.isNotEmpty()) Credentials.basic("anonymous", pass) else null),
+        "${s.base}/public.php/webdav" to Credentials.basic(s.token, pass)
+    )
 
-    private fun dav(s: Share) = "${s.base}/public.php/webdav"
+    private fun rb(url: String, auth: String?) = Request.Builder().url(url)
+        .header("X-Requested-With", "XMLHttpRequest")
+        .header("OCS-APIRequest", "true")
+        .apply { if (auth != null) header("Authorization", auth) }
+
+    private fun code(r: Request): Int = try {
+        http.newCall(r).execute().use { it.code }
+    } catch (e: Exception) { -1 }
+
+    private fun bytesOrNull(r: Request): ByteArray? = try {
+        http.newCall(r).execute().use { if (it.isSuccessful) it.body?.bytes() else null }
+    } catch (e: Exception) { null }
 
     /** Muat turun fail daripada pautan kongsi satu fail. */
     fun downloadShareFile(link: String, pass: String): ByteArray {
         val s = share(link)
-        val tries = listOf(
-            Request.Builder().url("${s.base}/s/${s.token}/download").apply {
-                if (pass.isNotEmpty()) header("Authorization", auth(s, pass))
-            }.build(),
-            Request.Builder().url(dav(s)).header("Authorization", auth(s, pass)).build()
-        )
-        var last = ""
-        for (r in tries) {
-            http.newCall(r).execute().use { res ->
-                if (res.isSuccessful) return res.body!!.bytes()
-                last = "HTTP ${res.code}"
-            }
-        }
-        throw Exception("Gagal muat turun daripada Box ($last)")
+        bytesOrNull(rb("${s.base}/s/${s.token}/download", if (pass.isNotEmpty()) Credentials.basic(s.token, pass) else null).build())?.let { return it }
+        for ((root, auth) in roots(s, pass)) bytesOrNull(rb(root, auth).build())?.let { return it }
+        throw Exception("Gagal muat turun daripada Box")
     }
 
     /** Muat turun fail dalam folder kongsi. */
     fun download(link: String, pass: String, path: String): ByteArray {
         val s = share(link)
-        val req = Request.Builder().url("${dav(s)}/${enc(path)}").header("Authorization", auth(s, pass)).build()
-        http.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) throw Exception("Fail tidak dijumpai di Box: $path (HTTP ${res.code})")
-            return res.body!!.bytes()
-        }
+        for ((root, auth) in roots(s, pass)) bytesOrNull(rb("$root/${enc(path)}", auth).build())?.let { return it }
+        bytesOrNull(rb("${s.base}/s/${s.token}/download?path=/${enc(path.substringBeforeLast('/', ""))}&files=${enc(path.substringAfterLast('/'))}", null).build())?.let { return it }
+        throw Exception("Fail tidak dijumpai di Box: $path")
     }
 
-    private fun mkcol(s: Share, pass: String, path: String) {
-        val req = Request.Builder().url("${dav(s)}/${enc(path)}")
-            .header("Authorization", auth(s, pass))
-            .method("MKCOL", null).build()
-        http.newCall(req).execute().use { res ->
-            // 201 = dicipta, 405 = sudah wujud
-            if (!res.isSuccessful && res.code != 405) throw Exception("Gagal cipta folder $path (HTTP ${res.code})")
-        }
-    }
-
-    /** Muat naik ke folder kongsi; folder dicipta jika belum ada. */
-    fun upload(link: String, pass: String, path: String, bytes: ByteArray, mime: String) {
+    /**
+     * Muat naik ke folder kongsi. Cuba cipta folder Tahun/Projek dahulu;
+     * jika pelayan menolak penciptaan folder, simpan dengan nama rata.
+     * Pulangkan laluan sebenar fail di Box.
+     */
+    fun upload(link: String, pass: String, path: String, bytes: ByteArray, mime: String): String {
         val s = share(link)
+        val body = bytes.toRequestBody(mime.ifBlank { "application/octet-stream" }.toMediaType())
         val parts = path.split("/").filter { it.isNotEmpty() }
-        var acc = ""
-        for (i in 0 until parts.size - 1) {
-            acc = if (acc.isEmpty()) parts[i] else "$acc/${parts[i]}"
-            mkcol(s, pass, acc)
+        val errs = mutableListOf<String>()
+        for ((root, auth) in roots(s, pass)) {
+            var ok = true
+            var acc = ""
+            for (i in 0 until parts.size - 1) {
+                acc = if (acc.isEmpty()) parts[i] else "$acc/${parts[i]}"
+                val c = code(rb("$root/${enc(acc)}", auth).method("MKCOL", null).build())
+                if (c !in 200..299 && c != 405) { ok = false; errs.add("folder HTTP $c"); break }
+            }
+            if (!ok) continue
+            val c = code(rb("$root/${enc(path)}", auth).put(body).build())
+            if (c in 200..299) return path
+            errs.add("muat naik HTTP $c")
         }
-        val req = Request.Builder().url("${dav(s)}/${enc(path)}")
-            .header("Authorization", auth(s, pass))
-            .put(bytes.toRequestBody(mime.ifBlank { "application/octet-stream" }.toMediaType()))
-            .build()
-        http.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) throw Exception(
-                if (res.code == 401 || res.code == 403) "Box menolak muat naik (HTTP ${res.code}). Pastikan pautan kongsi membenarkan muat naik/edit."
-                else "Gagal muat naik ke Box (HTTP ${res.code})"
-            )
+        val flat = parts.joinToString("_")
+        for ((root, auth) in roots(s, pass)) {
+            val c = code(rb("$root/${enc(flat)}", auth).put(body).build())
+            if (c in 200..299) return flat
+            errs.add("nama rata HTTP $c")
         }
+        throw Exception("Box menolak muat naik (" + errs.distinct().joinToString(", ") + "). Pastikan pautan kongsi membenarkan muat naik/edit.")
     }
 
     /** Tulis semula fail pada pautan kongsi satu fail (CSV). */
     fun overwriteShareFile(link: String, pass: String, bytes: ByteArray, mime: String) {
         val s = share(link)
-        val req = Request.Builder().url(dav(s))
-            .header("Authorization", auth(s, pass))
-            .put(bytes.toRequestBody(mime.toMediaType()))
-            .build()
-        http.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) throw Exception("HTTP ${res.code}")
+        val body = bytes.toRequestBody(mime.toMediaType())
+        var last = 0
+        for ((root, auth) in roots(s, pass)) {
+            last = code(rb(root, auth).put(body).build())
+            if (last in 200..299) return
         }
+        throw Exception("HTTP $last")
     }
 }

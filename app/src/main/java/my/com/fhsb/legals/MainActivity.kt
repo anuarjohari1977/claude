@@ -308,6 +308,13 @@ val pickTypes = arrayOf(
 @Composable
 fun HomeScreen(vm: LegalsVM) {
     Page {
+        vm.update?.let { u ->
+            Card(bg = NavySoft, border = Color(0xFFA9B3D6), onClick = { vm.installUpdate() }) {
+                Text("Versi baharu tersedia (build ${u.build})", fontWeight = FontWeight.SemiBold, color = Navy)
+                Text(vm.updating ?: "Ketik untuk kemas kini. Data dan tetapan anda kekal.", fontSize = 12.sp, color = Body)
+                if (vm.updating != null) LinearProgressIndicator(color = Navy, trackColor = LineC, modifier = Modifier.fillMaxWidth())
+            }
+        }
         Column {
             Text("Jabatan Undang-undang", fontSize = 13.sp, color = Muted)
             Text("FHSB Contract Search", fontFamily = Serif, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
@@ -662,5 +669,9 @@ fun ConfigScreen(vm: LegalsVM) {
             p.csvLink = cLink; p.csvPass = cPass; p.preparedBy = prepBy
             vm.toast = "Tetapan disimpan"; vm.detail = null; vm.loadCsv()
         }
+        OutlinedButton(
+            onClick = { vm.checkUpdate(true) }, shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp)
+        ) { Text("Semak kemas kini (build ${BuildConfig.VERSION_CODE})", color = Navy) }
     }
 }
