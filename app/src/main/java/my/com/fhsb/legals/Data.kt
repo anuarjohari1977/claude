@@ -55,6 +55,7 @@ data class SearchClause(
 
 data class SearchResult(
     val query: String,
+    val answer: String,
     val terms: List<String>,
     val summary: String,
     val steps: List<String>,
@@ -117,6 +118,7 @@ fun parseSearch(query: String, o: JSONObject): SearchResult {
     }
     return SearchResult(
         query = query,
+        answer = o.optString("jawapan"),
         terms = o.optJSONArray("istilah").strings(),
         summary = o.optString("ringkasan"),
         steps = o.optJSONArray("langkah").strings(),

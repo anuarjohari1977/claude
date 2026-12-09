@@ -113,10 +113,41 @@ Peraturan WAJIB:
             }
             val s = sb.toString()
             val a = s.indexOf('{')
-            val b = s.lastIndexOf('}')
-            if (a < 0 || b <= a) throw Exception("Jawapan tidak dalam format dijangka. Cuba lagi.")
-            return JSONObject(s.substring(a, b + 1))
+            if (a < 0) throw Exception("Jawapan tidak dapat dibaca. Sila cuba lagi.")
+            val body2 = s.substring(a)
+            runCatching { return JSONObject(body2.substring(0, body2.lastIndexOf('}') + 1)) }
+            repair(body2)?.let { return it }
+            throw Exception("Jawapan terlalu panjang dan terputus. Sila cuba soalan yang lebih khusus.")
         }
+    }
+
+    /** Baiki JSON yang terputus: potong pada elemen lengkap terakhir dan tutup kurungan. */
+    fun repair(src: String): JSONObject? {
+        var tries = 0
+        var end = src.length
+        while (end > 0 && tries < 400) {
+            val cut = src.lastIndexOf('}', end - 1).coerceAtLeast(src.lastIndexOf(']', end - 1))
+            if (cut <= 0) return null
+            val prefix = src.substring(0, cut + 1)
+            val stack = ArrayDeque<Char>()
+            var inStr = false; var esc = false
+            for (ch in prefix) {
+                if (inStr) {
+                    if (esc) esc = false else if (ch == '\\') esc = true else if (ch == '"') inStr = false
+                } else when (ch) {
+                    '"' -> inStr = true
+                    '{' -> stack.addLast('}')
+                    '[' -> stack.addLast(']')
+                    '}', ']' -> if (stack.isNotEmpty()) stack.removeLast()
+                }
+            }
+            if (!inStr) {
+                val fixed = prefix + stack.reversed().joinToString("")
+                runCatching { return JSONObject(fixed) }
+            }
+            end = cut; tries++
+        }
+        return null
     }
 
     fun analyze(p: Prefs, doc: DocFile, type: String, side: String): Analysis {
@@ -124,14 +155,14 @@ Peraturan WAJIB:
             JSONObject().put("type", "text").put(
                 "text", """Semak kontrak ini. Jenis kontrak: $type. Syarikat kita (FHSB) ialah pihak: $side.
 Kenal pasti klausa yang membawa risiko kepada pihak kita, bandingkan dengan amalan standard yang adil di Malaysia, dan cadangkan pindaan.
-Sertakan semua klausa berisiko Tinggi dan Sederhana, serta klausa utama berisiko Rendah (had liabiliti, ganti rugi, penamatan, pembayaran, kerahsiaan, undang-undang terpakai). Maksimum 25 klausa.
+Sertakan semua klausa berisiko Tinggi dan Sederhana, serta klausa utama berisiko Rendah (had liabiliti, ganti rugi, penamatan, pembayaran, kerahsiaan, undang-undang terpakai). Maksimum 15 klausa. Pastikan setiap medan ringkas (teks_asal maksimum 60 patah perkataan).
 Format JSON:
 {"tajuk_kontrak":"","pihak":[""],"ringkasan":"3-4 ayat tentang kedudukan risiko keseluruhan","skor_risiko":0,
 "klausa":[{"no":"nombor klausa seperti dalam dokumen","tajuk":"","risiko":"Tinggi|Sederhana|Rendah","teks_asal":"petikan tepat klausa","petikan_isu":"bahagian tepat dalam teks_asal yang berisiko, atau kosong","isu":"penjelasan isu berdasarkan fakta","cadangan_pindaan":"teks klausa yang dicadangkan","asas":"sebab / rujukan undang-undang atau amalan"}]}
 skor_risiko: 0 (tiada risiko) hingga 100 (risiko sangat tinggi)."""
             )
         )
-        return parseAnalysis(ask(p.apiKey, p.model, BASE_RULES, content))
+        return parseAnalysis(ask(p.apiKey, p.model, BASE_RULES, content, 16000))
     }
 
     fun search(p: Prefs, doc: DocFile, query: String): SearchResult {
@@ -140,13 +171,16 @@ skor_risiko: 0 (tiada risiko) hingga 100 (risiko sangat tinggi)."""
                 "text", """Isu yang berbangkit: "$query"
 Cari dalam kontrak ini semua istilah dan klausa yang berkaitan dengan isu tersebut (termasuk definisi, kewajipan, remedi, pengecualian, notis dan penamatan).
 Format JSON:
-{"istilah":["istilah undang-undang berkaitan yang digunakan"],"ringkasan":"2-3 ayat kedudukan pihak kita berdasarkan klausa yang ditemui",
+{"jawapan":"jawapan langsung kepada soalan dalam bahasa mudah (2-4 ayat), seperti peguam menerangkan kepada pengurus",
+"istilah":["maksimum 6 istilah berkaitan"],"ringkasan":"2-3 ayat kedudukan pihak kita berdasarkan klausa yang ditemui",
 "langkah":["langkah praktikal seterusnya"],
 "klausa":[{"no":"","tajuk":"","peranan":"Kewajipan|Remedi|Pengecualian|Tindakan|Had|Definisi|Tempoh|Lain-lain","petikan":"petikan tepat yang relevan","penjelasan":"kaitan klausa dengan isu"}]}
-Jika tiada klausa berkaitan, pulangkan senarai klausa kosong dan nyatakan dalam ringkasan."""
+Maksimum 6 klausa paling relevan dan maksimum 4 langkah. petikan maksimum 40 patah perkataan, penjelasan maksimum 2 ayat.
+Jika teks klausa tidak terdapat dalam dokumen (cth. hanya tajuk dalam kandungan), nyatakan dengan jelas dalam jawapan.
+Jika tiada klausa berkaitan, pulangkan senarai klausa kosong dan nyatakan dalam jawapan."""
             )
         )
-        return parseSearch(query, ask(p.apiKey, p.model, BASE_RULES, content, 6000))
+        return parseSearch(query, ask(p.apiKey, p.model, BASE_RULES, content, 12000))
     }
 }
 

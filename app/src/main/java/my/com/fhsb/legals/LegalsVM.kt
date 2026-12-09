@@ -140,7 +140,7 @@ class LegalsVM(app: Application) : AndroidViewModel(app) {
             try {
                 analysis = withContext(Dispatchers.IO) { Claude.analyze(prefs, d, contractType, ourSide) }
                 filter = "Semua"; decisions = emptyMap()
-            } catch (e: Exception) { analysisError = e.message ?: "Ralat tidak diketahui" }
+            } catch (e: Exception) { analysisError = friendly(e) }
             analyzing = false
         }
     }
@@ -153,12 +153,22 @@ class LegalsVM(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 search = withContext(Dispatchers.IO) { Claude.search(prefs, d, q) }
-            } catch (e: Exception) { searchError = e.message ?: "Ralat tidak diketahui" }
+            } catch (e: Exception) { searchError = friendly(e) }
             searching = false
         }
     }
 
     /** Senarai kontrak = fail sebenar dalam folder Box (Tahun/Projek/Versi) + baris CSV. */
+    private fun friendly(e: Exception): String {
+        val m = e.message ?: ""
+        return when {
+            e is org.json.JSONException -> "Jawapan tidak lengkap. Sila cuba lagi atau tulis soalan yang lebih khusus."
+            m.contains("timeout", true) -> "Sambungan terlalu lama. Semak internet dan cuba lagi."
+            m.contains("Unable to resolve host", true) -> "Tiada sambungan internet."
+            else -> m.ifBlank { "Ralat tidak diketahui" }
+        }
+    }
+
     fun loadCsv() {
         csvLoading = true; csvMsg = null
         viewModelScope.launch {

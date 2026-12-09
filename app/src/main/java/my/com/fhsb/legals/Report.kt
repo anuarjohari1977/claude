@@ -123,6 +123,10 @@ object Report {
         val pw = PdfWriter()
         header(pw, "Laporan Carian Isu", "Isu: ${r.query}", by)
         pw.text("Kontrak: $docName", 10f)
+        if (r.answer.isNotBlank()) {
+            pw.text("Jawapan", 12f, true, navy, after = 2f)
+            pw.text(r.answer, 11f)
+        }
         if (r.terms.isNotEmpty()) {
             pw.text("Istilah berkaitan", 12f, true, navy, after = 2f)
             pw.text(r.terms.joinToString(" · "), 10f)

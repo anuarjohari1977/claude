@@ -245,7 +245,7 @@ fun ErrorBox(msg: String) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Warning, null, tint = Color(0xFF912018), modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text(msg, fontSize = 13.sp, color = Color(0xFF912018))
+            Text(if (msg.length > 220) msg.take(220) + "…" else msg, fontSize = 13.sp, color = Color(0xFF912018))
         }
     }
 }
@@ -535,6 +535,10 @@ fun SearchScreen(vm: LegalsVM) {
         if (vm.searching) Busy("Mencari istilah dan klausa berkaitan…")
         else PrimaryButton("Cari", enabled = vm.doc != null && vm.query.isNotBlank()) { vm.runSearch() }
         if (r != null && !vm.searching) {
+            if (r.answer.isNotBlank()) Card(border = Navy) {
+                Label("Jawapan")
+                Text(r.answer, fontSize = 15.sp, lineHeight = 22.sp, color = Ink)
+            }
             if (r.terms.isNotEmpty()) {
                 Label("Istilah berkaitan dikesan")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
