@@ -1,0 +1,241 @@
+package my.com.fhsb.legals
+
+import android.util.Base64
+import okhttp3.Credentials
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+import java.util.zip.ZipInputStream
+
+val http: OkHttpClient = OkHttpClient.Builder()
+    .connectTimeout(30, TimeUnit.SECONDS)
+    .readTimeout(300, TimeUnit.SECONDS)
+    .writeTimeout(120, TimeUnit.SECONDS)
+    .build()
+
+object Claude {
+    private const val URL = "https://api.anthropic.com/v1/messages"
+
+    const val BASE_RULES = """Anda ialah peguam korporat kanan di Malaysia yang membantu Jabatan Undang-undang FHSB menyemak kontrak.
+Peraturan WAJIB:
+1. Jawab berdasarkan fakta dalam dokumen kontrak yang diberi sahaja. Jangan reka klausa, nombor klausa, angka, tarikh atau nama pihak.
+2. Setiap petikan mesti disalin TEPAT daripada dokumen (perkataan demi perkataan).
+3. Jika sesuatu perkara tidak dinyatakan dalam kontrak, tulis "Tidak dinyatakan dalam kontrak".
+4. Rujuk undang-undang Malaysia (cth. Akta Kontrak 1950, Akta Perlindungan Data Peribadi 2010) hanya jika benar-benar relevan dan anda pasti.
+5. Gunakan Bahasa Melayu yang jelas dan ringkas. Istilah undang-undang Inggeris boleh dikekalkan dalam kurungan.
+6. Balas dengan SATU objek JSON yang sah sahaja, tanpa teks lain dan tanpa ```."""
+
+    /** Blok kandungan dokumen untuk dihantar kepada Claude. */
+    fun docBlocks(doc: DocFile): JSONArray {
+        val arr = JSONArray()
+        val b64 = Base64.encodeToString(doc.bytes, Base64.NO_WRAP)
+        val mime = doc.mime.lowercase()
+        val name = doc.name.lowercase()
+        when {
+            mime == "application/pdf" || name.endsWith(".pdf") -> arr.put(
+                JSONObject().put("type", "document").put(
+                    "source", JSONObject().put("type", "base64")
+                        .put("media_type", "application/pdf").put("data", b64)
+                )
+            )
+            mime.startsWith("image/") -> {
+                val mt = when {
+                    mime.contains("png") -> "image/png"
+                    mime.contains("webp") -> "image/webp"
+                    mime.contains("gif") -> "image/gif"
+                    else -> "image/jpeg"
+                }
+                arr.put(
+                    JSONObject().put("type", "image").put(
+                        "source", JSONObject().put("type", "base64").put("media_type", mt).put("data", b64)
+                    )
+                )
+            }
+            name.endsWith(".docx") || mime.contains("wordprocessingml") -> arr.put(
+                JSONObject().put("type", "text").put("text", "DOKUMEN KONTRAK (${doc.name}):\n\n" + docxText(doc.bytes))
+            )
+            else -> arr.put(
+                JSONObject().put("type", "text").put("text", "DOKUMEN KONTRAK (${doc.name}):\n\n" + String(doc.bytes, Charsets.UTF_8))
+            )
+        }
+        return arr
+    }
+
+    fun docxText(bytes: ByteArray): String {
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+            var e = zip.nextEntry
+            while (e != null) {
+                if (e.name == "word/document.xml") {
+                    val xml = zip.readBytes().toString(Charsets.UTF_8)
+                    return xml.replace("</w:p>", "\n").replace("<w:tab/>", "\t")
+                        .replace(Regex("<[^>]+>"), "")
+                        .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+                        .replace("&quot;", "\"").replace("&apos;", "'")
+                        .replace(Regex("\n{3,}"), "\n\n").trim()
+                }
+                e = zip.nextEntry
+            }
+        }
+        throw Exception("Teks tidak dapat dibaca daripada fail DOCX")
+    }
+
+    /** Hantar permintaan dan pulangkan objek JSON jawapan. */
+    fun ask(apiKey: String, model: String, system: String, content: JSONArray, maxTokens: Int = 8000): JSONObject {
+        if (apiKey.isBlank()) throw Exception("Kunci API Claude belum diisi. Pergi ke SETTING › Konfigurasi.")
+        val body = JSONObject()
+            .put("model", model.ifBlank { "claude-sonnet-5-5" })
+            .put("max_tokens", maxTokens)
+            .put("system", system)
+            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
+        val req = Request.Builder().url(URL)
+            .header("x-api-key", apiKey)
+            .header("anthropic-version", "2023-06-01")
+            .header("content-type", "application/json")
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+        http.newCall(req).execute().use { res ->
+            val txt = res.body?.string().orEmpty()
+            if (!res.isSuccessful) {
+                val msg = runCatching { JSONObject(txt).getJSONObject("error").getString("message") }.getOrDefault(txt.take(300))
+                throw Exception("Claude API ralat ${res.code}: $msg")
+            }
+            val parts = JSONObject(txt).getJSONArray("content")
+            val sb = StringBuilder()
+            for (i in 0 until parts.length()) {
+                val p = parts.getJSONObject(i)
+                if (p.optString("type") == "text") sb.append(p.optString("text"))
+            }
+            val s = sb.toString()
+            val a = s.indexOf('{')
+            val b = s.lastIndexOf('}')
+            if (a < 0 || b <= a) throw Exception("Jawapan tidak dalam format dijangka. Cuba lagi.")
+            return JSONObject(s.substring(a, b + 1))
+        }
+    }
+
+    fun analyze(p: Prefs, doc: DocFile, type: String, side: String): Analysis {
+        val content = docBlocks(doc).put(
+            JSONObject().put("type", "text").put(
+                "text", """Semak kontrak ini. Jenis kontrak: $type. Syarikat kita (FHSB) ialah pihak: $side.
+Kenal pasti klausa yang membawa risiko kepada pihak kita, bandingkan dengan amalan standard yang adil di Malaysia, dan cadangkan pindaan.
+Sertakan semua klausa berisiko Tinggi dan Sederhana, serta klausa utama berisiko Rendah (had liabiliti, ganti rugi, penamatan, pembayaran, kerahsiaan, undang-undang terpakai). Maksimum 25 klausa.
+Format JSON:
+{"tajuk_kontrak":"","pihak":[""],"ringkasan":"3-4 ayat tentang kedudukan risiko keseluruhan","skor_risiko":0,
+"klausa":[{"no":"nombor klausa seperti dalam dokumen","tajuk":"","risiko":"Tinggi|Sederhana|Rendah","teks_asal":"petikan tepat klausa","petikan_isu":"bahagian tepat dalam teks_asal yang berisiko, atau kosong","isu":"penjelasan isu berdasarkan fakta","cadangan_pindaan":"teks klausa yang dicadangkan","asas":"sebab / rujukan undang-undang atau amalan"}]}
+skor_risiko: 0 (tiada risiko) hingga 100 (risiko sangat tinggi)."""
+            )
+        )
+        return parseAnalysis(ask(p.apiKey, p.model, BASE_RULES, content))
+    }
+
+    fun search(p: Prefs, doc: DocFile, query: String): SearchResult {
+        val content = docBlocks(doc).put(
+            JSONObject().put("type", "text").put(
+                "text", """Isu yang berbangkit: "$query"
+Cari dalam kontrak ini semua istilah dan klausa yang berkaitan dengan isu tersebut (termasuk definisi, kewajipan, remedi, pengecualian, notis dan penamatan).
+Format JSON:
+{"istilah":["istilah undang-undang berkaitan yang digunakan"],"ringkasan":"2-3 ayat kedudukan pihak kita berdasarkan klausa yang ditemui",
+"langkah":["langkah praktikal seterusnya"],
+"klausa":[{"no":"","tajuk":"","peranan":"Kewajipan|Remedi|Pengecualian|Tindakan|Had|Definisi|Tempoh|Lain-lain","petikan":"petikan tepat yang relevan","penjelasan":"kaitan klausa dengan isu"}]}
+Jika tiada klausa berkaitan, pulangkan senarai klausa kosong dan nyatakan dalam ringkasan."""
+            )
+        )
+        return parseSearch(query, ask(p.apiKey, p.model, BASE_RULES, content, 6000))
+    }
+}
+
+/** Akses Box syarikat (Nextcloud, pautan kongsi awam) melalui WebDAV. */
+object Box {
+    data class Share(val base: String, val token: String)
+
+    fun share(link: String): Share {
+        val m = Regex("^(https?://[^/]+)(?:/[^?#]*)?/s/([A-Za-z0-9]+)").find(link.trim())
+            ?: throw Exception("Pautan Box tidak sah: $link")
+        return Share(m.groupValues[1], m.groupValues[2])
+    }
+
+    private fun enc(path: String) = path.split("/").filter { it.isNotEmpty() }
+        .joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+
+    private fun auth(s: Share, pass: String) = Credentials.basic(s.token, pass)
+
+    private fun dav(s: Share) = "${s.base}/public.php/webdav"
+
+    /** Muat turun fail daripada pautan kongsi satu fail. */
+    fun downloadShareFile(link: String, pass: String): ByteArray {
+        val s = share(link)
+        val tries = listOf(
+            Request.Builder().url("${s.base}/s/${s.token}/download").apply {
+                if (pass.isNotEmpty()) header("Authorization", auth(s, pass))
+            }.build(),
+            Request.Builder().url(dav(s)).header("Authorization", auth(s, pass)).build()
+        )
+        var last = ""
+        for (r in tries) {
+            http.newCall(r).execute().use { res ->
+                if (res.isSuccessful) return res.body!!.bytes()
+                last = "HTTP ${res.code}"
+            }
+        }
+        throw Exception("Gagal muat turun daripada Box ($last)")
+    }
+
+    /** Muat turun fail dalam folder kongsi. */
+    fun download(link: String, pass: String, path: String): ByteArray {
+        val s = share(link)
+        val req = Request.Builder().url("${dav(s)}/${enc(path)}").header("Authorization", auth(s, pass)).build()
+        http.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) throw Exception("Fail tidak dijumpai di Box: $path (HTTP ${res.code})")
+            return res.body!!.bytes()
+        }
+    }
+
+    private fun mkcol(s: Share, pass: String, path: String) {
+        val req = Request.Builder().url("${dav(s)}/${enc(path)}")
+            .header("Authorization", auth(s, pass))
+            .method("MKCOL", null).build()
+        http.newCall(req).execute().use { res ->
+            // 201 = dicipta, 405 = sudah wujud
+            if (!res.isSuccessful && res.code != 405) throw Exception("Gagal cipta folder $path (HTTP ${res.code})")
+        }
+    }
+
+    /** Muat naik ke folder kongsi; folder dicipta jika belum ada. */
+    fun upload(link: String, pass: String, path: String, bytes: ByteArray, mime: String) {
+        val s = share(link)
+        val parts = path.split("/").filter { it.isNotEmpty() }
+        var acc = ""
+        for (i in 0 until parts.size - 1) {
+            acc = if (acc.isEmpty()) parts[i] else "$acc/${parts[i]}"
+            mkcol(s, pass, acc)
+        }
+        val req = Request.Builder().url("${dav(s)}/${enc(path)}")
+            .header("Authorization", auth(s, pass))
+            .put(bytes.toRequestBody(mime.ifBlank { "application/octet-stream" }.toMediaType()))
+            .build()
+        http.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) throw Exception(
+                if (res.code == 401 || res.code == 403) "Box menolak muat naik (HTTP ${res.code}). Pastikan pautan kongsi membenarkan muat naik/edit."
+                else "Gagal muat naik ke Box (HTTP ${res.code})"
+            )
+        }
+    }
+
+    /** Tulis semula fail pada pautan kongsi satu fail (CSV). */
+    fun overwriteShareFile(link: String, pass: String, bytes: ByteArray, mime: String) {
+        val s = share(link)
+        val req = Request.Builder().url(dav(s))
+            .header("Authorization", auth(s, pass))
+            .put(bytes.toRequestBody(mime.toMediaType()))
+            .build()
+        http.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) throw Exception("HTTP ${res.code}")
+        }
+    }
+}
