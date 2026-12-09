@@ -92,11 +92,11 @@ class LegalsVM(app: Application) : AndroidViewModel(app) {
     fun pickContract(uri: Uri) = viewModelScope.launch {
         try {
             val d = withContext(Dispatchers.IO) { readUri(uri) }
-            setDoc(d)
+            useDoc(d)
         } catch (e: Exception) { toast = e.message }
     }
 
-    private fun setDoc(d: DocFile) {
+    private fun useDoc(d: DocFile) {
         doc = d; analysis = null; analysisError = null; search = null; searchError = null; decisions = emptyMap()
     }
 
@@ -162,7 +162,7 @@ class LegalsVM(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val bytes = withContext(Dispatchers.IO) { Box.download(prefs.storageLink, prefs.storagePass, path) }
-                setDoc(DocFile(path.substringAfterLast('/'), guessMime(path), bytes))
+                useDoc(DocFile(path.substringAfterLast('/'), guessMime(path), bytes))
                 detail = null; tab = Tab.KONTRAK
             } catch (e: Exception) { toast = e.message }
             opening = null
