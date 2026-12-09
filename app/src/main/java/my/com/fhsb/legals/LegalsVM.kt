@@ -158,21 +158,43 @@ class LegalsVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Senarai kontrak = fail sebenar dalam folder Box (Tahun/Projek/Versi) + baris CSV. */
     fun loadCsv() {
-        if (prefs.csvLink.isBlank()) { csvMsg = "Pautan pangkalan data CSV belum diisi (SETTING › Konfigurasi)."; return }
         csvLoading = true; csvMsg = null
         viewModelScope.launch {
-            try {
-                val text = withContext(Dispatchers.IO) {
-                    String(Box.downloadShareFile(prefs.csvLink, prefs.csvPass), Charsets.UTF_8)
-                }
-                val all = Csv.parse(text)
-                if (all.isEmpty()) { header = emptyList(); rows = emptyList(); csvMsg = "Pangkalan data masih kosong." }
-                else {
-                    header = all.first()
-                    rows = all.drop(1).map { r -> header.mapIndexed { i, h -> h to r.getOrElse(i) { "" } }.toMap() }
-                }
-            } catch (e: Exception) { csvMsg = "Tidak dapat baca pangkalan data: ${e.message}" }
+            val msgs = mutableListOf<String>()
+            val scanned = withContext(Dispatchers.IO) {
+                try {
+                    if (prefs.storageLink.isBlank()) emptyList() else Box.scan(prefs.storageLink, prefs.storagePass)
+                } catch (e: Exception) { msgs.add(e.message ?: "Ralat Box"); emptyList() }
+            }.filter { !it.name.endsWith(".csv", true) }.map { e ->
+                val parts = e.path.split("/")
+                val year = if (parts.size >= 3) parts[parts.size - 3] else ""
+                val proj = if (parts.size >= 2) parts[parts.size - 2] else e.name.substringBeforeLast('.')
+                mapOf(
+                    "Tahun" to year, "Nama Projek" to proj,
+                    "Versi" to e.name.substringBeforeLast('.'), "Laluan" to e.path,
+                    "Tarikh Muat Naik" to e.modified.take(16)
+                )
+            }
+            val csvRows = withContext(Dispatchers.IO) {
+                try {
+                    if (prefs.csvLink.isBlank()) emptyList() else {
+                        val all = Csv.parse(String(Box.downloadShareFile(prefs.csvLink, prefs.csvPass), Charsets.UTF_8))
+                        if (all.isEmpty()) emptyList() else {
+                            val h = all.first()
+                            all.drop(1).map { r -> h.mapIndexed { i, k -> k to r.getOrElse(i) { "" } }.toMap() }
+                        }
+                    }
+                } catch (e: Exception) { msgs.add("CSV: ${e.message}"); emptyList() }
+            }
+            val seen = scanned.map { it["Laluan"] }.toSet()
+            rows = scanned + csvRows.filter { rowPath(it) !in seen }
+            csvMsg = when {
+                rows.isEmpty() && msgs.isNotEmpty() -> "Tidak dapat baca senarai kontrak: " + msgs.joinToString("; ")
+                rows.isEmpty() -> "Belum ada kontrak. Muat naik melalui SETTING."
+                else -> null
+            }
             csvLoading = false
         }
     }

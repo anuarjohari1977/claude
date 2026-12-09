@@ -230,15 +230,91 @@ object Box {
         throw Exception("Box menolak muat naik (" + errs.distinct().joinToString(", ") + "). Pastikan pautan kongsi membenarkan muat naik/edit.")
     }
 
-    /** Tulis semula fail pada pautan kongsi satu fail (CSV). */
+    data class Entry(val path: String, val name: String, val isDir: Boolean, val size: Long, val modified: String)
+
+    /** PROPFIND Depth 1 pada satu laluan. Pulangkan null jika tidak berjaya. */
+    private fun propfind(root: String, auth: String?, path: String): List<Entry>? {
+        val url = if (path.isBlank()) root else "$root/${enc(path)}"
+        val xml = try {
+            http.newCall(
+                rb(url, auth).header("Depth", "1")
+                    .method("PROPFIND", "<?xml version=\"1.0\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/></d:prop></d:propfind>"
+                        .toRequestBody("application/xml".toMediaType())).build()
+            ).execute().use { if (it.code == 207) it.body?.string() else null }
+        } catch (e: Exception) { null } ?: return null
+        val rootPath = java.net.URI(root).path.trimEnd('/')
+        val out = mutableListOf<Entry>()
+        val p = android.util.Xml.newPullParser()
+        p.setFeature(org.xmlpull.v1.XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
+        p.setInput(java.io.StringReader(xml))
+        var href = ""; var dir = false; var size = 0L; var mod = ""; var tag = ""
+        var ev = p.eventType
+        while (ev != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+            when (ev) {
+                org.xmlpull.v1.XmlPullParser.START_TAG -> {
+                    tag = p.name
+                    if (tag == "response") { href = ""; dir = false; size = 0L; mod = "" }
+                    if (tag == "collection") dir = true
+                }
+                org.xmlpull.v1.XmlPullParser.TEXT -> when (tag) {
+                    "href" -> href += p.text.trim()
+                    "getcontentlength" -> size = p.text.trim().toLongOrNull() ?: 0L
+                    "getlastmodified" -> mod += p.text.trim()
+                }
+                org.xmlpull.v1.XmlPullParser.END_TAG -> {
+                    if (p.name == "response") {
+                        val dec = java.net.URLDecoder.decode(href.replace("+", "%2B"), "UTF-8")
+                        val rel = dec.substringAfter(rootPath, dec).trim('/')
+                        out.add(Entry(rel, rel.substringAfterLast('/'), dir, size, mod))
+                    }
+                    tag = ""
+                }
+            }
+            ev = p.next()
+        }
+        val self = path.trim('/')
+        return out.filter { it.path != self }
+    }
+
+    fun list(link: String, pass: String, path: String): List<Entry> {
+        val s = share(link)
+        for ((root, auth) in roots(s, pass)) propfind(root, auth, path)?.let { return it }
+        throw Exception("Tidak dapat senaraikan folder Box")
+    }
+
+    /** Imbas struktur Tahun/Projek/fail dalam storan kontrak. */
+    fun scan(link: String, pass: String): List<Entry> {
+        val s = share(link)
+        for ((root, auth) in roots(s, pass)) {
+            val top = propfind(root, auth, "") ?: continue
+            val files = mutableListOf<Entry>()
+            fun walk(list: List<Entry>, depth: Int) {
+                for (e in list) {
+                    if (!e.isDir) files.add(e)
+                    else if (depth < 3) propfind(root, auth, e.path)?.let { walk(it, depth + 1) }
+                }
+            }
+            walk(top, 1)
+            return files
+        }
+        throw Exception("Tidak dapat baca folder storan kontrak di Box")
+    }
+
+    /** Tulis semula fail CSV pada pautan kongsi (fail atau folder). */
     fun overwriteShareFile(link: String, pass: String, bytes: ByteArray, mime: String) {
         val s = share(link)
         val body = bytes.toRequestBody(mime.toMediaType())
-        var last = 0
+        val errs = mutableListOf<String>()
         for ((root, auth) in roots(s, pass)) {
-            last = code(rb(root, auth).put(body).build())
-            if (last in 200..299) return
+            val targets = mutableListOf(root)
+            propfind(root, auth, "")?.filter { !it.isDir && it.name.endsWith(".csv", true) }
+                ?.forEach { targets.add(0, "$root/${enc(it.path)}") }
+            for (t in targets.distinct()) {
+                val c = code(rb(t, auth).put(body).build())
+                if (c in 200..299) return
+                errs.add("HTTP $c")
+            }
         }
-        throw Exception("HTTP $last")
+        throw Exception(errs.distinct().joinToString(", "))
     }
 }
