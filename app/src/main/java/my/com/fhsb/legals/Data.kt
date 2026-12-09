@@ -5,6 +5,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Tetapan disimpan dalam telefon sahaja. */
+const val DEFAULT_STORAGE = "https://box.fhsbatwork.com.my/s/rY3nYyLrCoZrjrq"
+const val DEFAULT_CSV = "https://box.fhsbatwork.com.my/s/Ta4AK8fRAonJW5b"
+
 class Prefs(ctx: Context) {
     private val sp = ctx.getSharedPreferences("legals", Context.MODE_PRIVATE)
     private fun get(k: String, d: String = "") = sp.getString(k, d) ?: d
@@ -12,9 +15,9 @@ class Prefs(ctx: Context) {
 
     var apiKey: String get() = get("apiKey"); set(v) = put("apiKey", v.trim())
     var model: String get() = get("model", "claude-sonnet-5-5"); set(v) = put("model", v.trim())
-    var storageLink: String get() = get("storageLink"); set(v) = put("storageLink", v.trim())
+    var storageLink: String get() = get("storageLink").ifBlank { DEFAULT_STORAGE }; set(v) = put("storageLink", v.trim())
     var storagePass: String get() = get("storagePass"); set(v) = put("storagePass", v)
-    var csvLink: String get() = get("csvLink"); set(v) = put("csvLink", v.trim())
+    var csvLink: String get() = get("csvLink").ifBlank { DEFAULT_CSV }; set(v) = put("csvLink", v.trim())
     var csvPass: String get() = get("csvPass"); set(v) = put("csvPass", v)
     var preparedBy: String get() = get("preparedBy"); set(v) = put("preparedBy", v)
 }

@@ -12,7 +12,7 @@ Ambil `LEGALS.apk` terkini di halaman **Releases**.
 - Pautan Box pangkalan data CSV (fail kongsi, mesti benarkan edit)
 - Kata laluan pautan (jika ada)
 
-Tiada kunci atau pautan syarikat disimpan dalam kod ini.
+Pautan Box storan kontrak dan CSV sudah diisi secara lalai. Kunci API Claude tidak disimpan dalam kod ini.
 
 ## Struktur fail di Box
 Fail yang dimuat naik dinamakan semula sebagai `Tahun/Nama Projek/Versi.ext`
