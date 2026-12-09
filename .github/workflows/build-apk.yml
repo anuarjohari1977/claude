@@ -31,9 +31,13 @@ jobs:
           if [ -z "$KS_B64" ]; then
             echo "signing=temporary (no secret)" > signing.txt; exit 0
           fi
-          # Buang ruang kosong / baris baharu / aksara luar base64 yang mungkin terbawa semasa tampal
-          CLEAN=$(printf '%s' "$KS_B64" | tr -cd 'A-Za-z0-9+/=')
-          PASS=$(printf '%s' "$KS_PASS" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+          # Secret mungkin mengandungi seluruh fail (label + kata laluan + kunci).
+          # Kunci = token terpanjang; kata laluan = token selepas label LEGALS_KS_PASS.
+          CLEAN=$(printf '%s' "$KS_B64" | tr -s '[:space:]' '\n' | awk '{ if (length($0) > length(m)) m=$0 } END { print m }' | tr -cd 'A-Za-z0-9+/=')
+          pick_pass() { printf '%s' "$1" | tr -s '[:space:]' '\n' | awk 'f { print; exit } $0=="LEGALS_KS_PASS" { f=1 }'; }
+          PASS=$(pick_pass "$KS_PASS")
+          [ -z "$PASS" ] && PASS=$(pick_pass "$KS_B64")
+          [ -z "$PASS" ] && PASS=$(printf '%s' "$KS_PASS" | tr -d '[:space:]')
           echo "keystore base64 length after cleaning: ${#CLEAN}; password length: ${#PASS}"
           if ! printf '%s' "$CLEAN" | base64 -d > "$RUNNER_TEMP/legals.jks" 2>/dev/null; then
             echo "signing=FAILED base64 decode (len ${#CLEAN})" > signing.txt; exit 1
