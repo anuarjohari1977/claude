@@ -39,6 +39,7 @@ object NetInfo {
         ifconfig() { cat "${'$'}_usbc/ifconfig"; }
         netinfo() { cat "${'$'}_usbc/netinfo"; }
         lsusb() { cat "${'$'}_usbc/lsusb"; }
+        myip() { cat "${'$'}_usbc/public-ip" 2>/dev/null || echo "unknown – open the TERMINAL tab to check"; }
     """.trimIndent() + "\n"
 
     fun write(ctx: Context, cm: ConnectivityManager, scan: ScanResult?) {
@@ -58,6 +59,18 @@ object NetInfo {
         } catch (e: Exception) {
             // never let a report break the app
         }
+    }
+
+    /** Saved by the TERMINAL tab's public IP box; printed by `myip`. */
+    fun savePublicIp(ctx: Context, info: PublicIp.Info?) {
+        try {
+            val text = if (info == null) "offline – could not reach the internet\n" else buildString {
+                append(info.ip).append('\n')
+                listOfNotNull(info.city, info.country).joinToString(", ").takeIf { it.isNotEmpty() }?.let { append("location  $it\n") }
+                info.org?.let { append("provider  $it\n") }
+            }
+            save(dir(ctx), "public-ip", text)
+        } catch (e: Exception) {}
     }
 
     private class Net(val name: String, val lp: LinkProperties?, val caps: NetworkCapabilities?, val isDefault: Boolean)

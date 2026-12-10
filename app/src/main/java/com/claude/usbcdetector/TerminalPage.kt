@@ -15,9 +15,7 @@ import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
-import android.widget.LinearLayout
 import android.widget.TextView
-import com.termux.terminal.KeyHandler
 import com.termux.terminal.TerminalColors
 import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalSession
@@ -78,9 +76,6 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
     private var selected: UsbDevice? = null
     private var warnedNotConnected = false
 
-    // modifier keys from the extra-keys row
-    private var ctrlOn = false
-    private var altOn = false
 
     private var fontPx = sp(14f)
 
@@ -119,8 +114,24 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
         keepScreenOn = false
     }
 
-    private val ctrlBtn: TextView = key("CTRL") { ctrlOn = !ctrlOn; refreshModifiers() }
-    private val altBtn: TextView = key("ALT") { altOn = !altOn; refreshModifiers() }
+    // public IP box (tap = refresh, long-press = copy)
+    private val ipTitle = act.label("PUBLIC IP")
+    private val ipValue = act.neoText("…", 15f, Neo.NEON, bold = true, glow = true)
+    private val ipBox = act.vCol().apply {
+        background = act.panel(Neo.BG_2, Neo.NEON_DIM, 8)
+        setPadding(act.dp(14), act.dp(4), act.dp(14), act.dp(5))
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = act.dp(40)
+        isClickable = true
+        addView(ipTitle)
+        addView(ipValue)
+        setOnClickListener { refreshPublicIp(force = true) }
+        setOnLongClickListener { copyPublicIp(); true }
+    }
+    private var publicIp: PublicIp.Info? = null
+    private var ipFetching = false
+    private var lastIpFetch = 0L
+    private var lastNetworkKey: String? = null
 
     private fun echoView() = echoBtn
     private fun hexView() = hexBtn
@@ -134,6 +145,7 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
         top.addView(androidTab, act.lp(wrap(), wrap(), r = 8))
         top.addView(linuxTab, act.lp(wrap(), wrap(), r = 8))
         top.addView(serialTab, act.lp(wrap(), wrap(), r = 12))
+        top.addView(ipBox, act.lp(wrap(), wrap(), r = 12))
         top.addView(status, act.lp(0, wrap(), 1f, r = 10))
         top.addView(act.neoButton("A−") { changeFont(false) }, act.lp(wrap(), wrap(), r = 6))
         top.addView(act.neoButton("A+") { changeFont(true) }, act.lp(wrap(), wrap(), r = 6))
@@ -156,7 +168,6 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
             addView(terminalView, FrameLayout.LayoutParams(match(), match()))
         }
         root.addView(frame, act.lp(match(), 0, 1f, t = 8))
-        root.addView(extraKeys(), act.lp(match(), wrap(), t = 8))
 
         setMode(Mode.ANDROID)
     }
@@ -165,6 +176,49 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
 
     fun onShown() {
         terminalView.requestFocus()
+        refreshPublicIp(force = false)
+    }
+
+    /** Public IP changes when the active network changes; re-check then. */
+    private fun checkNetworkChange() {
+        val key = try { host.connectivity.activeNetwork?.toString() } catch (e: Exception) { null }
+        if (key != lastNetworkKey) {
+            lastNetworkKey = key
+            refreshPublicIp(force = true)
+        }
+    }
+
+    private fun refreshPublicIp(force: Boolean) {
+        if (ipFetching) return
+        if (!force && publicIp != null && System.currentTimeMillis() - lastIpFetch < 120_000) return
+        ipFetching = true
+        ipTitle.text = "PUBLIC IP · CHECKING"
+        thread(name = "public-ip") {
+            val info = PublicIp.fetch()
+            act.runOnUiThread {
+                ipFetching = false
+                lastIpFetch = System.currentTimeMillis()
+                publicIp = info
+                if (info == null) {
+                    ipTitle.text = "PUBLIC IP"
+                    ipValue.text = "OFFLINE"
+                    ipValue.setTextColor(Neo.AMBER)
+                } else {
+                    ipTitle.text = listOfNotNull("PUBLIC IP", info.country, info.org?.take(22))
+                        .joinToString(" · ").uppercase(Locale.US)
+                    ipValue.text = info.ip
+                    ipValue.setTextColor(Neo.NEON)
+                }
+                NetInfo.savePublicIp(act, info)
+            }
+        }
+    }
+
+    private fun copyPublicIp() {
+        val ip = publicIp?.ip ?: return
+        val cb = act.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cb.setPrimaryClip(ClipData.newPlainText("public ip", ip))
+        host.toast("Copied $ip")
     }
 
     fun onScan(scan: ScanResult) {
@@ -175,6 +229,7 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
         if (sel != null && sel.deviceId !in present) selected = null
         if (selected == null && scan.serial.size == 1) selected = scan.serial[0].device
         updateDeviceButton(scan)
+        checkNetworkChange()
         if (mode != Mode.SERIAL) buildShortcuts()
         updateStatus()
     }
@@ -356,7 +411,7 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
             ).apply {
                 if (gw != null) add("PING ROUTER" to "ping -c 4 $gw")
                 addAll(listOf(
-                    "NETINFO" to "netinfo", "LSUSB" to "lsusb",
+                    "NETINFO" to "netinfo", "MY IP" to "myip", "LSUSB" to "lsusb",
                     "MODEL" to "getprop ro.product.model", "KERNEL" to "uname -a", "STORAGE" to "df -h",
                     "TOP" to "top", "TOOLS" to "toybox"
                 ))
@@ -370,6 +425,7 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
                 "+ HTOP" to "apk add htop",
                 "IP ADDR" to "ip addr",
                 "NETINFO" to "netinfo",
+                "MY IP" to "myip",
                 "SYSTEM" to "cat /etc/os-release; uname -a",
                 "BASH" to "bash"
             )
@@ -386,73 +442,6 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
         host.refreshNetInfo()
         s.write(cmd + "\r")
         terminalView.requestFocus()
-    }
-
-    // ------------------------------------------------------------ extra keys
-
-    private fun extraKeys(): View {
-        val row = act.hRow()
-        val keys: List<View> = listOf(
-            key("ESC") { send(ESC) },
-            key("TAB") { send("\t") },
-            ctrlBtn,
-            altBtn,
-            key("^C") { send("\u0003") },
-            key("←") { sendKey(KeyEvent.KEYCODE_DPAD_LEFT) },
-            key("↓") { sendKey(KeyEvent.KEYCODE_DPAD_DOWN) },
-            key("↑") { sendKey(KeyEvent.KEYCODE_DPAD_UP) },
-            key("→") { sendKey(KeyEvent.KEYCODE_DPAD_RIGHT) },
-            key("HOME") { sendKey(KeyEvent.KEYCODE_MOVE_HOME) },
-            key("END") { sendKey(KeyEvent.KEYCODE_MOVE_END) },
-            key("PGUP") { sendKey(KeyEvent.KEYCODE_PAGE_UP) },
-            key("PGDN") { sendKey(KeyEvent.KEYCODE_PAGE_DOWN) },
-            key("/") { send("/") },
-            key("-") { send("-") },
-            key("|") { send("|") },
-            key("~") { send("~") },
-            key("⌨") { showKeyboard() }
-        )
-        keys.forEachIndexed { i, v ->
-            row.addView(v, LinearLayout.LayoutParams(0, act.dp(42), 1f).apply { if (i < keys.size - 1) rightMargin = act.dp(4) })
-        }
-        return row
-    }
-
-    private fun key(label: String, onClick: () -> Unit): TextView =
-        act.neoButton(label, onClick = onClick).apply {
-            textSize = 12f
-            minHeight = 0
-            minWidth = 0
-            setPadding(act.dp(2), act.dp(4), act.dp(2), act.dp(4))
-        }
-
-    private fun send(text: String) {
-        val s = terminalView.currentSession ?: return
-        if (text.length == 1 && (ctrlOn || altOn)) {
-            // let the view apply CTRL/ALT exactly like a typed key
-            terminalView.inputCodePoint(TerminalView.KEY_EVENT_SOURCE_SOFT_KEYBOARD, text[0].code, false, false)
-        } else {
-            s.write(text)
-        }
-        clearModifiers()
-    }
-
-    private fun sendKey(keyCode: Int) {
-        if (terminalView.currentSession == null) return
-        var mods = 0
-        if (ctrlOn) mods = mods or KeyHandler.KEYMOD_CTRL
-        if (altOn) mods = mods or KeyHandler.KEYMOD_ALT
-        terminalView.handleKeyCode(keyCode, mods)
-        clearModifiers()
-    }
-
-    private fun clearModifiers() {
-        if (ctrlOn || altOn) { ctrlOn = false; altOn = false; refreshModifiers() }
-    }
-
-    private fun refreshModifiers() {
-        act.styleNeoButton(ctrlBtn, ctrlOn)
-        act.styleNeoButton(altBtn, altOn)
     }
 
     private fun showKeyboard() {
@@ -655,13 +644,12 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
 
     override fun onKeyUp(keyCode: Int, e: KeyEvent?): Boolean = false
     override fun onLongPress(event: MotionEvent?): Boolean = false
-    override fun readControlKey(): Boolean = ctrlOn
-    override fun readAltKey(): Boolean = altOn
+    override fun readControlKey(): Boolean = false
+    override fun readAltKey(): Boolean = false
     override fun readShiftKey(): Boolean = false
     override fun readFnKey(): Boolean = false
 
     override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession?): Boolean {
-        if (ctrlOn || altOn) terminalView.post { clearModifiers() }
         return false
     }
 
