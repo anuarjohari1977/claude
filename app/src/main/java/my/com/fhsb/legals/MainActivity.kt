@@ -98,7 +98,7 @@ fun riskBg(r: String) = when (r) { "Tinggi" -> Color(0xFFFEE4E2); "Sederhana" ->
 fun riskFg(r: String) = when (r) { "Tinggi" -> Color(0xFF912018); "Sederhana" -> Color(0xFF93370D); else -> Color(0xFF085D3A) }
 
 class MainActivity : ComponentActivity() {
-    private val vm: LegalsVM by androidx.activity.viewModels()
+    private val vm: LegalsVM by lazy { androidx.lifecycle.ViewModelProvider(this)[LegalsVM::class.java] }
 
     override fun onResume() {
         super.onResume()
