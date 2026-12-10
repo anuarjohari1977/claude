@@ -620,11 +620,27 @@ function roots(s, pass) {
     { url: `${s.base}/public.php/webdav`, auth: 'Basic ' + btoa(s.token + ':' + (pass || '')) }
   ];
 }
+// Box: cuba sambungan terus; jika disekat CORS, guna jambatan box-proxy.php dalam folder yang sama.
+let viaProxy = null; // null = belum tahu, true/false selepas cubaan pertama
+const PROXY = new URL('box-proxy.php', location.href).href;
 async function dav(url, auth, method, body, headers = {}) {
   const h = { 'X-Requested-With': 'XMLHttpRequest', ...headers }; if (auth) h.Authorization = auth;
-  try { return await fetch(url, { method, headers: h, body }); } catch (e) { return { ok: false, status: 0, cors: true }; }
+  const direct = async () => { try { return await fetch(url, { method, headers: h, body }); } catch (e) { return null; } };
+  const proxied = async () => {
+    if (location.protocol === 'file:') return null;
+    try {
+      const r = await fetch(PROXY + '?url=' + encodeURIComponent(url), { method, headers: h, body });
+      if (r.status === 404 && /html/i.test(r.headers.get('content-type') || '')) return null; // tiada fail proxy
+      return r;
+    } catch (e) { return null; }
+  };
+  let r = null;
+  if (viaProxy !== true) { r = await direct(); if (r) { viaProxy = false; return r; } }
+  r = await proxied();
+  if (r) { viaProxy = true; return r; }
+  return { ok: false, status: 0, cors: true };
 }
-const CORS_MSG = 'Pelayar tidak dapat menghubungi Box secara terus (kemungkinan sekatan CORS pada pelayan Box). Gunakan app Android LEGALS untuk fungsi Box, atau minta pentadbir Box benarkan CORS.';
+const CORS_MSG = 'Pelayar tidak dapat menghubungi Box (sekatan CORS). Letakkan fail box-proxy.php dalam folder yang sama dengan LEGALS.html di pelayan web, atau gunakan app Android LEGALS.';
 async function propfind(root, path) {
   const r = await dav(path ? `${root.url}/${encPath(path)}` : root.url, root.auth, 'PROPFIND',
     '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getlastmodified/></d:prop></d:propfind>', { Depth: '1', 'Content-Type': 'application/xml' });
