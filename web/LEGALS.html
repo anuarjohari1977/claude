@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LEGALS · FHSB Contract Search</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+:root{
+  --navy:#1E2A55;--navy2:#2E3B6B;--navyText:#C9D2F0;--navySoft:#EEF0F6;--ink:#12172B;--paper:#F6F5F1;
+  --muted:#5B6072;--body:#3A3F52;--line:#E6E4DC;--field:#DAD8D0;
+  --hiBg:#FEE4E2;--hiFg:#912018;--mdBg:#FEF0C7;--mdFg:#93370D;--loBg:#DCFAE6;--loFg:#085D3A;
+  --serif:'IBM Plex Serif',Georgia,serif;--sans:'IBM Plex Sans',system-ui,sans-serif;--mono:'IBM Plex Mono',monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:15px;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:var(--navy)}
+.app{display:flex;min-height:100vh}
+/* Navigation */
+nav.side{display:none}
+nav.bottom{position:fixed;left:0;right:0;bottom:0;height:68px;padding-bottom:env(safe-area-inset-bottom);background:#fff;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);z-index:20}
+nav.bottom button{border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px;color:var(--muted);cursor:pointer;min-height:44px}
+nav.bottom button.on{color:var(--navy);font-weight:600}
+nav.bottom button.on svg{background:var(--navySoft);border-radius:14px;padding:3px 14px;width:52px;height:28px}
+main{flex:1;min-width:0;padding:22px 20px 96px;max-width:1400px;margin:0 auto;width:100%}
+.view{display:none}.view.on{display:block}
+.stack{display:flex;flex-direction:column;gap:16px}
+.cols{display:flex;flex-direction:column;gap:16px}
+h1{margin:0;font-family:var(--serif);font-size:26px;font-weight:600}
+h2{margin:0;font-size:16px;font-weight:600}
+.kicker{font-size:13px;color:var(--muted)}
+.label{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:6px}
+.card.click{cursor:pointer;text-align:left;width:100%;font:inherit}
+.card.click:hover{border-color:#A9B3D6}
+.card.sel{border:2px solid var(--navy);padding:13px}
+.hero{background:var(--navy);color:#fff;border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:10px;border:0;text-align:left;cursor:pointer;width:100%}
+.hero .pill{align-self:flex-start;font-size:12px;color:var(--navyText);background:var(--navy2);border-radius:99px;padding:4px 10px}
+.hero b{font-size:19px;font-weight:600}.hero span{color:var(--navyText);font-size:14px}
+.searchbar{display:flex;align-items:center;gap:10px;height:48px;padding:0 14px;background:#fff;border:1px solid var(--field);border-radius:12px;color:var(--muted);cursor:pointer;width:100%;text-align:left}
+.badge{display:inline-block;font-size:11px;font-weight:600;padding:3px 8px;border-radius:99px;white-space:nowrap}
+.r-Tinggi{background:var(--hiBg);color:var(--hiFg)}.r-Sederhana{background:var(--mdBg);color:var(--mdFg)}.r-Rendah{background:var(--loBg);color:var(--loFg)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:40px;padding:0 14px;border-radius:99px;border:1px solid var(--field);background:#fff;font-size:13px;font-weight:500;cursor:pointer}
+.chip.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.btn{height:50px;border-radius:14px;border:0;background:var(--navy);color:#fff;font-weight:600;font-size:16px;cursor:pointer;width:100%;display:flex;align-items:center;justify-content:center;gap:8px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.ghost{background:#fff;color:var(--navy);border:1px solid var(--navy)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.field{display:flex;flex-direction:column;gap:6px}
+.field span{font-size:13px;font-weight:600;color:var(--body)}
+.field input,.field textarea,.field select{min-height:46px;padding:10px 14px;border:1px solid var(--field);border-radius:12px;background:#fff;width:100%}
+.field input:focus,.field textarea:focus{outline:2px solid var(--navy);outline-offset:-1px;border-color:var(--navy)}
+.card.file{flex-direction:row;align-items:center;gap:12px;cursor:pointer}
+.file .ic{width:40px;height:40px;flex-shrink:0;border-radius:10px;background:var(--navySoft);color:var(--navy);font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.file b{font-size:14px;word-break:break-all}.file small{font-size:12px;color:var(--muted)}
+.err{background:#FFF6F5;border:1px solid #F5C9C4;color:var(--hiFg);border-radius:14px;padding:12px 14px;font-size:13px}
+.ok{background:var(--loBg);border:1px solid #9BDDB4;color:var(--loFg);border-radius:14px;padding:12px 14px;font-size:13px}
+.busy{display:flex;flex-direction:column;gap:8px}
+.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;position:relative}
+.bar::after{content:"";position:absolute;inset:0;width:35%;background:var(--navy);border-radius:3px;animation:slide 1.2s infinite ease-in-out}
+@keyframes slide{0%{left:-35%}100%{left:100%}}
+.serif{font-family:var(--serif);font-size:14px;line-height:1.6}
+mark.hi{background:var(--hiBg);color:var(--hiFg);padding:0 2px}
+mark.yl{background:var(--mdBg);color:var(--ink);padding:0 2px}
+.fix{border-color:#B7E4C7}.fix .serif{color:var(--loFg)}
+.score{display:flex;align-items:center;gap:16px}
+.navycard{background:var(--navy);color:#fff;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;font-size:13px;line-height:1.5}
+.navycard ol{margin:0;padding-left:18px;color:var(--navyText)}
+.term{font-size:12px;font-weight:500;padding:5px 10px;border-radius:8px;background:#E7EAF4;color:var(--navy)}
+.role{font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px;background:#F1EFE8;color:var(--body);white-space:nowrap}
+.mono{font-family:var(--mono);font-size:14px;color:var(--navy);background:var(--navySoft);border-radius:8px;padding:10px;word-break:break-word}
+.between{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.back{border:0;background:none;display:flex;align-items:center;gap:6px;font-weight:600;font-size:16px;cursor:pointer;padding:6px 0;min-height:44px}
+.detail-pane{display:none}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:50;max-width:90vw;display:none}
+.muted{color:var(--muted);font-size:13px}
+.empty{border:1px dashed #C9C7BF;border-radius:14px;padding:18px;color:var(--muted);font-size:13px;text-align:center}
+.mobile-only{display:block}
+/* ---------- Desktop ---------- */
+@media (min-width: 900px){
+  nav.bottom{display:none}
+  nav.side{display:flex;flex-direction:column;gap:4px;width:236px;flex-shrink:0;background:var(--navy);color:#fff;padding:24px 14px;position:sticky;top:0;height:100vh}
+  nav.side .brand{display:flex;align-items:center;gap:10px;padding:0 8px 24px;font-weight:600}
+  nav.side .brand i{width:34px;height:34px;border-radius:9px;background:#fff;color:var(--navy);font:600 18px var(--serif);display:flex;align-items:center;justify-content:center;font-style:normal}
+  nav.side button{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:10px;border:0;background:none;color:var(--navyText);font-size:14px;cursor:pointer;text-align:left}
+  nav.side button.on{background:var(--navy2);color:#fff;font-weight:600}
+  nav.side svg{stroke:currentColor}
+  main{padding:32px 40px 40px}
+  h1{font-size:30px}
+  .cols{flex-direction:row;align-items:flex-start;gap:24px}
+  .cols > .left{flex:1 1 380px;min-width:0}
+  .cols > .right{flex:1.3 1 480px;min-width:0;position:sticky;top:24px;max-height:calc(100vh - 48px);overflow:auto}
+  .detail-pane{display:flex}
+  .mobile-only{display:none}
+  .home-grid{display:grid;grid-template-columns:2fr 1fr;gap:24px;align-items:start}
+  .toast{bottom:30px}
+}
+@media print{nav,.noprint{display:none!important}main{padding:0}}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="side" aria-label="Menu utama">
+    <div class="brand"><i>§</i>FHSB Contract Search</div>
+    <button data-tab="home"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>UTAMA</button>
+    <button data-tab="kontrak"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>KONTRAK</button>
+    <button data-tab="carian"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>CARIAN</button>
+    <button data-tab="setting"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>SETTING</button>
+  </nav>
+
+  <main>
+    <!-- UTAMA -->
+    <section class="view" id="v-home">
+      <div class="stack">
+        <div><div class="kicker">Jabatan Undang-undang</div><h1>FHSB Contract Search</h1></div>
+        <button class="searchbar" data-go="carian"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5B6072" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Cari isu berbangkit atau klausa</button>
+        <div class="home-grid">
+          <div class="stack">
+            <div class="between"><h2>Projek</h2><button class="chip" id="reloadBtn">Muat semula</button></div>
+            <div id="projMsg" class="muted"></div>
+            <div id="projList" class="stack" style="gap:10px"></div>
+          </div>
+          <div class="stack">
+            <button class="hero" data-go="kontrak"><span class="pill">PDF · DOCX · Imbasan</span><b>Semak kontrak baharu</b><span>Muat naik dokumen — setiap klausa disemak dan isu berisiko ditandakan.</span></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- KONTRAK -->
+    <section class="view" id="v-kontrak">
+      <div class="cols">
+        <div class="left stack" id="kList">
+          <h1>Semakan kontrak</h1>
+          <label class="card file" id="kFileCard"><span class="ic" id="kFileIc">+</span><span style="flex:1;min-width:0"><b id="kFileName">Pilih fail kontrak</b><br><small id="kFileMeta">PDF, DOCX atau imbasan (JPG/PNG)</small></span><input type="file" id="kFile" accept=".pdf,.docx,.txt,image/*" hidden></label>
+          <div id="kOpts" class="stack">
+            <div class="label">Jenis kontrak</div>
+            <div class="chips" id="kType"></div>
+            <div class="label">Kedudukan syarikat kita</div>
+            <div class="chips" id="kSide"></div>
+            <div id="kErr"></div>
+            <div id="kBusy"></div>
+            <button class="btn" id="kRun" disabled>Mula analisis</button>
+          </div>
+          <div id="kResults" class="stack"></div>
+        </div>
+        <div class="right detail-pane stack" id="kDetailPane"><div class="empty">Pilih klausa untuk melihat butiran.</div></div>
+      </div>
+      <div id="kDetailMobile" class="stack" style="display:none"></div>
+    </section>
+
+    <!-- CARIAN -->
+    <section class="view" id="v-carian">
+      <div class="cols">
+        <div class="left stack" id="cList">
+          <h1>Carian</h1>
+          <label class="card file"><span class="ic" id="cFileIc">+</span><span style="flex:1;min-width:0"><b id="cFileName">Pilih kontrak untuk dicari</b><br><small id="cFileMeta">PDF, DOCX atau imbasan (JPG/PNG)</small></span><input type="file" id="cFile" accept=".pdf,.docx,.txt,image/*" hidden></label>
+          <label class="field"><span class="label">Isu berbangkit</span><textarea id="cQuery" rows="2" placeholder="Terangkan isu, cth: vendor lewat hantar sistem" style="border:2px solid var(--navy)"></textarea></label>
+          <div id="cErr"></div><div id="cBusy"></div>
+          <button class="btn" id="cRun" disabled>Cari</button>
+          <div id="cResults" class="stack"></div>
+        </div>
+        <div class="right detail-pane stack" id="cDetailPane"><div class="empty">Pilih klausa untuk melihat Maklumat Carian.</div></div>
+      </div>
+      <div id="cDetailMobile" class="stack" style="display:none"></div>
+    </section>
+
+    <!-- SETTING -->
+    <section class="view" id="v-setting">
+      <div class="cols">
+        <div class="left stack">
+          <div><div class="kicker">FHSB Contract Search</div><h1>Setting</h1><div class="kicker">Muat naik kontrak ke dalam pangkalan data</div></div>
+          <div class="field"><span>1. Fail kontrak</span>
+            <label class="card file"><span class="ic" id="uFileIc">+</span><span style="flex:1;min-width:0"><b id="uFileName">Pilih fail kontrak</b><br><small id="uFileMeta">PDF, DOCX atau imbasan</small></span><input type="file" id="uFile" accept=".pdf,.docx,.txt,image/*" hidden></label>
+          </div>
+          <label class="field"><span>2. Nama projek</span><input id="uName" placeholder="cth: KPM-PDP2-Zone5"></label>
+          <div class="row2">
+            <label class="field"><span>3. Versi kontrak</span><input id="uVer" value="v1.0"></label>
+            <label class="field"><span>4. Tahun</span><select id="uYear"></select></label>
+          </div>
+          <div class="card"><div class="label">Fail akan dinamakan semula</div><s class="muted" id="uOrig"></s><div class="mono" id="uPath"></div><div class="muted">Format: Tahun / Nama Projek / Versi</div></div>
+          <div id="uStatus"></div>
+          <button class="btn" id="uRun" disabled>Muat naik kontrak</button>
+        </div>
+        <div class="right stack">
+          <div class="card stack" style="gap:12px">
+            <h2>Konfigurasi</h2>
+            <div class="muted">Disimpan dalam pelayar ini sahaja.</div>
+            <label class="field"><span>Kunci API Claude</span><input id="sKey" type="password" placeholder="sk-ant-…" autocomplete="off"></label>
+            <label class="field"><span>Model Claude</span><input id="sModel"></label>
+            <label class="field"><span>Pautan Box – storan kontrak</span><input id="sStore"></label>
+            <label class="field"><span>Kata laluan pautan storan (jika ada)</span><input id="sStorePass" type="password"></label>
+            <label class="field"><span>Pautan Box – pangkalan data CSV</span><input id="sCsv"></label>
+            <label class="field"><span>Kata laluan pautan CSV (jika ada)</span><input id="sCsvPass" type="password"></label>
+            <label class="field"><span>Disediakan oleh (untuk laporan)</span><input id="sBy" placeholder="Nama penuh"></label>
+            <button class="btn" id="sSave">Simpan</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom" aria-label="Menu utama">
+    <button data-tab="home"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>UTAMA</button>
+    <button data-tab="kontrak"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h12"/></svg>KONTRAK</button>
+    <button data-tab="carian"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>CARIAN</button>
+    <button data-tab="setting"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>SETTING</button>
+  </nav>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+/* ================= Tetapan ================= */
+const DEF = {
+  model: 'claude-sonnet-5-5',
+  store: 'https://box.fhsbatwork.com.my/s/rY3nYyLrCoZrjrq',
+  csv: 'https://box.fhsbatwork.com.my/s/Ta4AK8fRAonJW5b'
+};
+function lsGet(k, d = '') { try { return localStorage.getItem('legals.' + k) || d; } catch (e) { return d; } }
+function lsSet(k, v) { try { localStorage.setItem('legals.' + k, v); } catch (e) {} }
+const S = {
+  get key() { return lsGet('key'); }, get model() { return lsGet('model', DEF.model); },
+  get store() { return lsGet('store', DEF.store); }, get storePass() { return lsGet('storePass'); },
+  get csv() { return lsGet('csv', DEF.csv); }, get csvPass() { return lsGet('csvPass'); },
+  get by() { return lsGet('by'); }
+};
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const isDesktop = () => window.matchMedia('(min-width: 900px)').matches;
+function toast(m) { const t = $('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 4000); }
+
+/* ================= Navigasi ================= */
+let tab = 'home';
+function go(t) {
+  tab = t;
+  document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === 'v-' + t));
+  document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
+  closeMobileDetail('k'); closeMobileDetail('c');
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => go(b.dataset.tab));
+document.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => go(b.dataset.go));
+
+/* ================= Fail ================= */
+let doc = null; // {name,mime,b64,text}
+function readFile(f) {
+  return new Promise((res, rej) => {
+    if (f.size > 30 * 1024 * 1024) return rej(new Error('Fail melebihi 30 MB'));
+    const r = new FileReader();
+    r.onload = async () => {
+      const b64 = r.result.split(',')[1];
+      const name = f.name, mime = f.type || guessMime(name);
+      let text = null;
+      try {
+        if (/\.docx$/i.test(name)) text = await docxText(f);
+        else if (/^text\//.test(mime) || /\.txt$/i.test(name)) text = await f.text();
+      } catch (e) { return rej(e); }
+      res({ name, mime, b64, text, size: f.size, file: f });
+    };
+    r.onerror = () => rej(new Error('Fail tidak dapat dibaca'));
+    r.readAsDataURL(f);
+  });
+}
+function guessMime(n) {
+  n = n.toLowerCase();
+  if (n.endsWith('.pdf')) return 'application/pdf';
+  if (n.endsWith('.docx')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  if (n.endsWith('.png')) return 'image/png';
+  if (/\.jpe?g$/.test(n)) return 'image/jpeg';
+  return 'text/plain';
+}
+async function docxText(f) {
+  const zip = await JSZip.loadAsync(f);
+  const x = zip.file('word/document.xml');
+  if (!x) throw new Error('Teks tidak dapat dibaca daripada fail DOCX');
+  const xml = await x.async('string');
+  const t = new DOMParser().parseFromString(xml.replace(/<\/w:p>/g, '\n</w:p>').replace(/<w:tab\/>/g, '\t'), 'text/xml');
+  return (t.documentElement.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
+}
+function showFile(prefix, d) {
+  $(prefix + 'FileIc').textContent = d ? (d.name.split('.').pop() || '').toUpperCase().slice(0, 4) : '+';
+  $(prefix + 'FileName').textContent = d ? d.name : (prefix === 'c' ? 'Pilih kontrak untuk dicari' : 'Pilih fail kontrak');
+  $(prefix + 'FileMeta').textContent = d ? (d.size / 1048576).toFixed(1) + ' MB · ketik untuk tukar' : 'PDF, DOCX atau imbasan (JPG/PNG)';
+}
+function setDoc(d) {
+  doc = d; analysis = null; search = null; decisions = {};
+  showFile('k', d); showFile('c', d);
+  renderK(); renderC();
+}
+['k', 'c'].forEach((p) => $(p + 'File').onchange = async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  try { setDoc(await readFile(f)); } catch (err) { toast(err.message); }
+  e.target.value = '';
+});
+
+/* ================= Claude ================= */
+const RULES = `Anda ialah peguam korporat kanan di Malaysia yang membantu Jabatan Undang-undang FHSB menyemak kontrak.
+Peraturan WAJIB:
+1. Jawab berdasarkan fakta dalam dokumen kontrak yang diberi sahaja. Jangan reka klausa, nombor klausa, angka, tarikh atau nama pihak.
+2. Setiap petikan mesti disalin TEPAT daripada dokumen (perkataan demi perkataan).
+3. Jika sesuatu perkara tidak dinyatakan dalam kontrak, tulis "Tidak dinyatakan dalam kontrak".
+4. Rujuk undang-undang Malaysia (cth. Akta Kontrak 1950, Akta Perlindungan Data Peribadi 2010) hanya jika benar-benar relevan dan anda pasti.
+5. Gunakan Bahasa Melayu yang jelas dan ringkas. Istilah undang-undang Inggeris boleh dikekalkan dalam kurungan.
+6. Balas dengan SATU objek JSON yang sah sahaja, tanpa teks lain dan tanpa \`\`\`.`;
+
+function docBlock(d) {
+  const n = d.name.toLowerCase(), m = d.mime.toLowerCase();
+  if (m === 'application/pdf' || n.endsWith('.pdf')) return { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: d.b64 } };
+  if (m.startsWith('image/')) {
+    const mt = m.includes('png') ? 'image/png' : m.includes('webp') ? 'image/webp' : m.includes('gif') ? 'image/gif' : 'image/jpeg';
+    return { type: 'image', source: { type: 'base64', media_type: mt, data: d.b64 } };
+  }
+  return { type: 'text', text: `DOKUMEN KONTRAK (${d.name}):\n\n` + (d.text ?? atob(d.b64)) };
+}
+function repairJson(src) {
+  let end = src.length;
+  for (let tries = 0; tries < 400 && end > 0; tries++) {
+    const cut = Math.max(src.lastIndexOf('}', end - 1), src.lastIndexOf(']', end - 1));
+    if (cut <= 0) return null;
+    const pre = src.slice(0, cut + 1); const st = []; let inS = false, es = false;
+    for (const ch of pre) {
+      if (inS) { if (es) es = false; else if (ch === '\\') es = true; else if (ch === '"') inS = false; }
+      else if (ch === '"') inS = true; else if (ch === '{') st.push('}'); else if (ch === '[') st.push(']'); else if (ch === '}' || ch === ']') st.pop();
+    }
+    if (!inS) { try { return JSON.parse(pre + st.reverse().join('')); } catch (e) {} }
+    end = cut;
+  }
+  return null;
+}
+async function ask(content, maxTokens) {
+  if (!S.key) throw new Error('Kunci API Claude belum diisi. Pergi ke SETTING › Konfigurasi.');
+  let res;
+  try {
+    res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'x-api-key': S.key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json', 'anthropic-dangerous-direct-browser-access': 'true' },
+      body: JSON.stringify({ model: S.model || DEF.model, max_tokens: maxTokens, system: RULES, messages: [{ role: 'user', content }] })
+    });
+  } catch (e) { throw new Error('Tiada sambungan ke Claude. Semak internet.'); }
+  const txt = await res.text();
+  if (!res.ok) { let m = txt.slice(0, 200); try { m = JSON.parse(txt).error.message; } catch (e) {} throw new Error(`Claude API ralat ${res.status}: ${m}`); }
+  const out = JSON.parse(txt).content.filter((p) => p.type === 'text').map((p) => p.text).join('');
+  const a = out.indexOf('{'); if (a < 0) throw new Error('Jawapan tidak dapat dibaca. Sila cuba lagi.');
+  const body = out.slice(a);
+  try { return JSON.parse(body.slice(0, body.lastIndexOf('}') + 1)); } catch (e) {}
+  const fixed = repairJson(body); if (fixed) return fixed;
+  throw new Error('Jawapan terlalu panjang dan terputus. Sila cuba soalan yang lebih khusus.');
+}
+const normRisk = (s) => /tinggi|high/i.test(s) ? 'Tinggi' : /sederhana|medium/i.test(s) ? 'Sederhana' : 'Rendah';
+
+/* ================= KONTRAK ================= */
+let cType = 'Perkhidmatan', cSide = 'Pelanggan', analysis = null, busyK = false, errK = '', filter = 'Semua', selK = null, decisions = {};
+function chips(el, list, cur, set) {
+  el.innerHTML = list.map((x) => `<button class="chip ${x === cur ? 'on' : ''}" data-v="${esc(x)}">${esc(x)}</button>`).join('');
+  el.querySelectorAll('button').forEach((b) => b.onclick = () => set(b.dataset.v));
+}
+function busyHtml(msg) { return `<div class="card busy"><b>${esc(msg)}</b><div class="bar"></div><span class="muted">Ini boleh mengambil masa 30–90 saat bergantung pada saiz kontrak.</span></div>`; }
+function renderK() {
+  chips($('kType'), ['Perkhidmatan', 'NDA', 'Sewaan', 'Pembekalan', 'Pembinaan', 'Pekerjaan', 'Lain-lain'], cType, (v) => { cType = v; renderK(); });
+  chips($('kSide'), ['Pelanggan', 'Pembekal', 'Kontraktor', 'Lain-lain'], cSide, (v) => { cSide = v; renderK(); });
+  $('kOpts').style.display = analysis ? 'none' : 'flex';
+  $('kErr').innerHTML = errK ? `<div class="err">${esc(errK)}</div>` : '';
+  $('kBusy').innerHTML = busyK ? busyHtml('Sedang menganalisis setiap klausa…') : '';
+  $('kRun').style.display = busyK ? 'none' : 'flex';
+  $('kRun').disabled = !doc;
+  const R = $('kResults');
+  if (!analysis) { R.innerHTML = ''; $('kDetailPane').innerHTML = '<div class="empty">Hasil analisis akan dipaparkan di sini.</div>'; return; }
+  const a = analysis, cnt = (r) => a.clauses.filter((c) => c.risk === r).length;
+  const col = a.score >= 60 ? '#B42318' : a.score >= 30 ? '#B54708' : '#085D3A';
+  const dash = Math.round(a.score / 100 * 226);
+  R.innerHTML = `
+    <div><h2 style="font-family:var(--serif);font-size:20px">${esc(a.title || doc.name)}</h2><div class="muted">${esc(a.parties.join(' · '))}</div></div>
+    <div class="card">
+      <div class="score">
+        <svg width="76" height="76" viewBox="0 0 88 88" role="img" aria-label="Skor risiko ${a.score} daripada 100"><circle cx="44" cy="44" r="36" fill="none" stroke="#ECEAE3" stroke-width="9"/><circle cx="44" cy="44" r="36" fill="none" stroke="${col}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${dash} 226" transform="rotate(-90 44 44)"/><text x="44" y="51" text-anchor="middle" font-size="22" font-weight="700" fill="#12172B" font-family="IBM Plex Sans">${a.score}</text></svg>
+        <div class="stack" style="gap:8px"><span class="muted">Skor risiko / 100</span><div class="chips" style="gap:6px"><span class="badge r-Tinggi">${cnt('Tinggi')} Tinggi</span><span class="badge r-Sederhana">${cnt('Sederhana')} Sederhana</span><span class="badge r-Rendah">${cnt('Rendah')} Rendah</span></div></div>
+      </div>
+      <div style="font-size:13px;color:var(--body);line-height:1.5">${esc(a.summary)}</div>
+    </div>
+    <div class="row2 noprint"><button class="btn ghost" id="kPdf">Muat turun PDF</button><button class="btn" id="kShare">Kongsi laporan</button></div>
+    <div class="chips" id="kFilter"></div>
+    <div class="stack" style="gap:10px">${a.clauses.filter((c) => filter === 'Semua' || c.risk === filter).map((c) => `
+      <button class="card click ${isDesktop() && selK === c.idx ? 'sel' : ''}" data-i="${c.idx}">
+        <span class="between"><span class="muted" style="font-weight:600;font-size:12px">Klausa ${esc(c.no)}${decisions[c.idx] ? ' · ' + decisions[c.idx] : ''}</span><span class="badge r-${c.risk}">${c.risk}</span></span>
+        <b style="font-size:15px">${esc(c.title)}</b>
+        <span style="font-size:13px;color:var(--body)">${esc(c.issue)}</span>
+      </button>`).join('')}</div>
+    <button class="btn ghost" id="kAgain">Semak kontrak lain</button>`;
+  chips($('kFilter'), ['Semua', 'Tinggi', 'Sederhana', 'Rendah'], filter, (v) => { filter = v; renderK(); });
+  R.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => openClause(+b.dataset.i));
+  $('kAgain').onclick = () => { analysis = null; selK = null; renderK(); };
+  $('kPdf').onclick = () => report('analysis', false);
+  $('kShare').onclick = () => report('analysis', true);
+  if (isDesktop()) {
+    if (selK == null && a.clauses.length) selK = a.clauses[0].idx;
+    const c = a.clauses.find((x) => x.idx === selK);
+    $('kDetailPane').innerHTML = c ? clauseHtml(c) : '<div class="empty">Pilih klausa.</div>';
+    bindClause($('kDetailPane'), c);
+  }
+}
+function hl(full, part, cls) {
+  const i = part ? full.indexOf(part) : -1;
+  return i < 0 ? esc(full) : esc(full.slice(0, i)) + `<mark class="${cls}">${esc(part)}</mark>` + esc(full.slice(i + part.length));
+}
+function clauseHtml(c) {
+  return `
+    <button class="back mobile-only noprint" data-back>‹ Klausa ${esc(c.no)}</button>
+    <div class="between"><h1 style="font-size:22px">Maklumat Carian</h1><span class="badge r-${c.risk}">Risiko ${c.risk.toLowerCase()}</span></div>
+    <b style="color:var(--body)">Klausa ${esc(c.no)} · ${esc(c.title)}</b>
+    <div class="label">Teks asal</div><div class="card"><div class="serif">${hl(c.original, c.risky, 'hi')}</div></div>
+    <div class="err" style="color:var(--body)"><b style="color:var(--hiFg)">⚠ Isu dikesan</b><br>${esc(c.issue)}</div>
+    <div class="label">Cadangan pindaan</div><div class="card fix"><div class="serif">${esc(c.fix)}</div></div>
+    ${c.basis ? `<div class="label">Asas</div><div style="font-size:13px;color:var(--body)">${esc(c.basis)}</div>` : ''}
+    <div class="row2 noprint"><button class="btn ghost" data-dec="Diabaikan">Abaikan</button><button class="btn" data-dec="Diterima">Terima pindaan</button></div>`;
+}
+function bindClause(el, c) {
+  if (!c) return;
+  el.querySelectorAll('[data-dec]').forEach((b) => b.onclick = () => { decisions[c.idx] = b.dataset.dec; toast('Klausa ' + c.no + ': ' + b.dataset.dec); closeMobileDetail('k'); renderK(); });
+  el.querySelectorAll('[data-back]').forEach((b) => b.onclick = () => closeMobileDetail('k'));
+}
+function openClause(i) {
+  selK = i;
+  const c = analysis.clauses.find((x) => x.idx === i);
+  if (isDesktop()) { renderK(); return; }
+  const m = $('kDetailMobile'); m.innerHTML = clauseHtml(c); bindClause(m, c);
+  $('kList').closest('.cols').style.display = 'none'; m.style.display = 'flex'; window.scrollTo(0, 0);
+}
+function closeMobileDetail(p) {
+  const m = $(p + 'DetailMobile'); if (!m) return;
+  m.style.display = 'none'; m.innerHTML = '';
+  $(p + 'List').closest('.cols').style.display = '';
+}
+$('kRun').onclick = async () => {
+  if (!doc) return;
+  busyK = true; errK = ''; renderK();
+  try {
+    const o = await ask([docBlock(doc), { type: 'text', text: `Semak kontrak ini. Jenis kontrak: ${cType}. Syarikat kita (FHSB) ialah pihak: ${cSide}.
+Kenal pasti klausa yang membawa risiko kepada pihak kita, bandingkan dengan amalan standard yang adil di Malaysia, dan cadangkan pindaan.
+Sertakan semua klausa berisiko Tinggi dan Sederhana, serta klausa utama berisiko Rendah (had liabiliti, ganti rugi, penamatan, pembayaran, kerahsiaan, undang-undang terpakai). Maksimum 15 klausa. Pastikan setiap medan ringkas (teks_asal maksimum 60 patah perkataan).
+Format JSON:
+{"tajuk_kontrak":"","pihak":[""],"ringkasan":"3-4 ayat dalam bahasa mudah tentang kedudukan risiko keseluruhan","skor_risiko":0,
+"klausa":[{"no":"nombor klausa seperti dalam dokumen","tajuk":"","risiko":"Tinggi|Sederhana|Rendah","teks_asal":"petikan tepat klausa","petikan_isu":"bahagian tepat dalam teks_asal yang berisiko, atau kosong","isu":"penjelasan isu berdasarkan fakta","cadangan_pindaan":"teks klausa yang dicadangkan","asas":"sebab / rujukan undang-undang atau amalan"}]}
+skor_risiko: 0 (tiada risiko) hingga 100 (risiko sangat tinggi).` }], 16000);
+    const order = { Tinggi: 0, Sederhana: 1, Rendah: 2 };
+    analysis = {
+      title: o.tajuk_kontrak || '', parties: (o.pihak || []).filter(Boolean), summary: o.ringkasan || '',
+      score: Math.max(0, Math.min(100, +o.skor_risiko || 0)),
+      clauses: (o.klausa || []).map((c, idx) => ({ idx, no: c.no || '', title: c.tajuk || '', risk: normRisk(c.risiko || ''), original: c.teks_asal || '', risky: c.petikan_isu || '', issue: c.isu || '', fix: c.cadangan_pindaan || '', basis: c.asas || '' }))
+        .sort((x, y) => order[x.risk] - order[y.risk])
+    };
+    filter = 'Semua'; selK = null; decisions = {};
+  } catch (e) { errK = e.message; }
+  busyK = false; renderK();
+};
+
+/* ================= CARIAN ================= */
+let search = null, busyC = false, errC = '', selC = null;
+$('cQuery').oninput = () => { $('cRun').disabled = !doc || !$('cQuery').value.trim(); };
+function renderC() {
+  $('cErr').innerHTML = errC ? `<div class="err">${esc(errC)}</div>` : '';
+  $('cBusy').innerHTML = busyC ? busyHtml('Mencari istilah dan klausa berkaitan…') : '';
+  $('cRun').style.display = busyC ? 'none' : 'flex';
+  $('cRun').disabled = !doc || !$('cQuery').value.trim();
+  const R = $('cResults');
+  if (!search || busyC) { R.innerHTML = ''; $('cDetailPane').innerHTML = '<div class="empty">Maklumat Carian akan dipaparkan di sini.</div>'; return; }
+  const r = search;
+  R.innerHTML = `
+    ${r.answer ? `<div class="card" style="border-color:var(--navy)"><div class="label">Jawapan</div><div style="font-size:15px;line-height:1.55">${esc(r.answer)}</div></div>` : ''}
+    ${r.terms.length ? `<div class="label">Istilah berkaitan dikesan</div><div class="chips" style="gap:6px">${r.terms.map((t) => `<span class="term">${esc(t)}</span>`).join('')}</div>` : ''}
+    <div class="navycard"><div>${esc(r.summary)}</div>${r.steps.length ? `<ol>${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}</div>
+    <div class="row2 noprint"><button class="btn ghost" id="cPdf">Muat turun PDF</button><button class="btn" id="cShare">Kongsi laporan</button></div>
+    <h2>${r.clauses.length} klausa berkaitan</h2>
+    <div class="stack" style="gap:10px">${r.clauses.map((c, i) => `
+      <button class="card click ${isDesktop() && selC === i ? 'sel' : ''}" data-i="${i}">
+        <span class="between"><b style="font-size:14px">${esc(c.no)} · ${esc(c.title)}</b>${c.role ? `<span class="role">${esc(c.role)}</span>` : ''}</span>
+        <span class="serif" style="font-size:13px"><mark class="yl">${esc(c.quote)}</mark></span>
+      </button>`).join('')}</div>`;
+  R.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => openSearchClause(+b.dataset.i));
+  $('cPdf').onclick = () => report('search', false);
+  $('cShare').onclick = () => report('search', true);
+  if (isDesktop()) {
+    if (selC == null && r.clauses.length) selC = 0;
+    const c = r.clauses[selC];
+    $('cDetailPane').innerHTML = c ? searchClauseHtml(c) : '<div class="empty">Tiada klausa berkaitan ditemui.</div>';
+  }
+}
+function searchClauseHtml(c) {
+  return `
+    <button class="back mobile-only noprint" data-back>‹ ${esc(c.no)}</button>
+    <h1 style="font-size:22px">Maklumat Carian</h1>
+    <b style="color:var(--body)">${esc(c.no)} · ${esc(c.title)}${c.role ? ' · ' + esc(c.role) : ''}</b>
+    <div class="label">Petikan kontrak</div><div class="card"><div class="serif"><mark class="yl">${esc(c.quote)}</mark></div></div>
+    <div class="label">Kaitan dengan isu</div><div class="card"><div style="font-size:14px;line-height:1.55;color:var(--body)">${esc(c.explanation)}</div></div>
+    <div class="muted">Isu: ${esc(search.query)}</div>`;
+}
+function openSearchClause(i) {
+  selC = i;
+  if (isDesktop()) { renderC(); return; }
+  const m = $('cDetailMobile'); m.innerHTML = searchClauseHtml(search.clauses[i]);
+  m.querySelectorAll('[data-back]').forEach((b) => b.onclick = () => closeMobileDetail('c'));
+  $('cList').closest('.cols').style.display = 'none'; m.style.display = 'flex'; window.scrollTo(0, 0);
+}
+$('cRun').onclick = async () => {
+  const q = $('cQuery').value.trim(); if (!doc || !q) return;
+  busyC = true; errC = ''; renderC();
+  try {
+    const o = await ask([docBlock(doc), { type: 'text', text: `Isu yang berbangkit: "${q}"
+Cari dalam kontrak ini semua istilah dan klausa yang berkaitan dengan isu tersebut (termasuk definisi, kewajipan, remedi, pengecualian, notis dan penamatan).
+Format JSON:
+{"jawapan":"jawapan langsung kepada soalan dalam bahasa mudah (2-4 ayat), seperti peguam menerangkan kepada pengurus",
+"istilah":["maksimum 6 istilah berkaitan"],"ringkasan":"2-3 ayat kedudukan pihak kita berdasarkan klausa yang ditemui",
+"langkah":["langkah praktikal seterusnya"],
+"klausa":[{"no":"","tajuk":"","peranan":"Kewajipan|Remedi|Pengecualian|Tindakan|Had|Definisi|Tempoh|Lain-lain","petikan":"petikan tepat yang relevan","penjelasan":"kaitan klausa dengan isu"}]}
+Maksimum 6 klausa paling relevan dan maksimum 4 langkah. petikan maksimum 40 patah perkataan, penjelasan maksimum 2 ayat.
+Jika teks klausa tidak terdapat dalam dokumen (cth. hanya tajuk dalam kandungan), nyatakan dengan jelas dalam jawapan.
+Jika tiada klausa berkaitan, pulangkan senarai klausa kosong dan nyatakan dalam jawapan.` }], 12000);
+    search = {
+      query: q, answer: o.jawapan || '', terms: (o.istilah || []).filter(Boolean), summary: o.ringkasan || '', steps: (o.langkah || []).filter(Boolean),
+      clauses: (o.klausa || []).map((c) => ({ no: c.no || '', title: c.tajuk || '', role: c.peranan || '', quote: c.petikan || '', explanation: c.penjelasan || '' }))
+    };
+    selC = null;
+  } catch (e) { errC = e.message; }
+  busyC = false; renderC();
+};
+
+/* ================= Laporan PDF ================= */
+function stamp() { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`; }
+function buildPdf(kind) {
+  const { jsPDF } = window.jspdf; const pdf = new jsPDF({ unit: 'pt', format: 'a4' });
+  const W = 595, H = 842, M = 48; let y = M, page = 1;
+  const foot = () => { pdf.setFontSize(8); pdf.setTextColor(140); pdf.text(`LEGALS · FHSB Contract Search · Halaman ${page}`, M, H - 24); };
+  foot();
+  const line = (t, size = 10, bold = false, color = [18, 23, 43], indent = 0, after = 6) => {
+    if (!t) return;
+    pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(size); pdf.setTextColor(...color);
+    pdf.splitTextToSize(String(t), W - 2 * M - indent).forEach((ln) => {
+      if (y + size * 1.3 > H - M) { pdf.addPage(); page++; y = M; foot(); pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(size); pdf.setTextColor(...color); }
+      pdf.text(ln, M + indent, y + size); y += size * 1.3;
+    });
+    y += after;
+  };
+  const rule = () => { if (y + 14 > H - M) { pdf.addPage(); page++; y = M; foot(); } pdf.setDrawColor(218, 216, 208); pdf.line(M, y + 4, W - M, y + 4); y += 14; };
+  const navy = [30, 42, 85], muted = [91, 96, 114];
+  const now = new Date().toLocaleString('ms-MY');
+  line('FHSB CONTRACT SEARCH · JABATAN UNDANG-UNDANG', 8, true, muted, 0, 2);
+  if (kind === 'analysis') {
+    const a = analysis;
+    line('Laporan Semakan Kontrak', 18, true, navy, 0, 4); line(a.title || doc.name, 10, false, muted, 0, 2);
+    line(`Tarikh laporan: ${now}` + (S.by ? ` · Disediakan oleh: ${S.by}` : ''), 9, false, muted); rule();
+    line('Fail: ' + doc.name, 9, false, muted); if (a.parties.length) line('Pihak: ' + a.parties.join('; '));
+    const cnt = (r) => a.clauses.filter((c) => c.risk === r).length;
+    line(`Skor risiko: ${a.score}/100  ·  Tinggi ${cnt('Tinggi')}  ·  Sederhana ${cnt('Sederhana')}  ·  Rendah ${cnt('Rendah')}`, 11, true);
+    line('Ringkasan', 12, true, navy, 0, 2); line(a.summary); rule();
+    a.clauses.forEach((c) => {
+      line(`Klausa ${c.no} · ${c.title}`, 12, true, undefined, 0, 1);
+      line('Risiko ' + c.risk + (decisions[c.idx] ? ' · ' + decisions[c.idx] : ''), 9, true, c.risk === 'Tinggi' ? [145, 32, 24] : c.risk === 'Sederhana' ? [147, 55, 13] : [8, 93, 58], 0, 4);
+      line('Teks asal:', 9, true, muted, 0, 1); line(c.original, 10, false, undefined, 10);
+      line('Isu:', 9, true, muted, 0, 1); line(c.issue, 10, false, undefined, 10);
+      line('Cadangan pindaan:', 9, true, muted, 0, 1); line(c.fix, 10, false, undefined, 10);
+      if (c.basis) { line('Asas:', 9, true, muted, 0, 1); line(c.basis, 10, false, undefined, 10); }
+      rule();
+    });
+  } else {
+    const r = search;
+    line('Laporan Carian Isu', 18, true, navy, 0, 4); line('Isu: ' + r.query, 10, false, muted, 0, 2);
+    line(`Tarikh laporan: ${now}` + (S.by ? ` · Disediakan oleh: ${S.by}` : ''), 9, false, muted); rule();
+    line('Kontrak: ' + doc.name);
+    if (r.answer) { line('Jawapan', 12, true, navy, 0, 2); line(r.answer, 11); }
+    if (r.terms.length) { line('Istilah berkaitan', 12, true, navy, 0, 2); line(r.terms.join(' · ')); }
+    line('Ringkasan kedudukan', 12, true, navy, 0, 2); line(r.summary);
+    if (r.steps.length) { line('Langkah dicadang', 12, true, navy, 0, 2); r.steps.forEach((s, i) => line(`${i + 1}. ${s}`, 10, false, undefined, 6, 3)); }
+    rule(); line(`Klausa berkaitan (${r.clauses.length})`, 12, true, navy);
+    r.clauses.forEach((c) => { line(`${c.no} · ${c.title}  [${c.role}]`, 11, true, undefined, 0, 2); line('“' + c.quote + '”', 10, false, undefined, 10); line(c.explanation, 10, false, muted, 10); rule(); });
+  }
+  line('Laporan ini dijana secara automatik untuk semakan awal dan perlu disahkan oleh peguam.', 8, false, muted);
+  return pdf;
+}
+async function report(kind, share) {
+  try {
+    const pdf = buildPdf(kind);
+    const name = (kind === 'analysis' ? 'Laporan_Semakan_' : 'Laporan_Carian_') + stamp() + '.pdf';
+    if (share) {
+      const file = new File([pdf.output('blob')], name, { type: 'application/pdf' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name.replace(/_/g, ' ') }); return; }
+      toast('Pelayar ini tidak menyokong kongsi fail — laporan dimuat turun.');
+    }
+    pdf.save(name);
+  } catch (e) { if (e.name !== 'AbortError') toast('Laporan gagal: ' + e.message); }
+}
+
+/* ================= Box (Nextcloud WebDAV) ================= */
+function share(link) {
+  const m = /^(https?:\/\/[^/]+)(?:\/[^?#]*)?\/s\/([A-Za-z0-9]+)/.exec((link || '').trim());
+  if (!m) throw new Error('Pautan Box tidak sah');
+  return { base: m[1], token: m[2] };
+}
+const encPath = (p) => p.split('/').filter(Boolean).map(encodeURIComponent).join('/');
+function roots(s, pass) {
+  return [
+    { url: `${s.base}/public.php/dav/files/${s.token}`, auth: pass ? 'Basic ' + btoa('anonymous:' + pass) : null },
+    { url: `${s.base}/public.php/webdav`, auth: 'Basic ' + btoa(s.token + ':' + (pass || '')) }
+  ];
+}
+async function dav(url, auth, method, body, headers = {}) {
+  const h = { 'X-Requested-With': 'XMLHttpRequest', ...headers }; if (auth) h.Authorization = auth;
+  try { return await fetch(url, { method, headers: h, body }); } catch (e) { return { ok: false, status: 0, cors: true }; }
+}
+const CORS_MSG = 'Pelayar tidak dapat menghubungi Box secara terus (kemungkinan sekatan CORS pada pelayan Box). Gunakan app Android LEGALS untuk fungsi Box, atau minta pentadbir Box benarkan CORS.';
+async function propfind(root, path) {
+  const r = await dav(path ? `${root.url}/${encPath(path)}` : root.url, root.auth, 'PROPFIND',
+    '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getlastmodified/></d:prop></d:propfind>', { Depth: '1', 'Content-Type': 'application/xml' });
+  if (r.status !== 207) return r.cors ? 'cors' : null;
+  const xml = new DOMParser().parseFromString(await r.text(), 'application/xml');
+  const rootPath = new URL(root.url).pathname.replace(/\/$/, '');
+  const self = (path || '').replace(/^\/|\/$/g, '');
+  return [...xml.getElementsByTagNameNS('DAV:', 'response')].map((n) => {
+    const href = decodeURIComponent(n.getElementsByTagNameNS('DAV:', 'href')[0].textContent);
+    const rel = href.split(rootPath).pop().replace(/^\/|\/$/g, '');
+    return { path: rel, name: rel.split('/').pop(), dir: n.getElementsByTagNameNS('DAV:', 'collection').length > 0, mod: (n.getElementsByTagNameNS('DAV:', 'getlastmodified')[0] || {}).textContent || '' };
+  }).filter((e) => e.path !== self);
+}
+let rows = [];
+async function loadProjects() {
+  $('projMsg').textContent = 'Memuatkan senarai projek…'; $('projList').innerHTML = '';
+  let files = null, cors = false;
+  try {
+    const s = share(S.store);
+    for (const root of roots(s, S.storePass)) {
+      const top = await propfind(root, '');
+      if (top === 'cors') { cors = true; continue; }
+      if (!top) continue;
+      files = [];
+      const walk = async (list, depth) => { for (const e of list) { if (!e.dir) files.push(e); else if (depth < 3) { const sub = await propfind(root, e.path); if (Array.isArray(sub)) await walk(sub, depth + 1); } } };
+      await walk(top, 1); break;
+    }
+  } catch (e) {}
+  if (!files) { $('projMsg').textContent = cors ? CORS_MSG : 'Tidak dapat baca folder Box.'; return; }
+  rows = files.filter((f) => !/\.csv$/i.test(f.name)).map((f) => { const p = f.path.split('/'); return { year: p.length >= 3 ? p[p.length - 3] : '', project: p.length >= 2 ? p[p.length - 2] : f.name, ver: f.name.replace(/\.[^.]+$/, ''), path: f.path, mod: f.mod }; });
+  const groups = {}; rows.forEach((r) => (groups[r.project] = groups[r.project] || []).push(r));
+  const names = Object.keys(groups).sort();
+  $('projMsg').textContent = names.length ? '' : 'Belum ada kontrak. Muat naik melalui SETTING.';
+  $('projList').innerHTML = names.map((n) => `
+    <details class="card"><summary style="cursor:pointer;display:flex;justify-content:space-between;gap:8px;list-style:none"><b>${esc(n)}</b><span class="muted">${groups[n].length} kontrak ›</span></summary>
+      <div class="stack" style="gap:8px;margin-top:10px">${groups[n].map((r) => `<button class="card click" data-path="${esc(r.path)}"><b>${esc(r.ver)}</b><span class="muted">${esc(r.year)} · ${esc(r.path)}</span></button>`).join('')}</div>
+    </details>`).join('');
+  $('projList').querySelectorAll('[data-path]').forEach((b) => b.onclick = () => openFromBox(b.dataset.path));
+}
+async function openFromBox(path) {
+  toast('Memuat turun ' + path + '…');
+  const s = share(S.store);
+  for (const root of roots(s, S.storePass)) {
+    const r = await dav(`${root.url}/${encPath(path)}`, root.auth, 'GET');
+    if (r.ok) {
+      const blob = await r.blob();
+      const f = new File([blob], path.split('/').pop(), { type: guessMime(path) });
+      setDoc(await readFile(f)); go('kontrak'); return;
+    }
+    if (r.cors) { toast(CORS_MSG); return; }
+  }
+  toast('Fail tidak dijumpai di Box: ' + path);
+}
+$('reloadBtn').onclick = loadProjects;
+
+/* ================= SETTING: muat naik ================= */
+let up = null;
+const y0 = new Date().getFullYear();
+$('uYear').innerHTML = Array.from({ length: 8 }, (_, i) => y0 + 1 - i).map((y) => `<option ${y === y0 ? 'selected' : ''}>${y}</option>`).join('');
+const clean = (s) => s.trim().replace(/[\\/:*?"<>|]/g, '-');
+function upPath() {
+  const ext = up && up.name.includes('.') ? '.' + up.name.split('.').pop() : '';
+  return `${$('uYear').value}/${clean($('uName').value) || '[Nama Projek]'}/${clean($('uVer').value) || '[Versi]'}${ext}`;
+}
+function renderU(status) {
+  $('uOrig').textContent = up ? up.name : '';
+  $('uPath').textContent = upPath();
+  const ready = up && $('uName').value.trim() && $('uVer').value.trim();
+  $('uRun').disabled = !ready;
+  if (status !== undefined) $('uStatus').innerHTML = status;
+  else if (!$('uStatus').dataset.done) $('uStatus').innerHTML = `<div class="empty" style="text-align:left"><b style="color:var(--body)">5. Belum dimuat naik</b><br>${ready ? 'Sedia untuk dimuat naik' : 'Lengkapkan fail, nama projek dan versi'}</div>`;
+}
+['uName', 'uVer', 'uYear'].forEach((id) => $(id).oninput = () => { delete $('uStatus').dataset.done; renderU(); });
+$('uFile').onchange = (e) => { const f = e.target.files[0]; if (!f) return; up = f; delete $('uStatus').dataset.done; $('uFileIc').textContent = (f.name.split('.').pop() || '').toUpperCase().slice(0, 4); $('uFileName').textContent = f.name; $('uFileMeta').textContent = (f.size / 1048576).toFixed(1) + ' MB · ketik untuk tukar'; renderU(); };
+$('uRun').onclick = async () => {
+  const path = upPath(); $('uRun').disabled = true;
+  renderU(busyHtml('Memuat naik ke Box…'));
+  let saved = null, cors = false;
+  try {
+    const s = share(S.store), parts = path.split('/');
+    for (const root of roots(s, S.storePass)) {
+      let ok = true, acc = '';
+      for (let i = 0; i < parts.length - 1; i++) {
+        acc = acc ? acc + '/' + parts[i] : parts[i];
+        const r = await dav(`${root.url}/${encPath(acc)}`, root.auth, 'MKCOL');
+        if (r.cors) { cors = true; ok = false; break; }
+        if (!(r.ok || r.status === 405)) { ok = false; break; }
+      }
+      if (!ok) continue;
+      const r = await dav(`${root.url}/${encPath(path)}`, root.auth, 'PUT', up, { 'Content-Type': up.type || 'application/octet-stream' });
+      if (r.ok) { saved = path; break; }
+      if (r.cors) cors = true;
+    }
+  } catch (e) {}
+  if (!saved) { renderU(`<div class="err">5. Muat naik gagal: ${esc(cors ? CORS_MSG : 'Box menolak muat naik. Pastikan pautan kongsi membenarkan muat naik.')}</div>`); $('uRun').disabled = false; return; }
+  const note = await appendCsv(saved);
+  $('uStatus').dataset.done = '1';
+  renderU(`<div class="ok"><b>✓ 5. Fail berjaya dimuat naik</b><br>Disimpan sebagai ${esc(saved)}<br><span style="color:var(--body)">${esc(note)}</span></div>`);
+  $('uRun').textContent = 'Muat naik fail lain';
+  $('uRun').onclick = () => location.reload();
+  loadProjects();
+};
+async function appendCsv(path) {
+  try {
+    const s = share(S.csv); const date = new Date().toISOString().slice(0, 16).replace('T', ' ');
+    let text = '', target = null;
+    for (const root of roots(s, S.csvPass)) {
+      const list = await propfind(root, '');
+      const csvFile = Array.isArray(list) ? list.find((e) => !e.dir && /\.csv$/i.test(e.name)) : null;
+      const url = csvFile ? `${root.url}/${encPath(csvFile.path)}` : root.url;
+      const r = await dav(url, root.auth, 'GET'); if (r.ok) { text = await r.text(); target = { url, auth: root.auth }; break; }
+    }
+    if (!target) return 'Pangkalan data CSV tidak dapat dibaca dari pelayar.';
+    const parse = (t) => t.replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim()).map((l) => l.match(/("([^"]|"")*"|[^,]*)(,|$)/g).slice(0, -1).map((c) => c.replace(/,$/, '').replace(/^"|"$/g, '').replace(/""/g, '"')));
+    const q = (v) => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+    const all = text ? parse(text) : [];
+    const hdr = all[0] || ['Tahun', 'Nama Projek', 'Versi', 'Fail Asal', 'Laluan', 'Tarikh Muat Naik'];
+    const p = path.split('/');
+    const row = hdr.map((h) => { h = h.toLowerCase(); return /tahun|year/.test(h) ? p[0] : /projek|project/.test(h) ? p[1] : /versi|version/.test(h) ? (p[2] || '').replace(/\.[^.]+$/, '') : /asal|original/.test(h) ? up.name : /laluan|path|lokasi/.test(h) ? path : /tarikh|date/.test(h) ? date : ''; });
+    const out = [hdr, ...all.slice(1), row].map((r) => r.map(q).join(',')).join('\r\n') + '\r\n';
+    const r = await dav(target.url, target.auth, 'PUT', out, { 'Content-Type': 'text/csv' });
+    return r.ok ? 'Pangkalan data CSV dikemas kini.' : 'Fail dimuat naik, tetapi CSV tidak dapat dikemas kini (HTTP ' + r.status + ').';
+  } catch (e) { return 'CSV tidak dikemas kini.'; }
+}
+
+/* ================= SETTING: konfigurasi ================= */
+function loadSettings() {
+  $('sKey').value = S.key; $('sModel').value = S.model; $('sStore').value = S.store; $('sStorePass').value = S.storePass;
+  $('sCsv').value = S.csv; $('sCsvPass').value = S.csvPass; $('sBy').value = S.by;
+}
+$('sSave').onclick = () => {
+  lsSet('key', $('sKey').value.trim()); lsSet('model', $('sModel').value.trim()); lsSet('store', $('sStore').value.trim());
+  lsSet('storePass', $('sStorePass').value); lsSet('csv', $('sCsv').value.trim()); lsSet('csvPass', $('sCsvPass').value); lsSet('by', $('sBy').value);
+  toast('Tetapan disimpan'); loadProjects();
+};
+
+/* ================= Mula ================= */
+let wasDesktop = isDesktop();
+window.addEventListener('resize', () => { if (isDesktop() !== wasDesktop) { wasDesktop = isDesktop(); closeMobileDetail('k'); closeMobileDetail('c'); renderK(); renderC(); } });
+loadSettings(); renderK(); renderC(); renderU(); go('home'); loadProjects();
+</script>
+</body>
+</html>
