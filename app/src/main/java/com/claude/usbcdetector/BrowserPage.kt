@@ -41,7 +41,7 @@ class BrowserPage(private val act: Activity, private val host: Host) {
         }
     }
     private val routeBtn = act.neoButton("ROUTE AUTO") { toggleRoute() }
-    private val progress = ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal).apply {
+    private val progressBar = ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal).apply {
         max = 100
         progressTintList = ColorStateList.valueOf(Neo.NEON)
         progressBackgroundTintList = ColorStateList.valueOf(Neo.BG_2)
@@ -85,8 +85,8 @@ class BrowserPage(private val act: Activity, private val host: Host) {
         }
         webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
-                progress.progress = newProgress
-                progress.visibility = if (newProgress in 1..99) View.VISIBLE else View.INVISIBLE
+                progressBar.progress = newProgress
+                progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.INVISIBLE
             }
         }
         setDownloadListener { url, _, _, _, _ ->
@@ -110,7 +110,7 @@ class BrowserPage(private val act: Activity, private val host: Host) {
         bar2.addView(act.neoText("AUTO = Android picks the network · WIRED = force the USB/Ethernet link", 11f, Neo.MUTED), act.lp(0, wrap(), 1f))
         root.addView(bar2, act.lp(match(), wrap(), t = 8))
 
-        root.addView(progress, act.lp(match(), act.dp(3), t = 8))
+        root.addView(progressBar, act.lp(match(), act.dp(3), t = 8))
         val frame = FrameLayout(act).apply {
             background = act.panel(Neo.BG_2, Neo.NEON_DIM, 16)
             setPadding(act.dp(2), act.dp(2), act.dp(2), act.dp(2))
