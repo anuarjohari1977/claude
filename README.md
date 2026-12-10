@@ -1,5 +1,19 @@
 # USB-C Detector (Android)
 
+Dark-green HUD app with three tabs: **DETECT**, **TERMINAL** and **BROWSER**.
+
+- **TERMINAL › SHELL** – a Linux shell (Android's built-in toolbox: `ls`, `cat`, `ip`, `ping`,
+  `ifconfig`, `ps`, `top`, `getprop`…) with one-tap shortcuts. `^C` stops a running command.
+- **TERMINAL › SERIAL** – a serial console for the detected USB serial device: pick device and
+  baud rate, CONNECT, type and SEND. Line ending (CRLF/LF/CR/none) and HEX view selectable.
+  Drivers come from the bundled `usbserial` module
+  ([usb-serial-for-android](https://github.com/mik3y/usb-serial-for-android), MIT license).
+- **BROWSER** – web browser with a start page of router shortcuts. **ROUTER** opens the wired
+  link's gateway; **ROUTE WIRED** forces the browser onto the USB/Ethernet link even when Wi-Fi
+  is on.
+
+The DETECT tab is described below.
+
 Shows what is plugged into an Android tablet's USB-C port, in three groups:
 
 - **Serial devices** – CDC-ACM boards (Arduino, ESP32, Raspberry Pi Pico, STM32…) and

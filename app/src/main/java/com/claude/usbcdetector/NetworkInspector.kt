@@ -10,6 +10,7 @@ import java.net.NetworkInterface
 object NetworkInspector {
 
     data class WiredLink(
+        val network: Network,
         val interfaceName: String?,
         val transports: String,
         val addresses: List<String>,
@@ -65,6 +66,7 @@ object NetworkInspector {
                 .distinct()
 
             result += WiredLink(
+                network = n,
                 interfaceName = ifName,
                 transports = transports,
                 addresses = lp?.linkAddresses.orEmpty().map { it.toString() },

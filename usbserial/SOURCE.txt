@@ -1,0 +1,1 @@
+upstream commit 18be507 of https://github.com/mik3y/usb-serial-for-android (MIT license, see LICENSE.txt)
