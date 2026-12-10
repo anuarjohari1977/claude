@@ -2,12 +2,15 @@
 
 Dark-green HUD app with three tabs: **DETECT**, **TERMINAL** and **BROWSER**.
 
-- **TERMINAL › SHELL** – a Linux shell (Android's built-in toolbox: `ls`, `cat`, `ip`, `ping`,
-  `ifconfig`, `ps`, `top`, `getprop`…) with one-tap shortcuts. `^C` stops a running command.
-- **TERMINAL › SERIAL** – a serial console for the detected USB serial device: pick device and
-  baud rate, CONNECT, type and SEND. Line ending (CRLF/LF/CR/none) and HEX view selectable.
-  Drivers come from the bundled `usbserial` module
-  ([usb-serial-for-android](https://github.com/mik3y/usb-serial-for-android), MIT license).
+- **TERMINAL** – a real terminal (Termux terminal engine, Apache 2.0): type straight into it, blinking
+  cursor, colours, arrow keys, full-screen programs. Extra keys row: ESC, TAB, CTRL, ALT, arrows,
+  HOME/END, PGUP/PGDN. Pinch or A−/A+ to change the text size.
+  - **ANDROID SHELL** – the tablet's own shell and toolbox (`ls`, `ip`, `ping`, `top`…).
+  - **LINUX** – Alpine Linux running under proot (no root). First tap unpacks it (~10 MB); then
+    `apk add bash nano vim python3 git openssh …` installs real Linux tools.
+  - **SERIAL** – console for the detected USB serial device (bundled
+    [usb-serial-for-android](https://github.com/mik3y/usb-serial-for-android) drivers, MIT):
+    pick device and baud, CONNECT, type. Enter sends CRLF/LF/CR; optional local ECHO and HEX view.
 - **BROWSER** – web browser with a start page of router shortcuts. **ROUTER** opens the wired
   link's gateway; **ROUTE WIRED** forces the browser onto the USB/Ethernet link even when Wi-Fi
   is on.
@@ -59,3 +62,9 @@ when Android asks.
   over USB (USB tethering), not that an adapter is attached.
 
 Requires Android 7.0 or newer.
+
+## Third-party code
+- `terminal-emulator/`, `terminal-view/` – from [termux-app](https://github.com/termux/termux-app), Apache 2.0.
+- `usbserial/` – [usb-serial-for-android](https://github.com/mik3y/usb-serial-for-android), MIT.
+- proot (from Termux packages, GPL-2.0) and the Alpine Linux mini root filesystem are downloaded at
+  build time by `scripts/fetch-linux.sh`.

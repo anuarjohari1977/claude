@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "UsbCDetector"
-include(":app", ":usbserial")
+include(":app", ":usbserial", ":terminal-emulator", ":terminal-view")

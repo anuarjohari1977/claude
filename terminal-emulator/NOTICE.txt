@@ -1,0 +1,4 @@
+Copied from https://github.com/termux/termux-app (terminal-emulator module, commit 5dbc6ec).
+This code derives from Terminal Emulator for Android (jackpal) and is licensed under the
+Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0
+Modified for USB-C Detector: TerminalSession can also run without a subprocess (serial console).

@@ -11,8 +11,8 @@ android {
         applicationId = "com.claude.usbcdetector"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "3.0"
     }
 
     // Fixed key so new builds install as updates instead of needing an uninstall
@@ -38,6 +38,14 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    // proot and its loader are real programs packaged as "lib*.so" so Android allows running them;
+    // they must be extracted to disk and left unstripped.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += listOf("**/libproot.so", "**/libproot-loader.so", "**/libproot-loader32.so", "**/libtalloc.so")
+        }
+    }
     lint {
         abortOnError = false
         checkReleaseBuilds = false
@@ -46,4 +54,5 @@ android {
 
 dependencies {
     implementation(project(":usbserial"))
+    implementation(project(":terminal-view"))
 }

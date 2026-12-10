@@ -224,6 +224,7 @@ class MainActivity : Activity(), Host {
         currentTab = i
         tabs.forEachIndexed { idx, t -> styleNeoButton(t, idx == i) }
         pages.forEachIndexed { idx, p -> p.visibility = if (idx == i) View.VISIBLE else View.GONE }
+        if (i == TAB_TERMINAL) terminal.onShown()
     }
 
     // ------------------------------------------------------------ scanning
