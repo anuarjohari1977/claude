@@ -26,7 +26,9 @@ class LinuxEnv(private val ctx: Context) {
 
     private val assetName: String? by lazy {
         val available = try { ctx.assets.list("linux")?.toSet().orEmpty() } catch (e: Exception) { emptySet() }
-        Build.SUPPORTED_ABIS.map { "alpine-$it.tar.gz" }.firstOrNull { it in available }?.let { "linux/$it" }
+        // The build tools may store "x.tar.gz" uncompressed as "x.tar", so accept either
+        Build.SUPPORTED_ABIS.flatMap { listOf("alpine-$it.tar.gz", "alpine-$it.tgz", "alpine-$it.tar") }
+            .firstOrNull { it in available }?.let { "linux/$it" }
     }
 
     val isSupported: Boolean get() = proot.exists() && loader.exists() && assetName != null
@@ -43,10 +45,11 @@ class LinuxEnv(private val ctx: Context) {
         val asset = assetName ?: throw IllegalStateException(unsupportedReason())
         if (rootfs.exists()) rootfs.deleteRecursively()
         rootfs.mkdirs()
-        progress("Unpacking ${asset.substringAfter('/')} …\r\n")
+        progress("Unpacking Alpine Linux for ${Build.SUPPORTED_ABIS.firstOrNull() ?: "this CPU"} …\r\n")
         var count = 0
         ctx.assets.open(asset).use { raw ->
-            untarGz(raw, rootfs) { name ->
+            val gz = asset.endsWith(".gz") || asset.endsWith(".tgz")
+            untar(if (gz) GZIPInputStream(raw, 65536) else raw, rootfs) { name ->
                 count++
                 if (count % 150 == 0) progress("  $count files  ($name)\r\n")
             }
@@ -123,8 +126,8 @@ class LinuxEnv(private val ctx: Context) {
 
     // ------------------------------------------------------------ tar.gz
 
-    private fun untarGz(input: InputStream, dest: File, onFile: (String) -> Unit) {
-        val tar = BufferedInputStream(GZIPInputStream(input, 65536), 65536)
+    private fun untar(input: InputStream, dest: File, onFile: (String) -> Unit) {
+        val tar = BufferedInputStream(input, 65536)
         val header = ByteArray(512)
         var longName: String? = null
         var longLink: String? = null
