@@ -67,7 +67,26 @@ class LegalsVM(app: Application) : AndroidViewModel(app) {
     var update by mutableStateOf<Updater.Release?>(null)
     var updating by mutableStateOf<String?>(null)
 
-    init { loadCsv(); checkUpdate(false) }
+    // Penyegerakan automatik dengan Box
+    var lastSync by mutableStateOf("")
+    var newPaths by mutableStateOf<Set<String>>(emptySet())
+    private var syncing = false
+
+    init {
+        loadCsv(); checkUpdate(false)
+        viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(5 * 60 * 1000L)
+                loadCsv(silent = true)
+            }
+        }
+    }
+
+    /** Dipanggil apabila app dibuka semula (onResume). */
+    fun onResume() { if (!syncing) loadCsv(silent = true) }
+
+    fun isNew(path: String) = path in newPaths
+    fun projectHasNew(name: String) = rows.any { it.col("projek", "project") == name && rowPath(it) in newPaths }
 
     fun checkUpdate(manual: Boolean) = viewModelScope.launch {
         try {
@@ -170,8 +189,11 @@ class LegalsVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun loadCsv() {
-        csvLoading = true; csvMsg = null
+    fun loadCsv(silent: Boolean = false) {
+        if (syncing) return
+        syncing = true
+        if (!silent) csvLoading = true
+        csvMsg = null
         viewModelScope.launch {
             val msgs = mutableListOf<String>()
             val scanned = withContext(Dispatchers.IO) {
@@ -185,7 +207,7 @@ class LegalsVM(app: Application) : AndroidViewModel(app) {
                 mapOf(
                     "Tahun" to year, "Nama Projek" to proj,
                     "Versi" to e.name.substringBeforeLast('.'), "Laluan" to e.path,
-                    "Tarikh Muat Naik" to e.modified.take(16)
+                    "Tarikh Muat Naik" to e.modified
                 )
             }
             val csvRows = withContext(Dispatchers.IO) {
@@ -200,13 +222,30 @@ class LegalsVM(app: Application) : AndroidViewModel(app) {
                 } catch (e: Exception) { msgs.add("CSV: ${e.message}"); emptyList() }
             }
             val seen = scanned.map { it["Laluan"] }.toSet()
-            rows = scanned + csvRows.filter { rowPath(it) !in seen }
+            val all = scanned + csvRows.filter { rowPath(it) !in seen }
+            if (all.isNotEmpty() || msgs.isEmpty()) {
+                // Tandakan kontrak baharu berbanding senarai yang pernah dilihat
+                val known = prefs.knownPaths
+                val paths = all.map { rowPath(it) }.filter { it.isNotBlank() }.toSet()
+                if (known.isEmpty()) prefs.knownPaths = paths
+                else {
+                    val fresh = paths - known
+                    if (fresh.isNotEmpty()) {
+                        newPaths = newPaths + fresh
+                        prefs.knownPaths = known + paths
+                        if (rows.isNotEmpty()) toast = "${fresh.size} kontrak baharu di Box"
+                    }
+                }
+                rows = all
+                lastSync = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date())
+            }
             csvMsg = when {
                 rows.isEmpty() && msgs.isNotEmpty() -> "Tidak dapat baca senarai kontrak: " + msgs.joinToString("; ")
                 rows.isEmpty() -> "Belum ada kontrak. Muat naik melalui SETTING."
                 else -> null
             }
             csvLoading = false
+            syncing = false
         }
     }
 
@@ -220,13 +259,26 @@ class LegalsVM(app: Application) : AndroidViewModel(app) {
         opening = path
         viewModelScope.launch {
             try {
-                val bytes = withContext(Dispatchers.IO) { Box.download(prefs.storageLink, prefs.storagePass, path) }
+                val mod = r.col("tarikh", "date", "modified")
+                val bytes = withContext(Dispatchers.IO) { cachedDownload(path, mod) }
+                newPaths = newPaths - path
                 useDoc(DocFile(path.substringAfterLast('/'), guessMime(path), bytes))
                 detail = null; tab = target
                 toast = "Kontrak dipilih: ${path.substringAfterLast('/')}"
             } catch (e: Exception) { toast = e.message }
             opening = null
         }
+    }
+
+    /** Simpan salinan tempatan; muat turun semula hanya jika fail di Box telah berubah. */
+    private fun cachedDownload(path: String, modified: String): ByteArray {
+        val dir = java.io.File(getApplication<Application>().filesDir, "box").apply { mkdirs() }
+        val key = path.hashCode().toUInt().toString(16)
+        val f = java.io.File(dir, key); val meta = java.io.File(dir, "$key.mod")
+        if (f.exists() && meta.exists() && modified.isNotBlank() && meta.readText() == modified) return f.readBytes()
+        val bytes = Box.download(prefs.storageLink, prefs.storagePass, path)
+        f.writeBytes(bytes); meta.writeText(modified)
+        return bytes
     }
 
     fun clean(s: String) = s.trim().replace(Regex("[\\\\/:*?\"<>|]"), "-")

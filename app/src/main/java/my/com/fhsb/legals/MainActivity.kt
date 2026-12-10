@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Refresh
@@ -97,6 +98,13 @@ fun riskBg(r: String) = when (r) { "Tinggi" -> Color(0xFFFEE4E2); "Sederhana" ->
 fun riskFg(r: String) = when (r) { "Tinggi" -> Color(0xFF912018); "Sederhana" -> Color(0xFF93370D); else -> Color(0xFF085D3A) }
 
 class MainActivity : ComponentActivity() {
+    private val vm: LegalsVM by androidx.activity.viewModels()
+
+    override fun onResume() {
+        super.onResume()
+        vm.onResume()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -105,7 +113,7 @@ class MainActivity : ComponentActivity() {
                     primary = Navy, onPrimary = Color.White, background = Paper, surface = Color.White,
                     onBackground = Ink, onSurface = Ink, secondaryContainer = NavySoft
                 )
-            ) { LegalsApp() }
+            ) { LegalsApp(vm) }
         }
     }
 }
@@ -339,7 +347,10 @@ fun HomeScreen(vm: LegalsVM) {
             Text("Muat naik dokumen — setiap klausa disemak dan isu berisiko ditandakan.", color = NavyText, fontSize = 14.sp)
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text("Projek", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text("Projek", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (vm.lastSync.isBlank()) "Kemas kini automatik dari Box" else "Kemas kini automatik dari Box · terakhir ${vm.lastSync}", fontSize = 12.sp, color = Muted)
+            }
             IconButton(onClick = { vm.loadCsv() }) { Icon(Icons.Filled.Refresh, contentDescription = "Muat semula", tint = Navy) }
         }
         if (vm.csvLoading) LinearProgressIndicator(color = Navy, trackColor = LineC, modifier = Modifier.fillMaxWidth())
@@ -355,6 +366,7 @@ fun HomeScreen(vm: LegalsVM) {
                         Text(name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("$n kontrak", fontSize = 12.sp, color = Muted)
                     }
+                    if (vm.projectHasNew(name)) NewTag()
                     Icon(Icons.Filled.KeyboardArrowRight, null, tint = Muted)
                 }
             }
@@ -520,8 +532,22 @@ fun SearchScreen(vm: LegalsVM) {
     val r = vm.search
     Page {
         Text("Carian", fontFamily = Serif, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-        Text("Kontrak dari Box", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Body)
-        FilePickCard(vm.doc, "Pilih kontrak daripada Box", "Senarai kontrak dalam storan kontrak FHSB") { vm.detail = Detail.BoxPicker(Tab.CARIAN) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Kontrak dari Box", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Body)
+                Text(if (vm.lastSync.isBlank()) "Dikemas kini automatik" else "Dikemas kini automatik · terakhir ${vm.lastSync}", fontSize = 12.sp, color = Muted)
+            }
+            IconButton(onClick = { vm.loadCsv() }) { Icon(Icons.Filled.Refresh, contentDescription = "Muat semula", tint = Navy) }
+        }
+        vm.doc?.let { d ->
+            Card(bg = NavySoft, border = Navy) {
+                Text("Kontrak dipilih", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Muted)
+                Text(d.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Navy)
+            }
+        }
+        if (vm.csvLoading) LinearProgressIndicator(color = Navy, trackColor = LineC, modifier = Modifier.fillMaxWidth())
+        vm.csvMsg?.let { Text(it, fontSize = 13.sp, color = Muted) }
+        BoxContractList(vm, Tab.CARIAN)
         Text("atau pilih fail dari peranti", fontSize = 13.sp, color = Navy, fontWeight = FontWeight.Medium,
             modifier = Modifier.clickable { picker.launch(pickTypes) }.padding(vertical = 6.dp))
         OutlinedTextField(
@@ -688,47 +714,65 @@ fun ConfigScreen(vm: LegalsVM) {
 // ---------- Pilih kontrak daripada Box ----------
 
 @Composable
-fun BoxPickerScreen(vm: LegalsVM, returnTab: Tab) {
+fun NewTag() {
+    Text("BAHARU", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White,
+        modifier = Modifier.padding(end = 6.dp).background(Color(0xFF085D3A), RoundedCornerShape(99.dp)).padding(horizontal = 7.dp, vertical = 2.dp))
+}
+
+@Composable
+fun BoxContractList(vm: LegalsVM, returnTab: Tab) {
     var open by remember { mutableStateOf<String?>(null) }
     val groups = vm.rows.groupBy { it.col("projek", "project").ifBlank { "(Tanpa nama projek)" } }.toSortedMap()
-    Page {
-        TopBack("Pilih kontrak daripada Box", { vm.detail = null }) {
-            IconButton(onClick = { vm.loadCsv() }) { Icon(Icons.Filled.Refresh, contentDescription = "Muat semula", tint = Navy) }
-        }
-        Text("Storan kontrak FHSB · ketik projek, kemudian pilih versi kontrak", fontSize = 13.sp, color = Muted)
-        if (vm.csvLoading) LinearProgressIndicator(color = Navy, trackColor = LineC, modifier = Modifier.fillMaxWidth())
-        vm.csvMsg?.let { Text(it, fontSize = 13.sp, color = Muted) }
-        groups.forEach { (name, list) ->
-            Card(onClick = { open = if (open == name) null else name }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(40.dp).background(NavySoft, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.List, null, tint = Navy, modifier = Modifier.size(20.dp))
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text("${list.size} kontrak", fontSize = 12.sp, color = Muted)
-                    }
-                    Icon(Icons.Filled.KeyboardArrowRight, null, tint = Muted)
+    val selected = vm.doc?.name
+    groups.forEach { (name, list) ->
+        Card(onClick = { open = if (open == name) null else name }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).background(NavySoft, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.List, null, tint = Navy, modifier = Modifier.size(20.dp))
                 }
-                if (open == name) list.forEach { r ->
-                    val path = vm.rowPath(r)
-                    Column(
-                        Modifier.fillMaxWidth().padding(top = 8.dp)
-                            .background(Paper, RoundedCornerShape(10.dp))
-                            .border(1.dp, if (vm.opening == path) Navy else LineC, RoundedCornerShape(10.dp))
-                            .clickable(enabled = vm.opening == null) { vm.openRow(r, returnTab) }
-                            .padding(12.dp)
-                    ) {
-                        Text(r.col("versi", "version").ifBlank { path.substringAfterLast('/') }, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text(listOf(r.col("tahun", "year"), path).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp, color = Muted)
-                        if (vm.opening == path) {
-                            Text("Memuat turun daripada Box…", fontSize = 12.sp, color = Navy)
-                            LinearProgressIndicator(color = Navy, trackColor = LineC, modifier = Modifier.fillMaxWidth())
-                        }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${list.size} kontrak", fontSize = 12.sp, color = Muted)
+                }
+                if (vm.projectHasNew(name)) NewTag()
+                Icon(if (open == name) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowRight, null, tint = Muted)
+            }
+            if (open == name) list.forEach { r ->
+                val path = vm.rowPath(r)
+                val isSel = selected != null && path.endsWith(selected)
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 8.dp)
+                        .background(if (isSel) NavySoft else Paper, RoundedCornerShape(10.dp))
+                        .border(1.dp, if (vm.opening == path || isSel) Navy else LineC, RoundedCornerShape(10.dp))
+                        .clickable(enabled = vm.opening == null) { vm.openRow(r, returnTab) }
+                        .padding(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(r.col("versi", "version").ifBlank { path.substringAfterLast('/') }, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        if (vm.isNew(path)) NewTag()
+                        if (isSel) Icon(Icons.Filled.Check, null, tint = Navy, modifier = Modifier.size(18.dp))
+                    }
+                    Text(listOf(r.col("tahun", "year"), path).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp, color = Muted)
+                    if (vm.opening == path) {
+                        Text("Memuat turun daripada Box…", fontSize = 12.sp, color = Navy)
+                        LinearProgressIndicator(color = Navy, trackColor = LineC, modifier = Modifier.fillMaxWidth())
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+fun BoxPickerScreen(vm: LegalsVM, returnTab: Tab) {
+    Page {
+        TopBack("Pilih kontrak daripada Box", { vm.detail = null }) {
+            IconButton(onClick = { vm.loadCsv() }) { Icon(Icons.Filled.Refresh, contentDescription = "Muat semula", tint = Navy) }
+        }
+        Text("Storan kontrak FHSB · dikemas kini automatik", fontSize = 13.sp, color = Muted)
+        if (vm.csvLoading) LinearProgressIndicator(color = Navy, trackColor = LineC, modifier = Modifier.fillMaxWidth())
+        vm.csvMsg?.let { Text(it, fontSize = 13.sp, color = Muted) }
+        BoxContractList(vm, returnTab)
     }
 }

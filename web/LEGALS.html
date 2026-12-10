@@ -640,7 +640,7 @@ async function propfind(root, path) {
 }
 let rows = [], boxState = '';
 async function loadProjects() {
-  $('projMsg').textContent = 'Memuatkan senarai projek…'; $('projList').innerHTML = '';
+  $('projMsg').textContent = 'Memuatkan senarai projek…'; if (!rows.length) $('projList').innerHTML = '';
   let files = null, cors = false;
   try {
     const s = share(S.store);
@@ -658,7 +658,7 @@ async function loadProjects() {
   rows = files.filter((f) => !/\.csv$/i.test(f.name)).map((f) => { const p = f.path.split('/'); return { year: p.length >= 3 ? p[p.length - 3] : '', project: p.length >= 2 ? p[p.length - 2] : f.name, ver: f.name.replace(/\.[^.]+$/, ''), path: f.path, mod: f.mod }; });
   const groups = {}; rows.forEach((r) => (groups[r.project] = groups[r.project] || []).push(r));
   const names = Object.keys(groups).sort();
-  $('projMsg').textContent = names.length ? '' : 'Belum ada kontrak. Muat naik melalui SETTING.';
+  $('projMsg').textContent = names.length ? 'Kemas kini automatik dari Box · terakhir ' + new Date().toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit' }) : 'Belum ada kontrak. Muat naik melalui SETTING.';
   $('projList').innerHTML = names.map((n) => `
     <details class="card"><summary style="cursor:pointer;display:flex;justify-content:space-between;gap:8px;list-style:none"><b>${esc(n)}</b><span class="muted">${groups[n].length} kontrak ›</span></summary>
       <div class="stack" style="gap:8px;margin-top:10px">${groups[n].map((r) => `<button class="card click" data-path="${esc(r.path)}"><b>${esc(r.ver)}</b><span class="muted">${esc(r.year)} · ${esc(r.path)}</span></button>`).join('')}</div>
@@ -790,6 +790,9 @@ $('sSave').onclick = () => {
 let wasDesktop = isDesktop();
 window.addEventListener('resize', () => { if (isDesktop() !== wasDesktop) { wasDesktop = isDesktop(); closeMobileDetail('k'); closeMobileDetail('c'); renderK(); renderC(); } });
 loadSettings(); renderK(); renderC(); renderU(); go('home'); loadProjects();
+// Kemas kini automatik dari Box: setiap 5 minit dan apabila tab dibuka semula
+setInterval(loadProjects, 5 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadProjects(); });
 </script>
 </body>
 </html>

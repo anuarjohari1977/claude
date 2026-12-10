@@ -20,6 +20,9 @@ class Prefs(ctx: Context) {
     var csvLink: String get() = get("csvLink").ifBlank { DEFAULT_CSV }; set(v) = put("csvLink", v.trim())
     var csvPass: String get() = get("csvPass"); set(v) = put("csvPass", v)
     var preparedBy: String get() = get("preparedBy"); set(v) = put("preparedBy", v)
+    var knownPaths: Set<String>
+        get() = sp.getStringSet("knownPaths", emptySet()) ?: emptySet()
+        set(v) = sp.edit().putStringSet("knownPaths", HashSet(v)).apply()
 }
 
 class DocFile(val name: String, val mime: String, val bytes: ByteArray)
