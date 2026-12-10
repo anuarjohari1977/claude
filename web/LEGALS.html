@@ -81,6 +81,10 @@ mark.yl{background:var(--mdBg);color:var(--ink);padding:0 2px}
 .muted{color:var(--muted);font-size:13px}
 .empty{border:1px dashed #C9C7BF;border-radius:14px;padding:18px;color:var(--muted);font-size:13px;text-align:center}
 .mobile-only{display:block}
+.picker{position:fixed;inset:0;background:rgba(18,23,43,.45);z-index:40;display:none;align-items:flex-end;justify-content:center}
+.picker.on{display:flex}
+.picker-box{background:var(--paper);width:100%;max-width:640px;max-height:85vh;overflow:auto;border-radius:18px 18px 0 0;padding:20px;display:flex;flex-direction:column;gap:12px}
+@media (min-width:900px){.picker{align-items:center}.picker-box{border-radius:18px}}
 /* ---------- Desktop ---------- */
 @media (min-width: 900px){
   nav.bottom{display:none}
@@ -159,7 +163,9 @@ mark.yl{background:var(--mdBg);color:var(--ink);padding:0 2px}
       <div class="cols">
         <div class="left stack" id="cList">
           <h1>Carian</h1>
-          <label class="card file"><span class="ic" id="cFileIc">+</span><span style="flex:1;min-width:0"><b id="cFileName">Pilih kontrak untuk dicari</b><br><small id="cFileMeta">PDF, DOCX atau imbasan (JPG/PNG)</small></span><input type="file" id="cFile" accept=".pdf,.docx,.txt,image/*" hidden></label>
+          <div class="field"><span>Kontrak dari Box</span>
+          <button class="card file click" id="cBoxBtn" type="button"><span class="ic" id="cFileIc">+</span><span style="flex:1;min-width:0"><b id="cFileName">Pilih kontrak daripada Box</b><br><small id="cFileMeta">Senarai kontrak dalam storan kontrak FHSB</small></span><span class="muted" aria-hidden="true">›</span></button></div>
+          <label style="color:var(--navy);font-size:13px;font-weight:500;cursor:pointer;padding:4px 0">atau pilih fail dari peranti<input type="file" id="cFile" accept=".pdf,.docx,.txt,image/*" hidden></label>
           <label class="field"><span class="label">Isu berbangkit</span><textarea id="cQuery" rows="2" placeholder="Terangkan isu, cth: vendor lewat hantar sistem" style="border:2px solid var(--navy)"></textarea></label>
           <div id="cErr"></div><div id="cBusy"></div>
           <button class="btn" id="cRun" disabled>Cari</button>
@@ -211,6 +217,14 @@ mark.yl{background:var(--mdBg);color:var(--ink);padding:0 2px}
     <button data-tab="carian"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>CARIAN</button>
     <button data-tab="setting"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>SETTING</button>
   </nav>
+</div>
+<div class="picker" id="picker" role="dialog" aria-modal="true" aria-labelledby="pickerTitle">
+  <div class="picker-box">
+    <div class="between"><h2 id="pickerTitle">Pilih kontrak daripada Box</h2><button class="chip" id="pickerClose" aria-label="Tutup">Tutup</button></div>
+    <div class="muted">Storan kontrak FHSB · ketik projek, kemudian pilih versi kontrak</div>
+    <div class="between"><span id="pickerMsg" class="muted"></span><button class="chip" id="pickerReload">Muat semula</button></div>
+    <div id="pickerList" class="stack" style="gap:10px"></div>
+  </div>
 </div>
 <div class="toast" id="toast" role="status"></div>
 
@@ -284,8 +298,8 @@ async function docxText(f) {
 }
 function showFile(prefix, d) {
   $(prefix + 'FileIc').textContent = d ? (d.name.split('.').pop() || '').toUpperCase().slice(0, 4) : '+';
-  $(prefix + 'FileName').textContent = d ? d.name : (prefix === 'c' ? 'Pilih kontrak untuk dicari' : 'Pilih fail kontrak');
-  $(prefix + 'FileMeta').textContent = d ? (d.size / 1048576).toFixed(1) + ' MB · ketik untuk tukar' : 'PDF, DOCX atau imbasan (JPG/PNG)';
+  $(prefix + 'FileName').textContent = d ? d.name : (prefix === 'c' ? 'Pilih kontrak daripada Box' : 'Pilih fail kontrak');
+  $(prefix + 'FileMeta').textContent = d ? (d.size / 1048576).toFixed(1) + ' MB' + (d.boxPath ? ' · Box: ' + d.boxPath : '') + ' · ketik untuk tukar' : (prefix === 'c' ? 'Senarai kontrak dalam storan kontrak FHSB' : 'PDF, DOCX atau imbasan (JPG/PNG)');
 }
 function setDoc(d) {
   doc = d; analysis = null; search = null; decisions = {};
@@ -624,7 +638,7 @@ async function propfind(root, path) {
     return { path: rel, name: rel.split('/').pop(), dir: n.getElementsByTagNameNS('DAV:', 'collection').length > 0, mod: (n.getElementsByTagNameNS('DAV:', 'getlastmodified')[0] || {}).textContent || '' };
   }).filter((e) => e.path !== self);
 }
-let rows = [];
+let rows = [], boxState = '';
 async function loadProjects() {
   $('projMsg').textContent = 'Memuatkan senarai projek…'; $('projList').innerHTML = '';
   let files = null, cors = false;
@@ -639,7 +653,8 @@ async function loadProjects() {
       await walk(top, 1); break;
     }
   } catch (e) {}
-  if (!files) { $('projMsg').textContent = cors ? CORS_MSG : 'Tidak dapat baca folder Box.'; return; }
+  if (!files) { boxState = cors ? CORS_MSG : 'Tidak dapat baca folder Box.'; $('projMsg').textContent = boxState; renderPicker(); return; }
+  boxState = '';
   rows = files.filter((f) => !/\.csv$/i.test(f.name)).map((f) => { const p = f.path.split('/'); return { year: p.length >= 3 ? p[p.length - 3] : '', project: p.length >= 2 ? p[p.length - 2] : f.name, ver: f.name.replace(/\.[^.]+$/, ''), path: f.path, mod: f.mod }; });
   const groups = {}; rows.forEach((r) => (groups[r.project] = groups[r.project] || []).push(r));
   const names = Object.keys(groups).sort();
@@ -649,8 +664,9 @@ async function loadProjects() {
       <div class="stack" style="gap:8px;margin-top:10px">${groups[n].map((r) => `<button class="card click" data-path="${esc(r.path)}"><b>${esc(r.ver)}</b><span class="muted">${esc(r.year)} · ${esc(r.path)}</span></button>`).join('')}</div>
     </details>`).join('');
   $('projList').querySelectorAll('[data-path]').forEach((b) => b.onclick = () => openFromBox(b.dataset.path));
+  renderPicker();
 }
-async function openFromBox(path) {
+async function openFromBox(path, target = 'kontrak') {
   toast('Memuat turun ' + path + '…');
   const s = share(S.store);
   for (const root of roots(s, S.storePass)) {
@@ -658,13 +674,36 @@ async function openFromBox(path) {
     if (r.ok) {
       const blob = await r.blob();
       const f = new File([blob], path.split('/').pop(), { type: guessMime(path) });
-      setDoc(await readFile(f)); go('kontrak'); return;
+      const d = await readFile(f); d.boxPath = path; setDoc(d); closePicker(); go(target); toast('Kontrak dipilih: ' + path.split('/').pop()); return;
     }
     if (r.cors) { toast(CORS_MSG); return; }
   }
   toast('Fail tidak dijumpai di Box: ' + path);
 }
 $('reloadBtn').onclick = loadProjects;
+
+/* ---- Pemilih kontrak Box (CARIAN) ---- */
+let pickerOpenProj = null;
+function renderPicker() {
+  const L = $('pickerList'); if (!L) return;
+  const groups = {}; rows.forEach((r) => (groups[r.project] = groups[r.project] || []).push(r));
+  const names = Object.keys(groups).sort();
+  $('pickerMsg').textContent = boxState || (names.length ? names.length + ' projek' : 'Belum ada kontrak di Box.');
+  L.innerHTML = names.map((n) => `
+    <div class="card">
+      <button class="between" data-proj="${esc(n)}" style="border:0;background:none;padding:0;cursor:pointer;width:100%;text-align:left;min-height:40px"><span><b>${esc(n)}</b><br><span class="muted">${groups[n].length} kontrak</span></span><span class="muted">${pickerOpenProj === n ? '⌄' : '›'}</span></button>
+      ${pickerOpenProj === n ? groups[n].map((r) => `<button class="card click" style="background:var(--paper)" data-pick="${esc(r.path)}"><b>${esc(r.ver)}</b><span class="muted">${esc(r.year)} · ${esc(r.path)}</span></button>`).join('') : ''}
+    </div>`).join('') + (boxState ? `<label class="btn ghost" style="cursor:pointer">Pilih fail dari peranti<input type="file" accept=".pdf,.docx,.txt,image/*" hidden id="pickerDevice"></label>` : '');
+  L.querySelectorAll('[data-proj]').forEach((b) => b.onclick = () => { pickerOpenProj = pickerOpenProj === b.dataset.proj ? null : b.dataset.proj; renderPicker(); });
+  L.querySelectorAll('[data-pick]').forEach((b) => b.onclick = () => { b.innerHTML += '<div class="bar"></div>'; openFromBox(b.dataset.pick, 'carian'); });
+  const dev = $('pickerDevice'); if (dev) dev.onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { setDoc(await readFile(f)); closePicker(); } catch (err) { toast(err.message); } };
+}
+function openPicker() { $('picker').classList.add('on'); renderPicker(); if (!rows.length) { $('pickerMsg').textContent = 'Memuatkan senarai kontrak…'; loadProjects(); } }
+function closePicker() { $('picker').classList.remove('on'); }
+$('cBoxBtn').onclick = openPicker;
+$('pickerClose').onclick = closePicker;
+$('pickerReload').onclick = () => { $('pickerMsg').textContent = 'Memuatkan senarai kontrak…'; loadProjects(); };
+$('picker').onclick = (e) => { if (e.target.id === 'picker') closePicker(); };
 
 /* ================= SETTING: muat naik ================= */
 let up = null;
