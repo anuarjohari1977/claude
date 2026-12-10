@@ -7,6 +7,11 @@
 $ALLOWED_HOST = 'box.fhsbatwork.com.my';
 
 $url = isset($_GET['url']) ? $_GET['url'] : '';
+if ($url === '') {
+    header('Content-Type: text/plain');
+    echo function_exists('curl_init') ? 'LEGALS-PROXY-OK' : 'LEGALS-PROXY-NO-CURL';
+    exit;
+}
 $p = parse_url($url);
 if (!$p || ($p['scheme'] ?? '') !== 'https' || ($p['host'] ?? '') !== $ALLOWED_HOST
     || !preg_match('#^/(public\.php/|s/)#', $p['path'] ?? '')) {
@@ -16,7 +21,6 @@ if (!$p || ($p['scheme'] ?? '') !== 'https' || ($p['host'] ?? '') !== $ALLOWED_H
 
 $method = $_SERVER['REQUEST_METHOD'];
 if ($method === 'OPTIONS') { http_response_code(204); exit; }
-if ($url === '' ) { http_response_code(200); exit('ok'); }
 
 // Header yang dimajukan
 $in = function_exists('getallheaders') ? getallheaders() : [];

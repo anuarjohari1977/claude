@@ -141,7 +141,9 @@ mark.yl{background:var(--mdBg);color:var(--ink);padding:0 2px}
       <div class="cols">
         <div class="left stack" id="kList">
           <h1>Semakan kontrak</h1>
-          <label class="card file" id="kFileCard"><span class="ic" id="kFileIc">+</span><span style="flex:1;min-width:0"><b id="kFileName">Pilih fail kontrak</b><br><small id="kFileMeta">PDF, DOCX atau imbasan (JPG/PNG)</small></span><input type="file" id="kFile" accept=".pdf,.docx,.txt,image/*" hidden></label>
+          <div class="field"><span>Kontrak dari Box</span>
+          <button class="card file click" id="kBoxBtn" type="button"><span class="ic" id="kFileIc">+</span><span style="flex:1;min-width:0"><b id="kFileName">Pilih kontrak daripada Box</b><br><small id="kFileMeta">Senarai kontrak dalam storan kontrak FHSB</small></span><span class="muted" aria-hidden="true">›</span></button></div>
+          <label style="color:var(--navy);font-size:13px;font-weight:500;cursor:pointer;padding:4px 0">atau pilih fail dari peranti<input type="file" id="kFile" accept=".pdf,.docx,.txt,image/*" hidden></label>
           <div id="kOpts" class="stack">
             <div class="label">Jenis kontrak</div>
             <div class="chips" id="kType"></div>
@@ -205,6 +207,8 @@ mark.yl{background:var(--mdBg);color:var(--ink);padding:0 2px}
             <label class="field"><span>Kata laluan pautan CSV (jika ada)</span><input id="sCsvPass" type="password"></label>
             <label class="field"><span>Disediakan oleh (untuk laporan)</span><input id="sBy" placeholder="Nama penuh"></label>
             <button class="btn" id="sSave">Simpan</button>
+            <button class="btn ghost" id="sDiag" type="button">Semak sambungan Box</button>
+            <div id="boxDiag2"></div>
           </div>
         </div>
       </div>
@@ -223,6 +227,7 @@ mark.yl{background:var(--mdBg);color:var(--ink);padding:0 2px}
     <div class="between"><h2 id="pickerTitle">Pilih kontrak daripada Box</h2><button class="chip" id="pickerClose" aria-label="Tutup">Tutup</button></div>
     <div class="muted">Storan kontrak FHSB · ketik projek, kemudian pilih versi kontrak</div>
     <div class="between"><span id="pickerMsg" class="muted"></span><button class="chip" id="pickerReload">Muat semula</button></div>
+    <div id="boxDiag"></div>
     <div id="pickerList" class="stack" style="gap:10px"></div>
   </div>
 </div>
@@ -298,8 +303,8 @@ async function docxText(f) {
 }
 function showFile(prefix, d) {
   $(prefix + 'FileIc').textContent = d ? (d.name.split('.').pop() || '').toUpperCase().slice(0, 4) : '+';
-  $(prefix + 'FileName').textContent = d ? d.name : (prefix === 'c' ? 'Pilih kontrak daripada Box' : 'Pilih fail kontrak');
-  $(prefix + 'FileMeta').textContent = d ? (d.size / 1048576).toFixed(1) + ' MB' + (d.boxPath ? ' · Box: ' + d.boxPath : '') + ' · ketik untuk tukar' : (prefix === 'c' ? 'Senarai kontrak dalam storan kontrak FHSB' : 'PDF, DOCX atau imbasan (JPG/PNG)');
+  $(prefix + 'FileName').textContent = d ? d.name : 'Pilih kontrak daripada Box';
+  $(prefix + 'FileMeta').textContent = d ? (d.size / 1048576).toFixed(1) + ' MB' + (d.boxPath ? ' · Box: ' + d.boxPath : '') + ' · ketik untuk tukar' : 'Senarai kontrak dalam storan kontrak FHSB';
 }
 function setDoc(d) {
   doc = d; analysis = null; search = null; decisions = {};
@@ -669,7 +674,7 @@ async function loadProjects() {
       await walk(top, 1); break;
     }
   } catch (e) {}
-  if (!files) { boxState = cors ? CORS_MSG : 'Tidak dapat baca folder Box.'; $('projMsg').textContent = boxState; renderPicker(); return; }
+  if (!files) { boxState = cors ? CORS_MSG : 'Tidak dapat baca folder Box.'; $('projMsg').textContent = boxState; renderPicker(); if ($('picker').classList.contains('on')) diagnoseBox(); return; }
   boxState = '';
   rows = files.filter((f) => !/\.csv$/i.test(f.name)).map((f) => { const p = f.path.split('/'); return { year: p.length >= 3 ? p[p.length - 3] : '', project: p.length >= 2 ? p[p.length - 2] : f.name, ver: f.name.replace(/\.[^.]+$/, ''), path: f.path, mod: f.mod }; });
   const groups = {}; rows.forEach((r) => (groups[r.project] = groups[r.project] || []).push(r));
@@ -699,7 +704,7 @@ async function openFromBox(path, target = 'kontrak') {
 $('reloadBtn').onclick = loadProjects;
 
 /* ---- Pemilih kontrak Box (CARIAN) ---- */
-let pickerOpenProj = null;
+let pickerOpenProj = null, pickerTarget = 'carian';
 function renderPicker() {
   const L = $('pickerList'); if (!L) return;
   const groups = {}; rows.forEach((r) => (groups[r.project] = groups[r.project] || []).push(r));
@@ -711,12 +716,39 @@ function renderPicker() {
       ${pickerOpenProj === n ? groups[n].map((r) => `<button class="card click" style="background:var(--paper)" data-pick="${esc(r.path)}"><b>${esc(r.ver)}</b><span class="muted">${esc(r.year)} · ${esc(r.path)}</span></button>`).join('') : ''}
     </div>`).join('') + (boxState ? `<label class="btn ghost" style="cursor:pointer">Pilih fail dari peranti<input type="file" accept=".pdf,.docx,.txt,image/*" hidden id="pickerDevice"></label>` : '');
   L.querySelectorAll('[data-proj]').forEach((b) => b.onclick = () => { pickerOpenProj = pickerOpenProj === b.dataset.proj ? null : b.dataset.proj; renderPicker(); });
-  L.querySelectorAll('[data-pick]').forEach((b) => b.onclick = () => { b.innerHTML += '<div class="bar"></div>'; openFromBox(b.dataset.pick, 'carian'); });
+  L.querySelectorAll('[data-pick]').forEach((b) => b.onclick = () => { b.innerHTML += '<div class="bar"></div>'; openFromBox(b.dataset.pick, pickerTarget); });
   const dev = $('pickerDevice'); if (dev) dev.onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { setDoc(await readFile(f)); closePicker(); } catch (err) { toast(err.message); } };
 }
-function openPicker() { $('picker').classList.add('on'); renderPicker(); if (!rows.length) { $('pickerMsg').textContent = 'Memuatkan senarai kontrak…'; loadProjects(); } }
+async function diagnoseBox() {
+  const out = []; const ok = (t) => out.push(`<div class="ok" style="padding:8px 12px">✓ ${esc(t)}</div>`), bad = (t) => out.push(`<div class="err" style="padding:8px 12px">✗ ${esc(t)}</div>`);
+  const show = () => { const h = `<div class="stack" style="gap:6px"><div class="label">Status sambungan Box</div>${out.join('')}</div>`; ['boxDiag', 'boxDiag2'].forEach((id) => { if ($(id)) $(id).innerHTML = h; }); };
+  out.push('<div class="muted">Menyemak…</div>'); show(); out.length = 0;
+  let s; try { s = share(S.store); } catch (e) { bad('Pautan storan kontrak tidak sah'); show(); return; }
+  let directOk = false;
+  try { const r = await fetch(`${s.base}/public.php/webdav`, { method: 'PROPFIND', headers: { Depth: '0', Authorization: 'Basic ' + btoa(s.token + ':' + (S.storePass || '')) } }); directOk = r.status > 0; ok('Sambungan terus ke Box berjaya (HTTP ' + r.status + ')'); } catch (e) { bad('Sambungan terus ke Box disekat oleh pelayar (CORS) — perlu box-proxy.php'); }
+  if (!directOk) {
+    if (location.protocol === 'file:') { bad('Halaman dibuka sebagai fail tempatan. Buka melalui pelayan web supaya box-proxy.php boleh digunakan.'); show(); return; }
+    let ping;
+    try { const r = await fetch(PROXY, { cache: 'no-store' }); ping = { status: r.status, text: (await r.text()).slice(0, 80) }; } catch (e) { ping = { status: 0, text: e.message }; }
+    if (ping.text.includes('LEGALS-PROXY-OK')) ok('box-proxy.php dijumpai: ' + PROXY);
+    else if (ping.text.includes('LEGALS-PROXY-NO-CURL')) { bad('box-proxy.php dijumpai tetapi PHP cURL tidak dipasang di pelayan web.'); show(); return; }
+    else if (/<\?php/.test(ping.text)) { bad('Pelayan web tidak menjalankan PHP (kod PHP dipaparkan sebagai teks).'); show(); return; }
+    else { bad(`box-proxy.php tidak dijumpai di ${PROXY} (HTTP ${ping.status}). Muat naik fail ini ke folder yang sama dengan LEGALS.html.`); show(); return; }
+    try {
+      const r = await fetch(PROXY + '?url=' + encodeURIComponent(`${s.base}/public.php/webdav`), { method: 'PROPFIND', headers: { Depth: '1', Authorization: 'Basic ' + btoa(s.token + ':' + (S.storePass || '')) } });
+      if (r.status === 207) ok('Proxy berjaya membaca folder Box (HTTP 207)');
+      else if (r.status === 502) bad('Proxy tidak dapat menghubungi box.fhsbatwork.com.my dari pelayan web (HTTP 502): ' + (await r.text()).slice(0, 120));
+      else if (r.status === 401 || r.status === 403) bad('Box menolak akses (HTTP ' + r.status + '). Semak pautan atau kata laluan storan.');
+      else bad('Proxy memulangkan HTTP ' + r.status + ': ' + (await r.text()).slice(0, 120));
+    } catch (e) { bad('Ralat semasa menguji proxy: ' + e.message); }
+  }
+  show();
+}
+$('sDiag').onclick = diagnoseBox;
+function openPicker() { $('picker').classList.add('on'); renderPicker(); if (boxState) diagnoseBox(); if (!rows.length) { $('pickerMsg').textContent = 'Memuatkan senarai kontrak…'; loadProjects(); } }
 function closePicker() { $('picker').classList.remove('on'); }
-$('cBoxBtn').onclick = openPicker;
+$('cBoxBtn').onclick = () => { pickerTarget = 'carian'; openPicker(); };
+$('kBoxBtn').onclick = () => { pickerTarget = 'kontrak'; openPicker(); };
 $('pickerClose').onclick = closePicker;
 $('pickerReload').onclick = () => { $('pickerMsg').textContent = 'Memuatkan senarai kontrak…'; loadProjects(); };
 $('picker').onclick = (e) => { if (e.target.id === 'picker') closePicker(); };
