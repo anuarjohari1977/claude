@@ -136,6 +136,7 @@ fun LegalsApp(vm: LegalsVM = viewModel()) {
                 is Detail.ClauseView -> ClauseScreen(vm, d.clause)
                 is Detail.SearchView -> SearchClauseScreen(vm, d.clause)
                 Detail.Config -> ConfigScreen(vm)
+                is Detail.BoxPicker -> BoxPickerScreen(vm, d.returnTab)
                 null -> when (vm.tab) {
                     Tab.UTAMA -> HomeScreen(vm)
                     Tab.KONTRAK -> ContractScreen(vm)
@@ -279,7 +280,7 @@ fun Field(label: String, value: String, onChange: (String) -> Unit, placeholder:
 }
 
 @Composable
-fun FilePickCard(doc: DocFile?, emptyText: String, onPick: () -> Unit) {
+fun FilePickCard(doc: DocFile?, emptyText: String, emptySub: String = "PDF, DOCX atau imbasan (JPG/PNG)", onPick: () -> Unit) {
     Card(border = if (doc == null) Color(0xFFA9B3D6) else FieldBorder, onClick = onPick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).background(NavySoft, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
@@ -289,7 +290,7 @@ fun FilePickCard(doc: DocFile?, emptyText: String, onPick: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(doc?.name ?: emptyText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    if (doc != null) "%.1f MB · ketik untuk tukar".format(doc.bytes.size / 1048576.0) else "PDF, DOCX atau imbasan (JPG/PNG)",
+                    if (doc != null) "%.1f MB · ketik untuk tukar".format(doc.bytes.size / 1048576.0) else emptySub,
                     fontSize = 12.sp, color = Muted
                 )
             }
@@ -519,7 +520,10 @@ fun SearchScreen(vm: LegalsVM) {
     val r = vm.search
     Page {
         Text("Carian", fontFamily = Serif, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-        FilePickCard(vm.doc, "Pilih kontrak untuk dicari") { picker.launch(pickTypes) }
+        Text("Kontrak dari Box", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Body)
+        FilePickCard(vm.doc, "Pilih kontrak daripada Box", "Senarai kontrak dalam storan kontrak FHSB") { vm.detail = Detail.BoxPicker(Tab.CARIAN) }
+        Text("atau pilih fail dari peranti", fontSize = 13.sp, color = Navy, fontWeight = FontWeight.Medium,
+            modifier = Modifier.clickable { picker.launch(pickTypes) }.padding(vertical = 6.dp))
         OutlinedTextField(
             value = vm.query, onValueChange = { vm.query = it },
             placeholder = { Text("Terangkan isu, cth: vendor lewat hantar sistem", color = Muted) },
@@ -677,5 +681,54 @@ fun ConfigScreen(vm: LegalsVM) {
             onClick = { vm.checkUpdate(true) }, shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth().height(48.dp)
         ) { Text("Semak kemas kini (build ${BuildConfig.VERSION_CODE})", color = Navy) }
+    }
+}
+
+
+// ---------- Pilih kontrak daripada Box ----------
+
+@Composable
+fun BoxPickerScreen(vm: LegalsVM, returnTab: Tab) {
+    var open by remember { mutableStateOf<String?>(null) }
+    val groups = vm.rows.groupBy { it.col("projek", "project").ifBlank { "(Tanpa nama projek)" } }.toSortedMap()
+    Page {
+        TopBack("Pilih kontrak daripada Box", { vm.detail = null }) {
+            IconButton(onClick = { vm.loadCsv() }) { Icon(Icons.Filled.Refresh, contentDescription = "Muat semula", tint = Navy) }
+        }
+        Text("Storan kontrak FHSB · ketik projek, kemudian pilih versi kontrak", fontSize = 13.sp, color = Muted)
+        if (vm.csvLoading) LinearProgressIndicator(color = Navy, trackColor = LineC, modifier = Modifier.fillMaxWidth())
+        vm.csvMsg?.let { Text(it, fontSize = 13.sp, color = Muted) }
+        groups.forEach { (name, list) ->
+            Card(onClick = { open = if (open == name) null else name }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(40.dp).background(NavySoft, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.List, null, tint = Navy, modifier = Modifier.size(20.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text("${list.size} kontrak", fontSize = 12.sp, color = Muted)
+                    }
+                    Icon(Icons.Filled.KeyboardArrowRight, null, tint = Muted)
+                }
+                if (open == name) list.forEach { r ->
+                    val path = vm.rowPath(r)
+                    Column(
+                        Modifier.fillMaxWidth().padding(top = 8.dp)
+                            .background(Paper, RoundedCornerShape(10.dp))
+                            .border(1.dp, if (vm.opening == path) Navy else LineC, RoundedCornerShape(10.dp))
+                            .clickable(enabled = vm.opening == null) { vm.openRow(r, returnTab) }
+                            .padding(12.dp)
+                    ) {
+                        Text(r.col("versi", "version").ifBlank { path.substringAfterLast('/') }, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(listOf(r.col("tahun", "year"), path).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp, color = Muted)
+                        if (vm.opening == path) {
+                            Text("Memuat turun daripada Box…", fontSize = 12.sp, color = Navy)
+                            LinearProgressIndicator(color = Navy, trackColor = LineC, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            }
+        }
     }
 }

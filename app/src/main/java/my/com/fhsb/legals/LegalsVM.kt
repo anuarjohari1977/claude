@@ -23,6 +23,7 @@ sealed class Detail {
     data class ClauseView(val clause: Clause) : Detail()
     data class SearchView(val clause: SearchClause) : Detail()
     object Config : Detail()
+    data class BoxPicker(val returnTab: Tab) : Detail()
 }
 
 class LegalsVM(app: Application) : AndroidViewModel(app) {
@@ -212,7 +213,7 @@ class LegalsVM(app: Application) : AndroidViewModel(app) {
     fun rowPath(r: Map<String, String>): String =
         r.col("laluan", "path", "lokasi", "location").ifBlank { r.col("fail", "file") }
 
-    fun openRow(r: Map<String, String>) {
+    fun openRow(r: Map<String, String>, target: Tab = Tab.KONTRAK) {
         val path = rowPath(r)
         if (path.isBlank()) { toast = "Lajur laluan fail tiada dalam CSV."; return }
         if (prefs.storageLink.isBlank()) { toast = "Pautan storan kontrak belum diisi."; return }
@@ -221,7 +222,8 @@ class LegalsVM(app: Application) : AndroidViewModel(app) {
             try {
                 val bytes = withContext(Dispatchers.IO) { Box.download(prefs.storageLink, prefs.storagePass, path) }
                 useDoc(DocFile(path.substringAfterLast('/'), guessMime(path), bytes))
-                detail = null; tab = Tab.KONTRAK
+                detail = null; tab = target
+                toast = "Kontrak dipilih: ${path.substringAfterLast('/')}"
             } catch (e: Exception) { toast = e.message }
             opening = null
         }
