@@ -51,6 +51,12 @@ class MainActivity : Activity(), Host {
 
     private val handler = Handler(Looper.getMainLooper())
     private val rescanTask = Runnable { rescan() }
+    private val netInfoTask = object : Runnable {
+        override fun run() {
+            refreshNetInfo()
+            if (currentTab == TAB_TERMINAL) handler.postDelayed(this, 4000)
+        }
+    }
     private val pendingAccess = mutableMapOf<Int, () -> Unit>()
     private var receiverRegistered = false
     private var callbackRegistered = false
@@ -119,6 +125,7 @@ class MainActivity : Activity(), Host {
             callbackRegistered = false
         }
         rescan()
+        if (currentTab == TAB_TERMINAL) handler.post(netInfoTask)
     }
 
     override fun onResume() {
@@ -141,6 +148,7 @@ class MainActivity : Activity(), Host {
             callbackRegistered = false
         }
         handler.removeCallbacks(rescanTask)
+        handler.removeCallbacks(netInfoTask)
         super.onStop()
     }
 
@@ -224,7 +232,11 @@ class MainActivity : Activity(), Host {
         currentTab = i
         tabs.forEachIndexed { idx, t -> styleNeoButton(t, idx == i) }
         pages.forEachIndexed { idx, p -> p.visibility = if (idx == i) View.VISIBLE else View.GONE }
-        if (i == TAB_TERMINAL) terminal.onShown()
+        handler.removeCallbacks(netInfoTask)
+        if (i == TAB_TERMINAL) {
+            terminal.onShown()
+            handler.post(netInfoTask)
+        }
     }
 
     // ------------------------------------------------------------ scanning
@@ -255,12 +267,17 @@ class MainActivity : Activity(), Host {
         headerStatus.text = "SER ${scan.serial.size} · NET ${scan.network.size} · LINK ${if (up) "●" else "○"}"
         headerStatus.setTextColor(if (scan.serial.isNotEmpty() || scan.network.isNotEmpty() || up) Neo.NEON else Neo.MUTED)
 
+        NetInfo.write(this, connectivity, scan)
         detect.render(scan)
         terminal.onScan(scan)
         browser.onScan(scan)
     }
 
     // ------------------------------------------------------------ Host
+
+    override fun refreshNetInfo() {
+        NetInfo.write(this, connectivity, lastScan)
+    }
 
     override fun openSerialInTerminal(device: UsbDevice) {
         showTab(TAB_TERMINAL)

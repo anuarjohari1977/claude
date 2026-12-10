@@ -35,4 +35,6 @@ interface Host {
     fun requestUsbAccess(device: UsbDevice, then: (() -> Unit)? = null)
     fun toast(msg: String)
     fun rescan()
+    /** Rewrites the files behind the terminal's ip / ifconfig / netinfo / lsusb commands. */
+    fun refreshNetInfo()
 }

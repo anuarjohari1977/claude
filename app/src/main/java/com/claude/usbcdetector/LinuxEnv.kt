@@ -80,6 +80,17 @@ class LinuxEnv(private val ctx: Context) {
         progress("Done.\r\n\r\n")
     }
 
+    /** Runs before every Linux session: refreshes the helper commands (ip, ifconfig, netinfo, lsusb). */
+    fun prepare(netInfoDir: File) {
+        netInfoDir.mkdirs()
+        File(rootfs, "run/usbc").mkdirs()
+        File(rootfs, "etc/profile.d").mkdirs()
+        File(rootfs, "etc/profile.d/usbc-net.sh").writeText(
+            "# Android blocks ip/ifconfig for apps; these read the app's network report instead\n" +
+                NetInfo.shellFunctions("/run/usbc")
+        )
+    }
+
     fun uninstall() {
         rootfs.deleteRecursively()
     }
@@ -91,6 +102,7 @@ class LinuxEnv(private val ctx: Context) {
             "-r", rootfs.absolutePath,
             "-b", "/dev", "-b", "/proc", "-b", "/sys",
             "-b", "${File(rootfs, "tmp").absolutePath}:/dev/shm",
+            "-b", "${File(ctx.filesDir, ".usbc").absolutePath}:/run/usbc",
             "-w", "/root"
         )
         // Android hides some /proc files from apps; give Linux tools harmless stand-ins

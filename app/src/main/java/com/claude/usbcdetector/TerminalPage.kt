@@ -249,13 +249,28 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
             "PATH=${System.getenv("PATH") ?: "/system/bin:/system/xbin"}",
             "ANDROID_ROOT=${System.getenv("ANDROID_ROOT") ?: "/system"}",
             "ANDROID_DATA=${System.getenv("ANDROID_DATA") ?: "/data"}",
-            "LANG=en_US.UTF-8"
+            "LANG=en_US.UTF-8",
+            "ENV=${writeAndroidRc().absolutePath}"
         )
         return TerminalSession("/system/bin/sh", act.filesDir.absolutePath, arrayOf("sh"), env, 5000, this)
     }
 
-    private fun newLinuxSession(): TerminalSession =
-        TerminalSession(linux.executable(), act.filesDir.absolutePath, linux.command(), linux.environment(), 5000, this)
+    /** mksh start-up file: keeps Android's normal prompt and adds working ip/ifconfig/netinfo/lsusb. */
+    private fun writeAndroidRc(): java.io.File {
+        host.refreshNetInfo()
+        val rc = java.io.File(act.filesDir, ".usbcrc")
+        rc.writeText(
+            "[ -r /system/etc/mkshrc ] && . /system/etc/mkshrc\n" +
+                NetInfo.shellFunctions(NetInfo.dir(act).absolutePath)
+        )
+        return rc
+    }
+
+    private fun newLinuxSession(): TerminalSession {
+        host.refreshNetInfo()
+        linux.prepare(NetInfo.dir(act))
+        return TerminalSession(linux.executable(), act.filesDir.absolutePath, linux.command(), linux.environment(), 5000, this)
+    }
 
     /** Returns the Linux session, starting the one-time install when needed. */
     private fun startLinux(): TerminalSession {
@@ -341,7 +356,7 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
             ).apply {
                 if (gw != null) add("PING ROUTER" to "ping -c 4 $gw")
                 addAll(listOf(
-                    "USB BUS" to "ls -l /dev/bus/usb/*", "NETSTAT" to "netstat -tn",
+                    "NETINFO" to "netinfo", "LSUSB" to "lsusb",
                     "MODEL" to "getprop ro.product.model", "KERNEL" to "uname -a", "STORAGE" to "df -h",
                     "TOP" to "top", "TOOLS" to "toybox"
                 ))
@@ -353,6 +368,8 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
                 "+ GIT SSH CURL" to "apk add git openssh-client curl wget",
                 "+ NET TOOLS" to "apk add iproute2 iputils bind-tools nmap tcpdump",
                 "+ HTOP" to "apk add htop",
+                "IP ADDR" to "ip addr",
+                "NETINFO" to "netinfo",
                 "SYSTEM" to "cat /etc/os-release; uname -a",
                 "BASH" to "bash"
             )
@@ -366,6 +383,7 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
     private fun typeCommand(cmd: String) {
         val s = terminalView.currentSession ?: return
         if (!s.isRunning) { host.toast("Session ended – tap RESET"); return }
+        host.refreshNetInfo()
         s.write(cmd + "\r")
         terminalView.requestFocus()
     }
