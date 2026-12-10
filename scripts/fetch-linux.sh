@@ -33,6 +33,7 @@ for row in "arm64-v8a aarch64 aarch64" "armeabi-v7a arm armv7"; do
   echo "== $abi"
   fetch_deb "$tarch" proot
   fetch_deb "$tarch" libtalloc
+  fetch_deb "$tarch" libandroid-shmem
   P="$WORK/x-$tarch/data/data/com.termux/files/usr"
   mkdir -p "$JNI/$abi"
   cp "$P/bin/proot" "$JNI/$abi/libproot.so"
@@ -44,6 +45,12 @@ for row in "arm64-v8a aarch64 aarch64" "armeabi-v7a arm armv7"; do
     patchelf --replace-needed "$need" libtalloc.so "$JNI/$abi/libproot.so"
   done
   patchelf --set-soname libtalloc.so "$JNI/$abi/libtalloc.so"
+  cp -L "$(ls "$P"/lib/libandroid-shmem.so* | head -1)" "$JNI/$abi/libandroid-shmem.so"
+  # Every non-system library proot needs must be bundled
+  for lib in "$JNI/$abi"/*.so; do echo "  $(basename "$lib") needs: $(readelf -d "$lib" 2>/dev/null | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p' | tr '\n' ' ')"; done
+  for need in $(readelf -d "$JNI/$abi/libproot.so" "$JNI/$abi/libtalloc.so" "$JNI/$abi/libandroid-shmem.so" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p' | sort -u); do
+    case "$need" in libc.so|libdl.so|libm.so|liblog.so) ;; *) [ -f "$JNI/$abi/$need" ] || { echo "missing library $need for $abi" >&2; exit 1; } ;; esac
+  done
   patchelf --remove-rpath "$JNI/$abi/libproot.so" || true
   readelf -d "$JNI/$abi/libproot.so" | grep -E "NEEDED|RPATH|RUNPATH" || true
   ls -l "$JNI/$abi"
