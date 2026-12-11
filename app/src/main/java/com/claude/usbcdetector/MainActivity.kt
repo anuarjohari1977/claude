@@ -181,6 +181,7 @@ class MainActivity : Activity(), Host {
     }
 
     override fun onDestroy() {
+        if (isFinishing) maya.clearOnClose()
         terminal.shutdown()
         packets.shutdown()
         vnc.disconnect()

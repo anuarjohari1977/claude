@@ -62,8 +62,9 @@ class MayaPage(private val act: Activity, private val host: Host) {
         root.addView(bottom, act.lp(match(), wrap(), t = 6))
 
         refreshButtons()
-        load()
-        if (history.isEmpty()) greet()
+        // Fresh chat every time the app starts: old conversation is not kept after the app is closed
+        prefs.edit().remove("maya_history").apply()
+        greet()
     }
 
     private fun compact(b: TextView) {
@@ -244,21 +245,14 @@ class MayaPage(private val act: Activity, private val host: Host) {
         sendBtn.text = if (client != null) "STOP" else "SEND"
     }
 
-    private fun save() {
-        val arr = JSONArray()
-        history.takeLast(60).forEach { arr.put(JSONObject().put("r", it.role).put("t", it.text)) }
-        prefs.edit().putString("maya_history", arr.toString()).apply()
+    /** Called when the app is closed: wipe the conversation. */
+    fun clearOnClose() {
+        client?.stop()
+        history.clear()
+        prefs.edit().remove("maya_history").apply()
     }
 
-    private fun load() {
-        try {
-            val arr = JSONArray(prefs.getString("maya_history", "[]"))
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                val t = MayaClient.Turn(o.getString("r"), o.getString("t"))
-                history += t
-                bubble(if (t.role == "user") "user" else "maya", t.text)
-            }
-        } catch (e: Exception) { history.clear() }
-    }
+    /** Chat lives in memory only – nothing is written to the tablet. */
+    private fun save() {}
+
 }
