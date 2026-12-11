@@ -1,0 +1,39 @@
+== arm64-v8a
+  proot (aarch64): pool/main/p/proot/proot_5.1.107.105_aarch64.deb
+  libtalloc (aarch64): pool/main/libt/libtalloc/libtalloc_2.5.0_aarch64.deb
+  libandroid-shmem (aarch64): pool/main/liba/libandroid-shmem/libandroid-shmem_0.7_aarch64.deb
+  libandroid-shmem.so needs: liblog.so libc.so 
+  libproot-loader.so needs: 
+  libproot-loader32.so needs: 
+  libproot.so needs: libtalloc.so libandroid-shmem.so libc.so 
+  libtalloc.so needs: libc.so 
+ 0x0000000000000001 (NEEDED)             Shared library: [libtalloc.so]
+ 0x0000000000000001 (NEEDED)             Shared library: [libandroid-shmem.so]
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so]
+total 436
+-rwx------ 1 runner runner  14432 Dec 11 20:14 libandroid-shmem.so
+-rwx------ 1 runner runner  18136 Dec 11 20:14 libproot-loader.so
+-rwx------ 1 runner runner   6244 Dec 11 20:14 libproot-loader32.so
+-rwx------ 1 runner runner 329697 Dec 11 20:14 libproot.so
+-rwx------ 1 runner runner  67545 Dec 11 20:14 libtalloc.so
+  alpine: alpine-minirootfs-3.25.0-aarch64.tar.gz
+== armeabi-v7a
+  proot (arm): pool/main/p/proot/proot_5.1.107.105_arm.deb
+  libtalloc (arm): pool/main/libt/libtalloc/libtalloc_2.5.0_arm.deb
+  libandroid-shmem (arm): pool/main/liba/libandroid-shmem/libandroid-shmem_0.7_arm.deb
+  libandroid-shmem.so needs: liblog.so libc.so 
+  libproot-loader.so needs: 
+  libproot.so needs: libtalloc.so libandroid-shmem.so libc.so 
+  libtalloc.so needs: libc.so 
+ 0x00000001 (NEEDED)                     Shared library: [libtalloc.so]
+ 0x00000001 (NEEDED)                     Shared library: [libandroid-shmem.so]
+ 0x00000001 (NEEDED)                     Shared library: [libc.so]
+total 244
+-rwx------ 1 runner runner  11028 Dec 11 20:14 libandroid-shmem.so
+-rwx------ 1 runner runner   5632 Dec 11 20:14 libproot-loader.so
+-rwx------ 1 runner runner 198637 Dec 11 20:14 libproot.so
+-rwx------ 1 runner runner  26605 Dec 11 20:14 libtalloc.so
+  alpine: alpine-minirootfs-3.25.0-armv7.tar.gz
+total 7076
+-rw-r--r-- 1 runner runner 4043683 Dec 11 20:14 alpine-arm64-v8a.tar.gz
+-rw-r--r-- 1 runner runner 3195619 Dec 11 20:14 alpine-armeabi-v7a.tar.gz

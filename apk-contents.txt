@@ -1,0 +1,14 @@
+    14432  1981-01-01 01:01   lib/arm64-v8a/libandroid-shmem.so
+    18136  1981-01-01 01:01   lib/arm64-v8a/libproot-loader.so
+     6244  1981-01-01 01:01   lib/arm64-v8a/libproot-loader32.so
+   329697  1981-01-01 01:01   lib/arm64-v8a/libproot.so
+    67545  1981-01-01 01:01   lib/arm64-v8a/libtalloc.so
+     9232  1981-01-01 01:01   lib/arm64-v8a/libtermux.so
+    11028  1981-01-01 01:01   lib/armeabi-v7a/libandroid-shmem.so
+     5632  1981-01-01 01:01   lib/armeabi-v7a/libproot-loader.so
+   198637  1981-01-01 01:01   lib/armeabi-v7a/libproot.so
+    26605  1981-01-01 01:01   lib/armeabi-v7a/libtalloc.so
+     6468  1981-01-01 01:01   lib/armeabi-v7a/libtermux.so
+     9072  1981-01-01 01:01   lib/x86_64/libtermux.so
+  8949760  1981-01-01 01:01   assets/linux/alpine-arm64-v8a.tar
+  5765120  1981-01-01 01:01   assets/linux/alpine-armeabi-v7a.tar
