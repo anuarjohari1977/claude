@@ -94,11 +94,13 @@ class PacketsPage(private val act: Activity, private val host: Host) {
     }
 
     init {
+        val buttons = act.hRow()
+        buttons.addView(captureBtn, act.lp(wrap(), wrap(), r = 8))
+        buttons.addView(act.neoButton("OPEN .PCAP") { openFile() }, act.lp(wrap(), wrap(), r = 8))
+        buttons.addView(act.neoButton("SAVE .PCAP") { saveFile() }, act.lp(wrap(), wrap(), r = 8))
+        buttons.addView(act.neoButton("CLEAR") { clear() }, act.lp(wrap(), wrap()))
+        root.addView(android.widget.HorizontalScrollView(act).apply { isHorizontalScrollBarEnabled = false; addView(buttons) }, act.lp(match(), wrap(), t = 8))
         val row = act.hRow(Gravity.BOTTOM)
-        row.addView(captureBtn, act.lp(wrap(), wrap(), r = 8))
-        row.addView(act.neoButton("OPEN .PCAP") { openFile() }, act.lp(wrap(), wrap(), r = 8))
-        row.addView(act.neoButton("SAVE .PCAP") { saveFile() }, act.lp(wrap(), wrap(), r = 8))
-        row.addView(act.neoButton("CLEAR") { clear() }, act.lp(wrap(), wrap(), r = 12))
         row.addField(act.field("FILTER", filterIn, 2f))
         row.addField(act.field("APP", appIn, 1.2f, right = 0))
         root.addView(row, act.lp(match(), wrap(), t = 8))

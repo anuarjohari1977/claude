@@ -26,7 +26,7 @@ class MayaPage(private val act: Activity, private val host: Host) {
     private var shareStatus = prefs.getBoolean("maya_share", true)
     @Volatile private var client: MayaClient? = null
 
-    private val root = act.vCol().apply { setPadding(act.dp(16), act.dp(6), act.dp(16), act.dp(10)) }
+    private val root = act.vCol()
     val view: View get() = root
 
     private val messages = act.vCol().apply { setPadding(act.dp(4), act.dp(8), act.dp(4), act.dp(8)) }
@@ -47,24 +47,31 @@ class MayaPage(private val act: Activity, private val host: Host) {
 
     init {
         val top = act.hRow()
-        top.addView(act.neoText("◢ MAYA", 20f, Neo.NEON, bold = true, glow = true), act.lp(wrap(), wrap(), r = 10))
-        top.addView(act.neoText("your assistant – powered by Claude", 11f, Neo.MUTED), act.lp(0, wrap(), 1f))
-        top.addView(act.neoToggle("SHARE STATUS", shareStatus) { shareStatus = it; prefs.edit().putBoolean("maya_share", it).apply() }, act.lp(wrap(), wrap(), r = 8))
-        top.addView(modelBtn, act.lp(wrap(), wrap(), r = 8))
-        top.addView(keyBtn, act.lp(wrap(), wrap(), r = 8))
-        top.addView(act.neoButton("NEW CHAT") { newChat() })
-        root.addView(top, act.lp(match(), wrap(), t = 8))
+        top.addView(act.neoText("◢ MAYA", 16f, Neo.NEON, bold = true, glow = true), act.lp(0, wrap(), 1f))
+        val share = act.neoToggle("STATUS", shareStatus) { shareStatus = it; prefs.edit().putBoolean("maya_share", it).apply() }
+        listOf(share, modelBtn, keyBtn, act.neoButton("NEW") { newChat() }).forEachIndexed { i, b ->
+            compact(b); top.addView(b, act.lp(wrap(), wrap(), l = if (i == 0) 0 else 4))
+        }
+        root.addView(top, act.lp(match(), wrap()))
 
-        root.addView(scroll, act.lp(match(), 0, 1f, t = 8))
+        root.addView(scroll, act.lp(match(), 0, 1f, t = 6))
 
         val bottom = act.hRow(Gravity.BOTTOM)
-        bottom.addView(input, act.lp(0, wrap(), 1f, r = 8))
+        input.textSize = 13f
+        bottom.addView(input, act.lp(0, wrap(), 1f, r = 6))
+        compact(sendBtn)
         bottom.addView(sendBtn)
-        root.addView(bottom, act.lp(match(), wrap(), t = 8))
+        root.addView(bottom, act.lp(match(), wrap(), t = 6))
 
         refreshButtons()
         load()
         if (history.isEmpty()) greet()
+    }
+
+    private fun compact(b: TextView) {
+        b.textSize = 11f
+        b.minHeight = act.dp(32)
+        b.setPadding(act.dp(8), act.dp(4), act.dp(8), act.dp(4))
     }
 
     // ------------------------------------------------------------ chat
@@ -136,12 +143,12 @@ class MayaPage(private val act: Activity, private val host: Host) {
 
     private fun bubble(who: String, text: String): TextView {
         val mine = who == "user"
-        val tv = act.neoText(text, 14f, if (mine) Neo.TEXT else 0xFFB9F8D6.toInt()).apply {
+        val tv = act.neoText(text, 13f, if (mine) Neo.TEXT else 0xFFB9F8D6.toInt()).apply {
             setTextIsSelectable(true)
             setLineSpacing(0f, 1.2f)
             typeface = if (mine) Neo.MONO else android.graphics.Typeface.DEFAULT
             background = act.panel(if (mine) Neo.PANEL_HI else Neo.BG_2, if (mine) Neo.LINE else Neo.NEON_DIM, 10)
-            setPadding(act.dp(14), act.dp(10), act.dp(14), act.dp(10))
+            setPadding(act.dp(10), act.dp(8), act.dp(10), act.dp(8))
             setOnLongClickListener {
                 (act.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Maya", this.text))
                 host.toast("Copied"); true
@@ -154,14 +161,14 @@ class MayaPage(private val act: Activity, private val host: Host) {
             addView(tv, LinearLayout.LayoutParams(wrap(), wrap()))
         }
         messages.addView(box, LinearLayout.LayoutParams(match(), wrap()).apply {
-            bottomMargin = act.dp(12)
-            if (mine) leftMargin = act.dp(120) else rightMargin = act.dp(120)
+            bottomMargin = act.dp(10)
+            if (mine) leftMargin = act.dp(24) else rightMargin = act.dp(12)
         })
         scrollDown()
         return tv
     }
 
-    private fun scrollDown() { scroll.post { scroll.fullScroll(View.FOCUS_DOWN); input.requestFocus() } }
+    private fun scrollDown() { scroll.post { scroll.scrollTo(0, messages.bottom) } }
 
     private fun newChat() {
         client?.stop()
@@ -205,8 +212,8 @@ class MayaPage(private val act: Activity, private val host: Host) {
     }
 
     private fun refreshButtons() {
-        modelBtn.text = MayaClient.MODELS.firstOrNull { it.first == model }?.second ?: model
-        keyBtn.text = if (apiKey().isEmpty()) "KEY !" else "KEY ✓"
+        modelBtn.text = (MayaClient.MODELS.firstOrNull { it.first == model }?.second ?: model).substringBefore(' ')
+        keyBtn.text = if (apiKey().isEmpty()) "KEY!" else "KEY✓"
         act.styleNeoButton(keyBtn, apiKey().isEmpty())
         sendBtn.text = if (client != null) "STOP" else "SEND"
     }

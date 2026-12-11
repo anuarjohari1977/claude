@@ -47,17 +47,19 @@ class TunnelPage(private val act: Activity, private val host: Host) {
         form.addField(act.field("SSH SERVER", hostIn, 2.2f))
         form.addField(act.field("PORT", portIn, 0.7f))
         form.addField(act.field("USER", userIn, 1.2f))
-        form.addField(act.field("PASSWORD", passIn, 1.4f))
-        form.addView(keyBtn, act.lp(wrap(), wrap(), r = 8))
-        form.addView(act.neoToggle("REMEMBER", remember) { remember = it; save() }, act.lp(wrap(), wrap(), r = 8))
-        form.addView(connectBtn, act.lp(wrap(), wrap()))
+        form.addField(act.field("PASSWORD", passIn, 1.4f, right = 0))
         root.addView(form, act.lp(match(), wrap(), t = 8))
+        val formButtons = act.hRow()
+        formButtons.addView(keyBtn, act.lp(wrap(), wrap(), r = 8))
+        formButtons.addView(act.neoToggle("REMEMBER", remember) { remember = it; save() }, act.lp(wrap(), wrap(), r = 8))
+        formButtons.addView(connectBtn, act.lp(wrap(), wrap(), r = 8))
+        formButtons.addView(act.neoButton("FORGET KEY") { forgetHostKey() }, act.lp(wrap(), wrap(), r = 8))
+        formButtons.addView(act.neoButton("SSH SHELL ▶") { if (tunnel.isConnected) host.openSshShell() else host.toast("Connect first") })
+        root.addView(android.widget.HorizontalScrollView(act).apply { isHorizontalScrollBarEnabled = false; addView(formButtons) }, act.lp(match(), wrap(), t = 8))
 
         val stRow = act.hRow()
         stRow.addView(status, act.lp(wrap(), wrap(), r = 14))
         stRow.addView(stats, act.lp(0, wrap(), 1f))
-        stRow.addView(act.neoButton("FORGET KEY") { forgetHostKey() }, act.lp(wrap(), wrap(), r = 8))
-        stRow.addView(act.neoButton("SSH SHELL ▶") { if (tunnel.isConnected) host.openSshShell() else host.toast("Connect first") })
         root.addView(stRow, act.lp(match(), wrap(), t = 10))
 
         // proxies + forwards
@@ -67,7 +69,7 @@ class TunnelPage(private val act: Activity, private val host: Host) {
         use.addView(browserBtn, act.lp(wrap(), wrap(), r = 8))
         use.addView(act.neoButton("+ PORT FORWARD") { addForwardDialog() }, act.lp(wrap(), wrap(), r = 8))
         use.addView(act.neoButton("VNC ▶") { host.toast("Open the VNC tab and tick VIA TUNNEL") }, act.lp(wrap(), wrap()))
-        root.addView(use, act.lp(match(), wrap(), t = 10))
+        root.addView(android.widget.HorizontalScrollView(act).apply { isHorizontalScrollBarEnabled = false; addView(use) }, act.lp(match(), wrap(), t = 10))
         root.addView(android.widget.HorizontalScrollView(act).apply { isHorizontalScrollBarEnabled = false; addView(forwardsRow) }, act.lp(match(), wrap(), t = 6))
 
         root.addView(act.neoText(

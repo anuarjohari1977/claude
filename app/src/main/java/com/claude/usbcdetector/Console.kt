@@ -37,12 +37,12 @@ object TermTheme {
 }
 
 /** A read-only terminal screen with colours, used for scan output and logs. Thread-safe [print]. */
-class Console(private val act: Activity, transcriptRows: Int = 5000) : TerminalSessionClient, TerminalViewClient {
+class Console(private val act: Activity, transcriptRows: Int = 5000, textSp: Float = 13f) : TerminalSessionClient, TerminalViewClient {
 
     init { TermTheme.init() }
 
     private val session = TerminalSession.createExternal({ _, _, _ -> }, transcriptRows, this)
-    private var fontPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13f, act.resources.displayMetrics).toInt()
+    private var fontPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, textSp, act.resources.displayMetrics).toInt()
 
     private val terminalView = TerminalView(act, null).apply {
         setTerminalViewClient(this@Console)
@@ -56,6 +56,10 @@ class Console(private val act: Activity, transcriptRows: Int = 5000) : TerminalS
         setPadding(act.dp(6), act.dp(6), act.dp(6), act.dp(6))
         addView(terminalView, FrameLayout.LayoutParams(match(), match()))
     }
+
+    /** Screen size in characters (0 until the view has been laid out). */
+    val columns: Int get() = session.emulator?.mColumns ?: 0
+    val rows: Int get() = session.emulator?.mRows ?: 0
 
     fun print(text: String) {
         val b = text.toByteArray(Charsets.UTF_8)

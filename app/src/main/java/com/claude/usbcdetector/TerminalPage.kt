@@ -76,7 +76,7 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
     private val root = act.vCol().apply { setPadding(act.dp(16), act.dp(6), act.dp(16), act.dp(8)) }
     val view: View get() = root
 
-    private val androidTab = act.neoButton("ANDROID SHELL") { setMode(Mode.ANDROID) }
+    private val androidTab = act.neoButton("ANDROID") { setMode(Mode.ANDROID) }
     private val linuxTab = act.neoButton("LINUX") { setMode(Mode.LINUX) }
     private val serialTab = act.neoButton("SERIAL") { setMode(Mode.SERIAL) }
     private val sshTab = act.neoButton("SSH") { setMode(Mode.SSH) }
@@ -138,12 +138,16 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
         top.addView(linuxTab, act.lp(wrap(), wrap(), r = 8))
         top.addView(sshTab, act.lp(wrap(), wrap(), r = 8))
         top.addView(serialTab, act.lp(wrap(), wrap(), r = 12))
-        top.addView(ipBox, act.lp(wrap(), wrap(), r = 12))
-        top.addView(status, act.lp(0, wrap(), 1f, r = 10))
-        top.addView(act.neoButton("A−") { changeFont(false) }, act.lp(wrap(), wrap(), r = 6))
-        top.addView(act.neoButton("A+") { changeFont(true) }, act.lp(wrap(), wrap(), r = 6))
-        top.addView(act.neoButton("RESET") { restartCurrent() })
+        top.addView(status, act.lp(0, wrap(), 1f))
         root.addView(top, act.lp(match(), wrap(), t = 6))
+
+        val top2 = act.hRow()
+        top2.addView(ipBox, act.lp(wrap(), wrap(), r = 12))
+        top2.addView(View(act), act.lp(0, 1, 1f))
+        top2.addView(act.neoButton("A−") { changeFont(false) }, act.lp(wrap(), wrap(), r = 6))
+        top2.addView(act.neoButton("A+") { changeFont(true) }, act.lp(wrap(), wrap(), r = 6))
+        top2.addView(act.neoButton("RESET") { restartCurrent() })
+        root.addView(top2, act.lp(match(), wrap(), t = 8))
 
         root.addView(shortcutScroll, act.lp(match(), wrap(), t = 8))
 

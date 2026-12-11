@@ -39,8 +39,7 @@ class MainActivity : Activity(), Host {
         private const val TAB_SCAN = 4
         private const val TAB_PACKETS = 5
         private const val TAB_BROWSER = 6
-        private const val TAB_MAYA = 7
-        private val TAB_NAMES = listOf("DETECT", "TERMINAL", "TUNNEL", "VNC", "SCAN", "PACKETS", "BROWSER", "MAYA")
+        private val TAB_NAMES = listOf("DETECT", "TERMINAL", "TUNNEL", "VNC", "SCAN", "PACKETS", "BROWSER")
     }
 
     override lateinit var usbManager: UsbManager
@@ -55,6 +54,7 @@ class MainActivity : Activity(), Host {
     private lateinit var scan: ScanPage
     private lateinit var packets: PacketsPage
     private lateinit var maya: MayaPage
+    private lateinit var monitor: SystemMonitor
     override lateinit var tunnel: SshTunnel
     private val resultHandlers = mutableMapOf<Int, (Int, Intent?) -> Unit>()
     private var nextRequest = 100
@@ -123,6 +123,7 @@ class MainActivity : Activity(), Host {
         packets = PacketsPage(this, this)
         browser = BrowserPage(this, this)
         maya = MayaPage(this, this)
+        monitor = SystemMonitor(this)
         goEdgeToEdge()
         setContentView(buildLayout())
         showTab(TAB_DETECT)
@@ -151,6 +152,7 @@ class MainActivity : Activity(), Host {
         }
         rescan()
         if (currentTab == TAB_TERMINAL) handler.post(netInfoTask)
+        monitor.start()
     }
 
     override fun onResume() {
@@ -174,6 +176,7 @@ class MainActivity : Activity(), Host {
         }
         handler.removeCallbacks(rescanTask)
         handler.removeCallbacks(netInfoTask)
+        monitor.stop()
         super.onStop()
     }
 
@@ -223,11 +226,17 @@ class MainActivity : Activity(), Host {
         root.addView(tabRow, lp(match(), wrap()))
         root.addView(View(this).apply { setBackgroundColor(Neo.LINE) }, lp(match(), dp(1), l = 16, t = 6, r = 16))
 
-        // pages
+        // pages on the left, side panel (Maya + system monitor) always open on the right
+        val body = hRow(android.view.Gravity.TOP)
         val content = FrameLayout(this)
-        pages = listOf(detect.view, terminal.view, tunnelPage.view, vnc.view, scan.view, packets.view, browser.view, maya.view)
+        pages = listOf(detect.view, terminal.view, tunnelPage.view, vnc.view, scan.view, packets.view, browser.view)
         pages.forEach { content.addView(it, FrameLayout.LayoutParams(match(), match())) }
-        root.addView(content, lp(match(), 0, 1f))
+        body.addView(content, lp(0, match(), 0.69f))
+        val side = vCol().apply { setPadding(0, dp(6), dp(16), dp(10)) }
+        side.addView(maya.view, lp(match(), 0, 1f))
+        side.addView(monitor.view, lp(match(), 0, 1.55f, t = 10))
+        body.addView(side, lp(0, match(), 0.31f))
+        root.addView(body, lp(match(), 0, 1f))
 
         // keep clear of status bar, navigation bar and keyboard
         root.setOnApplyWindowInsetsListener { v, insets ->

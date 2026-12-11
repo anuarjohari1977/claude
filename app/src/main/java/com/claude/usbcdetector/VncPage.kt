@@ -59,13 +59,15 @@ class VncPage(private val act: Activity, private val host: Host) {
         val row = act.hRow(Gravity.BOTTOM)
         row.addField(act.field("HOST", hostIn, 2.4f))
         row.addField(act.field("PORT", portIn, 0.8f))
-        row.addField(act.field("PASSWORD", passIn, 1.5f))
-        row.addView(act.neoToggle("VIA TUNNEL", viaTunnel) { viaTunnel = it; prefs.edit().putBoolean("vnc_tunnel", it).apply() }, act.lp(wrap(), wrap(), r = 8))
-        row.addView(connectBtn, act.lp(wrap(), wrap()))
+        row.addField(act.field("PASSWORD", passIn, 1.5f, right = 0))
         form.addView(row, act.lp(match(), wrap()))
+        val row2 = act.hRow()
+        row2.addView(act.neoToggle("VIA TUNNEL", viaTunnel) { viaTunnel = it; prefs.edit().putBoolean("vnc_tunnel", it).apply() }, act.lp(wrap(), wrap(), r = 8))
+        row2.addView(connectBtn, act.lp(wrap(), wrap()))
+        form.addView(row2, act.lp(match(), wrap(), t = 8))
         root.addView(form, act.lp(match(), wrap(), t = 8))
 
-        toolbar.addView(status, act.lp(0, wrap(), 1f, r = 8))
+        val tools = act.hRow()
         listOf(
             "⌨" to { screen.showKeyboard() },
             "ESC" to { client?.tapKey(RfbClient.XK_ESCAPE) },
@@ -76,8 +78,11 @@ class VncPage(private val act: Activity, private val host: Host) {
             "▼" to { screen.scroll(1) },
             "FIT" to { screen.fit() },
             "PASTE" to { pasteClipboard() }
-        ).forEach { (label, action) -> toolbar.addView(act.neoButton(label) { action() }, act.lp(wrap(), wrap(), r = 6)) }
-        toolbar.addView(act.neoButton("DISCONNECT") { disconnect() }, act.lp(wrap(), wrap()))
+        ).forEach { (label, action) -> tools.addView(act.neoButton(label) { action() }, act.lp(wrap(), wrap(), r = 6)) }
+        tools.addView(act.neoButton("DISCONNECT") { disconnect() }, act.lp(wrap(), wrap()))
+        toolbar.orientation = android.widget.LinearLayout.VERTICAL
+        toolbar.addView(status, act.lp(match(), wrap(), b = 6))
+        toolbar.addView(android.widget.HorizontalScrollView(act).apply { isHorizontalScrollBarEnabled = false; addView(tools) }, act.lp(match(), wrap()))
         root.addView(toolbar, act.lp(match(), wrap(), t = 8))
 
         val frame = FrameLayout(act).apply {
