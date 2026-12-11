@@ -40,6 +40,10 @@ class SystemMonitor(private val act: Activity) {
     private val pageSize = try { Os.sysconf(OsConstants._SC_PAGESIZE).takeIf { it > 0 } ?: 4096L } catch (e: Exception) { 4096L }
 
     private var prevCpu: Array<LongArray>? = null
+    private var cpuSmooth = -1.0
+    private var memSmooth = -1.0
+    @Volatile private var level = -1
+    private var statusLine = ""
     private var prevProc = HashMap<Int, Long>()
     private var prevTime = 0L
     private var prevRx = -1L; private var prevTx = -1L
@@ -71,18 +75,19 @@ class SystemMonitor(private val act: Activity) {
         var count = 0
         fun line(s: String) { sb.append(s).append("\u001b[K\r\n"); count++ }
 
-        line("$G◢ SYSTEM MONITOR$N ${D}(htop)$N")
+        line("$G◢ SYSTEM MONITOR$N ${D}(htop)$N  $statusLine")
 
         // ---- CPU
         val usage = cpuUsage()
+        val cpuFracs = ArrayList<Double>()
         if (usage != null) {
-            usage.forEachIndexed { i, u -> line(bar(String.format("%2d", i), u, cols, String.format("%3.0f%%", u * 100))) }
+            usage.forEachIndexed { i, u -> cpuFracs += u; line(bar(String.format("%2d", i), u, cols, String.format("%3.0f%%", u * 100))) }
         } else {
             for (i in 0 until cores) {
                 val cur = readLong("/sys/devices/system/cpu/cpu$i/cpufreq/scaling_cur_freq")
                 val max = readLong("/sys/devices/system/cpu/cpu$i/cpufreq/cpuinfo_max_freq")
                 if (cur == null || max == null || max <= 0) line(String.format("%2d$C[$N%s$C]$N", i, " ".repeat(maxOf(1, cols - 12)) + " off"))
-                else line(bar(String.format("%2d", i), cur.toDouble() / max, cols, String.format("%.1fG", cur / 1e6)))
+                else { cpuFracs += cur.toDouble() / max; line(bar(String.format("%2d", i), cur.toDouble() / max, cols, String.format("%.1fG", cur / 1e6))) }
             }
         }
 
@@ -91,6 +96,20 @@ class SystemMonitor(private val act: Activity) {
         val meminfo = readMeminfo()
         val used = mi.totalMem - mi.availMem
         line(bar("Mem", used.toDouble() / mi.totalMem, cols, "${gb(used)}/${gb(mi.totalMem)}"))
+
+        // ---- overall status → border colour (smoothed so short spikes don't flash)
+        val cpuNow = if (cpuFracs.isEmpty()) 0.0 else cpuFracs.average()
+        val memNow = used.toDouble() / mi.totalMem
+        cpuSmooth = if (cpuSmooth < 0) cpuNow else cpuSmooth * 0.7 + cpuNow * 0.3
+        memSmooth = if (memSmooth < 0) memNow else memSmooth * 0.7 + memNow * 0.3
+        val worst = maxOf(cpuSmooth, memSmooth)
+        val lvl = when { worst >= HIGH -> 2; worst >= WARN -> 1; else -> 0 }
+        val (word, col) = when (lvl) { 2 -> "HIGH" to R; 1 -> "WARNING" to O; else -> "NORMAL" to G2 }
+        statusLine = "${col}● $word$N  CPU ${String.format("%.0f", cpuSmooth * 100)}%${if (usage == null) "${D}(clock)$N" else ""}  RAM ${String.format("%.0f", memSmooth * 100)}%"
+        if (lvl != level) {
+            level = lvl
+            act.runOnUiThread { console.setBorder(BORDER[lvl], if (lvl == 0) 1.5f else 2.5f) }
+        }
         val swapTotal = (meminfo["SwapTotal"] ?: 0L) * 1024
         val swapUsed = swapTotal - (meminfo["SwapFree"] ?: 0L) * 1024
         if (swapTotal > 0) line(bar("Swp", swapUsed.toDouble() / swapTotal, cols, "${gb(swapUsed)}/${gb(swapTotal)}"))
@@ -218,7 +237,7 @@ class SystemMonitor(private val act: Activity) {
         // keep 2 spare columns so the value is never cut at the right edge
         val inner = maxOf(4, cols - label.length - 2 - value.length - 3)
         val filled = (fraction.coerceIn(0.0, 1.0) * inner).toInt()
-        val color = when { fraction > 0.85 -> R; fraction > 0.6 -> Y; else -> G2 }
+        val color = when { fraction >= HIGH -> R; fraction >= WARN -> O; else -> G2 }
         return "$C$label$N$C[$N$color${"|".repeat(filled)}$N${" ".repeat(inner - filled)}$C]$N $value"
     }
 
@@ -245,5 +264,11 @@ class SystemMonitor(private val act: Activity) {
         private const val D = "\u001b[2m"
         private const val N = "\u001b[0m"
         private const val INV = "\u001b[30;42m"
+        private const val O = "\u001b[38;5;208m" // orange
+
+        /** Border thresholds on the higher of CPU and RAM use. */
+        private const val WARN = 0.60
+        private const val HIGH = 0.85
+        private val BORDER = intArrayOf(0xFF00E58A.toInt(), 0xFFFF9F1C.toInt(), 0xFFFF3B4E.toInt())
     }
 }

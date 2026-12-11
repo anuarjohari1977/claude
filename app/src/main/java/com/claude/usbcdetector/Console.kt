@@ -57,6 +57,11 @@ class Console(private val act: Activity, transcriptRows: Int = 5000, textSp: Flo
         addView(terminalView, FrameLayout.LayoutParams(match(), match()))
     }
 
+    /** Changes the colour (and thickness) of the box border. Call on the main thread. */
+    fun setBorder(color: Int, widthDp: Float = 1f) {
+        view.background = ChamferDrawable(0xFF020905.toInt(), color, act.dpf(widthDp), act.dpf(14f))
+    }
+
     /** Screen size in characters (0 until the view has been laid out). */
     val columns: Int get() = session.emulator?.mColumns ?: 0
     val rows: Int get() = session.emulator?.mRows ?: 0
