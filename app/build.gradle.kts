@@ -11,8 +11,8 @@ android {
         applicationId = "com.claude.usbcdetector"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "4.0"
+        versionCode = 5
+        versionName = "5.0"
     }
 
     // Fixed key so new builds install as updates instead of needing an uninstall
@@ -61,4 +61,5 @@ dependencies {
     implementation("com.github.mwiede:jsch:0.2.21")
     implementation("org.bouncycastle:bcprov-jdk18on:1.79")
     implementation("androidx.webkit:webkit:1.11.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }

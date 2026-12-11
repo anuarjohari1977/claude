@@ -36,6 +36,7 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
 
     companion object {
         private const val TAG = "UsbcTerminal"
+        const val DEFAULT_BOX = "https://box.fhsbatwork.com.my/s/FbJsemME8jPqcHP"
         private const val ESC = "\u001b"
         private const val GREEN = "$ESC[1;32m"
         private const val CYAN = "$ESC[36m"
@@ -125,6 +126,9 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
     private var lastIpFetch = 0L
     private var lastNetworkKey: String? = null
 
+    private val boxButtons = act.hRow()
+    private val boxPrefs = act.prefs()
+
     private fun echoView() = echoBtn
     private fun hexView() = hexBtn
 
@@ -143,6 +147,10 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
 
         val top2 = act.hRow()
         top2.addView(ipBox, act.lp(wrap(), wrap(), r = 12))
+        boxButtons.addView(act.neoButton("▶ SCRIPTS", primary = true) { showScripts("") }, act.lp(wrap(), wrap(), r = 6))
+        boxButtons.addView(act.neoButton("⇪ UPLOAD") { uploadToBox() }, act.lp(wrap(), wrap(), r = 6))
+        boxButtons.addView(act.neoButton("BOX ⚙") { boxSettings() }, act.lp(wrap(), wrap()))
+        top2.addView(boxButtons, act.lp(wrap(), wrap()))
         top2.addView(View(act), act.lp(0, 1, 1f))
         top2.addView(act.neoButton("A−") { changeFont(false) }, act.lp(wrap(), wrap(), r = 6))
         top2.addView(act.neoButton("A+") { changeFont(true) }, act.lp(wrap(), wrap(), r = 6))
@@ -238,6 +246,129 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
         setMode(Mode.SSH)
     }
 
+    // ------------------------------------------------------------ box: bash scripts + upload
+
+    private fun boxClient(): BoxClient? = try {
+        BoxClient(boxPrefs.getString("box_link", DEFAULT_BOX)!!, boxPrefs.getString("box_pass", "")!!)
+    } catch (e: Exception) { host.toast("Box link: ${e.message}"); null }
+
+    private fun boxDir() = java.io.File(linux.rootfs, "root/box")
+
+    private fun dialog() = android.app.AlertDialog.Builder(act, android.R.style.Theme_Material_Dialog_Alert)
+
+    /** Lists the box folder; scripts can be downloaded and run in LINUX. */
+    private fun showScripts(path: String) {
+        if (!linux.isInstalled) { host.toast("Linux is still being set up – try again in a moment"); return }
+        val box = boxClient() ?: return
+        host.toast("Reading box…")
+        thread(name = "box-list") {
+            val result = try { Result.success(box.list(path)) } catch (e: Exception) { Result.failure(e) }
+            act.runOnUiThread {
+                val entries = result.getOrNull()
+                val saved = boxDir().listFiles()?.filter { it.isFile }?.sortedBy { it.name.lowercase() }.orEmpty()
+                val labels = ArrayList<String>(); val actions = ArrayList<() -> Unit>()
+                if (path.isNotEmpty()) { labels += "⬆  .. (back)"; actions += { showScripts(path.substringBeforeLast('/', "")) } }
+                entries?.forEach { e ->
+                    when {
+                        e.isFolder -> { labels += "📁  ${e.name}/"; actions += { showScripts(e.path) } }
+                        isScript(e.name) -> { labels += "▶  ${e.name}   ${size(e.size)}"; actions += { fetch(box, e, run = true) } }
+                        else -> { labels += "·  ${e.name}   ${size(e.size)}  (save to /root/box)"; actions += { fetch(box, e, run = false) } }
+                    }
+                }
+                if (saved.isNotEmpty()) saved.filter { isScript(it.name) }.forEach { f ->
+                    labels += "↻  saved: ${f.name}"; actions += { confirmRun(f.name, f.readText()) }
+                }
+                val title = if (entries == null) "Box: ${result.exceptionOrNull()?.message}" else "Box › /${path}"
+                if (labels.isEmpty()) { dialog().setTitle(title).setMessage("No files here yet. Use ⇪ UPLOAD to add a .sh script.").setPositiveButton("OK", null).show(); return@runOnUiThread }
+                dialog().setTitle(title).setItems(labels.toTypedArray()) { _, i -> actions[i]() }.setNegativeButton("Close", null).show()
+            }
+        }
+    }
+
+    private fun isScript(name: String) = name.endsWith(".sh", true) || name.endsWith(".bash", true)
+
+    private fun fetch(box: BoxClient, e: BoxClient.Entry, run: Boolean) {
+        thread(name = "box-get") {
+            try {
+                val data = box.download(e.path)
+                val dir = boxDir().apply { mkdirs() }
+                val f = java.io.File(dir, e.name)
+                f.writeBytes(data)
+                f.setExecutable(true, false)
+                act.runOnUiThread {
+                    if (run) confirmRun(e.name, String(data, Charsets.UTF_8))
+                    else host.toast("Saved to /root/box/${e.name}")
+                }
+            } catch (ex: Exception) {
+                act.runOnUiThread { host.toast("Download failed: ${ex.message}") }
+            }
+        }
+    }
+
+    /** Shows the script before running it – scripts can change things on the tablet. */
+    private fun confirmRun(name: String, text: String) {
+        val preview = text.lines().take(40).joinToString("\n") + if (text.lines().size > 40) "\n…" else ""
+        val tv = act.neoText(preview, 10.5f, Neo.TEXT).apply { setPadding(act.dp(18), act.dp(8), act.dp(18), act.dp(8)); setTextIsSelectable(true) }
+        dialog().setTitle("Run $name?")
+            .setView(android.widget.ScrollView(act).apply { addView(tv) })
+            .setPositiveButton("RUN") { _, _ ->
+                runInLinux("cd /root/box && { command -v bash >/dev/null || apk add -q bash; } && bash ${shellQuote(name)}")
+            }
+            .setNeutralButton("Copy path") { _, _ ->
+                (act.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("path", "/root/box/$name"))
+                host.toast("Copied /root/box/$name")
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun shellQuote(s: String) = "'" + s.replace("'", "'\\''") + "'"
+
+    private fun uploadToBox() {
+        val box = boxClient() ?: return
+        val pick = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("*/*")
+        host.startForResult(pick) { code, data ->
+            val uri = data?.data ?: return@startForResult
+            if (code != Activity.RESULT_OK) return@startForResult
+            val name = act.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            } ?: "upload-${System.currentTimeMillis()}"
+            host.toast("Uploading $name…")
+            thread(name = "box-put") {
+                val err = try {
+                    val bytes = act.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                    box.upload(name, bytes); null
+                } catch (e: Exception) { e.message ?: "Upload failed" }
+                act.runOnUiThread { host.toast(err ?: "Uploaded $name to the box") }
+            }
+        }
+    }
+
+    private fun boxSettings() {
+        val col = act.vCol().apply { setPadding(act.dp(20), act.dp(8), act.dp(20), 0) }
+        val link = android.widget.EditText(act).apply { hint = "https://server/s/TOKEN"; setText(boxPrefs.getString("box_link", DEFAULT_BOX)) }
+        val pass = android.widget.EditText(act).apply {
+            hint = "share password (if any)"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(boxPrefs.getString("box_pass", ""))
+        }
+        col.addView(link); col.addView(pass)
+        dialog().setTitle("Box (Nextcloud/ownCloud share link)")
+            .setMessage("Scripts (.sh) in this share appear under ▶ SCRIPTS. ⇪ UPLOAD needs a share that allows upload.")
+            .setView(col)
+            .setPositiveButton("Save") { _, _ ->
+                boxPrefs.edit().putString("box_link", link.text.toString().trim()).putString("box_pass", pass.text.toString()).apply()
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun size(n: Long) = when {
+        n >= 1 shl 20 -> String.format(Locale.US, "%.1f MB", n / 1048576.0)
+        n >= 1024 -> String.format(Locale.US, "%.0f kB", n / 1024.0)
+        else -> "$n B"
+    }
+
     /** Switches to LINUX and types a command (starts Linux if needed). */
     fun runInLinux(command: String) {
         setMode(Mode.LINUX)
@@ -272,6 +403,7 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
         serialBar.visibility = if (m == Mode.SERIAL) View.VISIBLE else View.GONE
         (serialBar.parent as View).visibility = serialBar.visibility
         shortcutScroll.visibility = if (m == Mode.SERIAL || m == Mode.SSH) View.GONE else View.VISIBLE
+        boxButtons.visibility = if (m == Mode.LINUX) View.VISIBLE else View.GONE
         buildShortcuts()
         attach(sessionFor(m))
         updateStatus()
