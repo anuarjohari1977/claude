@@ -26,7 +26,7 @@ import java.util.concurrent.Executors
  */
 class SystemMonitor(private val act: Activity) {
 
-    private val console = Console(act, 200, 9.5f)
+    private val console = Console(act, 200, 9f)
     val view: View get() = console.view
 
     private val handler = Handler(Looper.getMainLooper())

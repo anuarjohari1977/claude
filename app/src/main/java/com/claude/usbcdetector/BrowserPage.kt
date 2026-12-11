@@ -29,6 +29,9 @@ class BrowserPage(private val act: Activity, private val host: Host) {
 
     private var wiredOnly = false
     private var viaTunnel = false
+    /** Desktop view: desktop user agent, page zoomed out to fit. */
+    private var desktop = act.prefs().getBoolean("browser_desktop", true)
+    private var mobileUa = ""
     private val tunnelLabel = act.neoText("", 9.5f, Neo.NEON, bold = true)
     private var homeShown = true
     private var lastHomeHtml = ""
@@ -53,6 +56,8 @@ class BrowserPage(private val act: Activity, private val host: Host) {
     val web: WebView = WebView(act).apply {
         setBackgroundColor(Neo.BG)
         settings.apply {
+            mobileUa = userAgentString
+            if (desktop) userAgentString = desktopUa(mobileUa)
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
@@ -109,6 +114,7 @@ class BrowserPage(private val act: Activity, private val host: Host) {
         val bar2 = act.hRow()
         bar2.addView(act.neoButton("ROUTER") { openRouter() }, act.lp(wrap(), wrap(), r = 8))
         bar2.addView(routeBtn, act.lp(wrap(), wrap(), r = 8))
+        bar2.addView(act.neoToggle("DESKTOP", desktop) { on -> setDesktop(on) }, act.lp(wrap(), wrap(), r = 8))
         bar2.addView(tunnelLabel, act.lp(wrap(), wrap(), r = 8))
         bar2.addView(act.neoText("AUTO = Android picks the network · WIRED = force the USB/Ethernet link", 9f, Neo.MUTED), act.lp(0, wrap(), 1f))
         root.addView(bar2, act.lp(match(), wrap(), t = 8))
@@ -163,6 +169,19 @@ class BrowserPage(private val act: Activity, private val host: Host) {
         } catch (e: Exception) {
             host.toast("Proxy error: ${e.message}")
         }
+    }
+
+    private fun desktopUa(ua: String): String =
+        ua.replace(Regex("\\(Linux; Android[^)]*\\)"), "(X11; Linux x86_64)")
+            .replace(" Mobile", "").replace("Version/4.0 ", "")
+
+    private fun setDesktop(on: Boolean) {
+        desktop = on
+        act.prefs().edit().putBoolean("browser_desktop", on).apply()
+        web.settings.userAgentString = if (on) desktopUa(mobileUa) else mobileUa
+        web.settings.loadWithOverviewMode = true
+        web.settings.useWideViewPort = true
+        if (homeShown) showHome() else web.reload()
     }
 
     fun onPause() = web.onPause()

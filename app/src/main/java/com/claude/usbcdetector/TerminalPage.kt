@@ -63,7 +63,7 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
     private var warnedNotConnected = false
 
 
-    private var fontPx = sp(12f)
+    private var fontPx = sp(11f)
 
     private val serial = SerialSession(
         host.usbManager,

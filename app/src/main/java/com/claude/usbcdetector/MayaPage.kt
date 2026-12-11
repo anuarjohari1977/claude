@@ -55,7 +55,7 @@ class MayaPage(private val act: Activity, private val host: Host) {
         root.addView(scroll, act.lp(match(), 0, 1f, t = 6))
 
         val bottom = act.hRow(Gravity.BOTTOM)
-        input.textSize = 11.5f
+        input.textSize = 10.5f
         bottom.addView(input, act.lp(0, wrap(), 1f, r = 6))
         compact(sendBtn)
         bottom.addView(sendBtn)

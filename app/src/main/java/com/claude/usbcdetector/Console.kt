@@ -37,7 +37,7 @@ object TermTheme {
 }
 
 /** A read-only terminal screen with colours, used for scan output and logs. Thread-safe [print]. */
-class Console(private val act: Activity, transcriptRows: Int = 5000, textSp: Float = 11f) : TerminalSessionClient, TerminalViewClient {
+class Console(private val act: Activity, transcriptRows: Int = 5000, textSp: Float = 10f) : TerminalSessionClient, TerminalViewClient {
 
     init { TermTheme.init() }
 
