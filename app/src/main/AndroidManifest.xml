@@ -5,10 +5,15 @@
 
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Maya's microphone (voice commands) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- to check for and start PCAPdroid (packet capture) -->
     <queries>
         <package android:name="com.emanuelef.remote_capture" />
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="market" />

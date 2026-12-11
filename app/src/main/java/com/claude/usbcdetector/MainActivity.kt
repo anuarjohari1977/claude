@@ -177,6 +177,7 @@ class MainActivity : Activity(), Host {
         handler.removeCallbacks(rescanTask)
         handler.removeCallbacks(netInfoTask)
         monitor.stop()
+        maya.onStop()
         super.onStop()
     }
 
@@ -344,6 +345,25 @@ class MainActivity : Activity(), Host {
     }
 
     // ------------------------------------------------------------ tunnel, proxy, Maya
+
+    override fun runForMaya(target: String, command: String, timeoutSec: Int, done: (String) -> Unit) {
+        if (target != "ssh") showTab(TAB_TERMINAL)
+        terminal.runForMaya(target, command, timeoutSec, done)
+    }
+
+    private val permissionHandlers = mutableMapOf<Int, (Boolean) -> Unit>()
+
+    override fun requestPermission(permission: String, done: (Boolean) -> Unit) {
+        if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) { done(true); return }
+        val code = nextRequest++
+        permissionHandlers[code] = done
+        requestPermissions(arrayOf(permission), code)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        permissionHandlers.remove(requestCode)?.invoke(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
+    }
 
     override fun setTunnelKey(key: String) {
         tunnelPage.setPrivateKey(key)

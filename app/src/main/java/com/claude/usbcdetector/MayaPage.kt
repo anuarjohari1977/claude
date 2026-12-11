@@ -17,6 +17,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.concurrent.thread
 
+private val RUN = Regex("\\[\\[RUN (linux|android|ssh):\\s*(.+?)\\]\\]", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+
 /** Tab: chat with Maya (Claude) about networking, the tablet, or anything else. */
 class MayaPage(private val act: Activity, private val host: Host) {
 
@@ -48,6 +50,11 @@ class MayaPage(private val act: Activity, private val host: Host) {
     private val sendBtn = act.neoButton("SEND", primary = true) { send() }
     private val info = act.neoText("", 9f, Neo.MUTED)
     private val menuBtn: TextView = act.neoButton("☰ MENU") { showMenu() }
+    private var micOn = false
+    private var recognizer: android.speech.SpeechRecognizer? = null
+    private var micLang = prefs.getString("maya_mic_lang", "ms-MY")!!
+    private val micBtn: TextView = act.neoButton("🎤") { toggleMic() }
+    private var autoRun = prefs.getBoolean("maya_autorun", false)
 
     init {
         val top = act.hRow()
@@ -60,6 +67,8 @@ class MayaPage(private val act: Activity, private val host: Host) {
 
         val bottom = act.hRow(Gravity.BOTTOM)
         input.textSize = 12f
+        compact(micBtn)
+        bottom.addView(micBtn, act.lp(wrap(), wrap(), r = 6))
         bottom.addView(input, act.lp(0, wrap(), 1f, r = 6))
         compact(sendBtn)
         bottom.addView(sendBtn)
@@ -88,6 +97,8 @@ class MayaPage(private val act: Activity, private val host: Host) {
         m.menu.add(0, 4, 11, "Copy whole chat")
         m.menu.add(0, 5, 12, "🧠 Memory (${memory.size})…")
         m.menu.add(0, 6, 13, "🧠 Memory box link…")
+        m.menu.add(0, 7, 14, (if (autoRun) "✓ " else "   ") + "Run Maya's commands without asking")
+        m.menu.add(0, 8, 15, "🎤 Mic language: " + if (micLang == "ms-MY") "Bahasa Melayu" else "English")
         m.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> newChat()
@@ -100,6 +111,10 @@ class MayaPage(private val act: Activity, private val host: Host) {
                 }
                 5 -> showMemory()
                 6 -> memoryLink()
+                7 -> { autoRun = !autoRun; prefs.edit().putBoolean("maya_autorun", autoRun).apply()
+                       host.toast(if (autoRun) "Maya runs commands without asking" else "Maya asks before each command") }
+                8 -> { micLang = if (micLang == "ms-MY") "en-US" else "ms-MY"; prefs.edit().putString("maya_mic_lang", micLang).apply()
+                       if (micOn) { stopMic(); toggleMic() } }
                 in 10..19 -> {
                     model = MayaClient.MODELS[item.itemId - 10].first
                     prefs.edit().putString("maya_model", model).apply()
@@ -175,11 +190,19 @@ class MayaPage(private val act: Activity, private val host: Host) {
         if (client != null) { client?.stop(); return }
         val text = input.text.toString().trim()
         if (text.isEmpty()) return
-        val key = apiKey()
-        if (key.isEmpty()) { editKey(); return }
+        if (apiKey().isEmpty()) { editKey(); return }
         input.setText("")
-        history += MayaClient.Turn("user", text)
-        bubble("user", text)
+        autoRounds = 0
+        askMaya(text, showAs = text)
+    }
+
+    private var autoRounds = 0
+
+    /** Sends one user turn to Maya, streams the reply, applies memory notes and RUN requests. */
+    private fun askMaya(userText: String, showAs: String?) {
+        val key = apiKey()
+        history += MayaClient.Turn("user", userText)
+        if (showAs != null) bubble("user", showAs)
         val reply = bubble("maya", "▍")
         val c = MayaClient(key, model)
         client = c
@@ -193,7 +216,7 @@ class MayaPage(private val act: Activity, private val host: Host) {
                 c.ask(system, turns) { piece ->
                     sb.append(piece)
                     val now = sb.toString()
-                    act.runOnUiThread { reply.text = MayaMemory.visible(now) + "▍"; scrollDown() }
+                    act.runOnUiThread { reply.text = shown(now) + "▍"; scrollDown() }
                 }
             } catch (e: Exception) {
                 error = e.message ?: "Could not reach Claude"
@@ -202,21 +225,129 @@ class MayaPage(private val act: Activity, private val host: Host) {
                 client = null
                 val answer = sb.toString()
                 if (answer.isNotEmpty()) {
-                    val shown = MayaMemory.visible(answer)
                     val changes = memory.apply(answer)
-                    reply.text = if (changes.isEmpty()) shown else shown + "\n\n" + changes.joinToString("\n")
-                    history += MayaClient.Turn("assistant", shown)
+                    val visible = shown(answer)
+                    reply.text = if (changes.isEmpty()) visible else visible + "\n\n" + changes.joinToString("\n")
+                    history += MayaClient.Turn("assistant", MayaMemory.visible(answer))
                     if (changes.isNotEmpty()) saveMemory()
-                    save()
+                    val run = RUN.find(answer)
+                    if (run != null) requestRun(run.groupValues[1].lowercase(), run.groupValues[2].trim())
+                    else resumeMic()
                 } else {
                     reply.text = "⚠ ${error ?: "No answer"}"
                     reply.setTextColor(Neo.AMBER)
                     history.removeAt(history.size - 1) // let the user try again
+                    resumeMic()
                 }
                 refreshButtons()
                 scrollDown()
             }
         }
+    }
+
+    /** Reply text as shown: memory markers hidden, RUN markers shown as a command line. */
+    private fun shown(text: String): String =
+        MayaMemory.visible(text).replace(RUN) { "▶ ${it.groupValues[1].uppercase()} \$ ${it.groupValues[2].trim()}" }
+            .replace(Regex("\\[\\[RUN[^\\]]*$"), "▶ …")
+
+    // ------------------------------------------------------------ Maya runs commands (with Abang's OK)
+
+    private fun requestRun(target: String, command: String) {
+        if (autoRounds >= 6) { bubble("maya", "(Saya berhenti di sini supaya tak berjalan tanpa henti – Abang sambung bila sedia.)"); resumeMic(); return }
+        if (autoRun) { execute(target, command); return }
+        val tv = act.neoText("$target \$ $command", 12f, Neo.NEON).apply { setPadding(act.dp(20), act.dp(10), act.dp(20), act.dp(6)); setTextIsSelectable(true) }
+        AlertDialog.Builder(act, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Maya wants to run this in ${target.uppercase()}")
+            .setView(tv)
+            .setPositiveButton("RUN") { _, _ -> execute(target, command) }
+            .setNegativeButton("No") { _, _ ->
+                autoRounds++
+                askMaya("[OUTPUT] Abang declined to run: $command", showAs = null)
+            }
+            .setCancelable(false)
+            .show()
+    }
+
+    private fun execute(target: String, command: String) {
+        val status = bubble("output", "⏳ running in ${target.uppercase()}…\n\$ $command")
+        host.runForMaya(target, command, 90) { result ->
+            status.text = "\$ $command\n" + result.take(1500) + if (result.length > 1500) "\n…" else ""
+            autoRounds++
+            askMaya("[OUTPUT] of `$command` in $target:\n$result", showAs = null)
+        }
+    }
+
+    // ------------------------------------------------------------ microphone
+
+
+    private fun toggleMic() {
+        if (micOn) { stopMic(); return }
+        host.requestPermission(android.Manifest.permission.RECORD_AUDIO) { ok ->
+            if (!ok) { host.toast("Maya needs microphone permission"); return@requestPermission }
+            if (!android.speech.SpeechRecognizer.isRecognitionAvailable(act)) {
+                host.toast("No speech recognition on this tablet – install/enable the Google app"); return@requestPermission
+            }
+            micOn = true
+            updateMic()
+            listen()
+        }
+    }
+
+    private fun stopMic() {
+        micOn = false
+        try { recognizer?.destroy() } catch (e: Exception) {}
+        recognizer = null
+        input.hint = "Ask Maya anything…"
+        updateMic()
+    }
+
+    fun onStop() { if (micOn) stopMic() }
+
+    private fun updateMic() {
+        micBtn.text = if (micOn) "🎤 ON" else "🎤"
+        act.styleNeoButton(micBtn, micOn)
+    }
+
+    private fun resumeMic() { if (micOn) micBtn.postDelayed({ if (micOn && client == null) listen() }, 400) }
+
+    private fun listen() {
+        if (!micOn || client != null) return
+        val r = recognizer ?: android.speech.SpeechRecognizer.createSpeechRecognizer(act).also { rec ->
+            recognizer = rec
+            rec.setRecognitionListener(object : android.speech.RecognitionListener {
+                override fun onReadyForSpeech(params: android.os.Bundle?) { input.hint = "🎤 listening… cakap sekarang" }
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() { input.hint = "🎤 …" }
+                override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
+                override fun onPartialResults(partial: android.os.Bundle?) {
+                    partial?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { input.setText(it) }
+                }
+                override fun onResults(results: android.os.Bundle?) {
+                    val text = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+                    if (text.isNotEmpty() && micOn) { input.setText(text); send() } else resumeMic()
+                }
+                override fun onError(error: Int) {
+                    if (!micOn) return
+                    when (error) {
+                        android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> { stopMic(); host.toast("Microphone permission denied") }
+                        android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY, android.speech.SpeechRecognizer.ERROR_CLIENT -> {
+                            try { recognizer?.destroy() } catch (e: Exception) {}
+                            recognizer = null
+                            micBtn.postDelayed({ listen() }, 800)
+                        }
+                        else -> micBtn.postDelayed({ listen() }, 300) // silence / no match: keep listening
+                    }
+                }
+            })
+        }
+        val i = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, micLang)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_CALLING_PACKAGE, act.packageName)
+        try { r.startListening(i) } catch (e: Exception) { host.toast("Mic error: ${e.message}"); stopMic() }
     }
 
     private fun systemPrompt(): String = buildString {
@@ -228,7 +359,13 @@ class MayaPage(private val act: Activity, private val host: Host) {
         append("Answer clearly and practically, in the same language the user writes in (often Malay or English). Keep answers short unless asked for detail; ")
         append("give exact commands when useful. Only help with networks and devices the user owns or is allowed to test. ")
         append("Always address the user as \"Abang\". Reply in Malay unless he writes in English. ")
-        append("Begin your first reply in a conversation with \"Assalamualaikum Abang\".")
+        append("Begin your first reply in a conversation with \"Assalamualaikum Abang\". ")
+        append("\n\nYou can run commands on the tablet's terminal when Abang asks (or when it is clearly needed for his request). ")
+        append("To run one, write it on its own line exactly like: [[RUN linux: <command>]] (Alpine Linux as root, apk available, his scripts are in /root/box), ")
+        append("[[RUN android: <command>]] (Android toolbox shell, not rooted) or [[RUN ssh: <command>]] (on the SSH server connected in the TUNNEL tab). ")
+        append("Only ONE RUN per reply, then stop and wait. The app shows the command to Abang for approval, runs it and sends you the real result as a message starting with [OUTPUT]. ")
+        append("Never invent output. Avoid interactive or endless commands (use -y, ping -c 4, timeout 20, etc.). Ask before anything destructive (rm, reboot, format, firewall changes). ")
+        append("After you get [OUTPUT], explain the result briefly in Abang's language.")
         append(memory.promptSection())
         if (shareStatus) {
             append("\n\nCurrent status of the tablet (shared by the user):\n")
@@ -237,6 +374,17 @@ class MayaPage(private val act: Activity, private val host: Host) {
     }
 
     private fun bubble(who: String, text: String): TextView {
+        if (who == "output") {
+            val tv = act.neoText(text, 10.5f, Neo.NEON).apply {
+                setTextIsSelectable(true)
+                background = act.panel(0xFF020905.toInt(), Neo.LINE, 6)
+                setPadding(act.dp(8), act.dp(6), act.dp(8), act.dp(6))
+            }
+            messages.addView(act.label("TERMINAL"), act.lp(wrap(), wrap(), b = 3))
+            messages.addView(tv, LinearLayout.LayoutParams(match(), wrap()).apply { bottomMargin = act.dp(10) })
+            scrollDown()
+            return tv
+        }
         val mine = who == "user"
         val tv = act.neoText(text, 12.5f, if (mine) Neo.TEXT else 0xFFB9F8D6.toInt()).apply {
             setTextIsSelectable(true)

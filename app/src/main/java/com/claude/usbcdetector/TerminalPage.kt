@@ -477,6 +477,46 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
         else -> "$n B"
     }
 
+    // ------------------------------------------------------------ commands run by Maya
+
+    fun runForMaya(target: String, command: String, timeoutSec: Int, done: (String) -> Unit) {
+        when (target) {
+            "ssh" -> thread(name = "maya-ssh") {
+                val r = try { host.tunnel.exec(command, timeoutSec) } catch (e: Exception) { "SSH error: ${e.message}" }
+                act.runOnUiThread { done(r) }
+            }
+            "android" -> runCaptured(Mode.ANDROID, java.io.File(act.filesDir, ".maya"), java.io.File(act.filesDir, ".maya").absolutePath, command, timeoutSec, done)
+            else -> {
+                if (!linux.isInstalled) { done("Linux is not set up yet – Abang must open TERMINAL › LINUX once."); return }
+                runCaptured(Mode.LINUX, java.io.File(linux.rootfs, "tmp/maya"), "/tmp/maya", command, timeoutSec, done)
+            }
+        }
+    }
+
+    /** Types the command in the visible terminal, tees its output to a file and reports it back. */
+    private fun runCaptured(m: Mode, dir: java.io.File, shellDir: String, command: String, timeoutSec: Int, done: (String) -> Unit) {
+        setMode(m)
+        val s = sessionFor(m)
+        if (!s.isRunning || s.isExternal) { done("The ${m.name.lowercase()} terminal is not ready yet – try again in a moment."); return }
+        dir.mkdirs()
+        val id = System.currentTimeMillis()
+        java.io.File(dir, "$id.sh").writeText(command + "\n")
+        val rc = java.io.File(dir, "$id.rc"); val out = java.io.File(dir, "$id.out")
+        val first = command.lines().first().take(80).replace("'", "")
+        s.write("printf '\\033[36m▶ Maya: %s\\033[0m\\n' '$first'; { if command -v bash >/dev/null 2>&1; then bash $shellDir/$id.sh; else sh $shellDir/$id.sh; fi; echo $? > $shellDir/$id.rc; } 2>&1 | tee $shellDir/$id.out\r")
+        thread(name = "maya-run") {
+            val deadline = System.currentTimeMillis() + timeoutSec * 1000L
+            while (!rc.exists() && System.currentTimeMillis() < deadline) Thread.sleep(300)
+            Thread.sleep(300)
+            val code = if (rc.exists()) rc.readText().trim() else "still running after ${timeoutSec}s (Abang can press ^C / RESET)"
+            var text = if (out.exists()) out.readText() else ""
+            text = text.replace(Regex("\u001b\\[[0-9;?]*[A-Za-z]"), "").replace("\r", "")
+            if (text.length > 6000) text = "…(first part cut)…\n" + text.takeLast(6000)
+            if (rc.exists()) { java.io.File(dir, "$id.sh").delete(); rc.delete(); out.delete() }
+            act.runOnUiThread { done("exit code $code\n$text") }
+        }
+    }
+
     /** Switches to LINUX and types a command (starts Linux if needed). */
     fun runInLinux(command: String) {
         setMode(Mode.LINUX)

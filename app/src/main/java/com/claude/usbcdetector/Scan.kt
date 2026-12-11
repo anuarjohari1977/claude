@@ -51,4 +51,8 @@ interface Host {
     fun onTunnelChanged()
     /** Use this private key for the app's own SSH (TUNNEL / SSH tab). */
     fun setTunnelKey(key: String)
+    /** Runs a command for Maya in TERMINAL (target linux | android | ssh); [done] gets the real output. */
+    fun runForMaya(target: String, command: String, timeoutSec: Int, done: (String) -> Unit)
+    /** Asks Android for a runtime permission; [done] gets true when granted. */
+    fun requestPermission(permission: String, done: (Boolean) -> Unit)
 }

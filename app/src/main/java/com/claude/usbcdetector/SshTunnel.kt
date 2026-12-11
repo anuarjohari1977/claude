@@ -155,6 +155,29 @@ class SshTunnel(private val knownHosts: File, private val log: (String) -> Unit)
         return TunnelStream(input, output, ch)
     }
 
+    /** Runs one command on the SSH server and returns "exit code N" + its output (for Maya). */
+    fun exec(command: String, timeoutSec: Int): String {
+        val s = session?.takeIf { it.isConnected } ?: return "SSH tunnel is not connected – connect in the TUNNEL tab first."
+        val ch = s.openChannel("exec") as com.jcraft.jsch.ChannelExec
+        ch.setCommand(command)
+        ch.setPty(false)
+        val out = java.io.ByteArrayOutputStream()
+        ch.setErrStream(out, true)
+        val input = ch.inputStream
+        ch.connect(10_000)
+        val buf = ByteArray(8192)
+        val deadline = System.currentTimeMillis() + timeoutSec * 1000L
+        while (true) {
+            while (input.available() > 0) { val n = input.read(buf); if (n < 0) break; out.write(buf, 0, n) }
+            if (ch.isClosed) { while (input.available() > 0) { val n = input.read(buf); if (n < 0) break; out.write(buf, 0, n) }; break }
+            if (System.currentTimeMillis() > deadline) break
+            Thread.sleep(150)
+        }
+        val code = if (ch.isClosed) ch.exitStatus.toString() else "still running after ${timeoutSec}s"
+        ch.disconnect()
+        return "exit code $code\n" + String(out.toByteArray(), Charsets.UTF_8)
+    }
+
     /** Interactive shell on the SSH server, for the terminal. Caller connects it after taking the streams. */
     fun openShell(cols: Int, rows: Int): com.jcraft.jsch.ChannelShell {
         val s = session?.takeIf { it.isConnected } ?: throw IllegalStateException("SSH tunnel is not connected")
