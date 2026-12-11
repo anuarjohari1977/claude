@@ -40,7 +40,7 @@ object Neo {
 }
 
 /** All app text is drawn at this fraction of the size given in code: "smallest font". */
-const val TEXT_SCALE = 0.85f
+const val TEXT_SCALE = 0.95f
 
 fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
 fun Context.dpf(v: Float): Float = v * resources.displayMetrics.density
@@ -130,7 +130,7 @@ fun Context.neoText(
     if (glow) setShadowLayer(dpf(6f), 0f, 0f, color)
 }
 
-fun Context.label(text: String) = neoText(text.uppercase(), 8.5f, Neo.MUTED, bold = true).apply {
+fun Context.label(text: String) = neoText(text.uppercase(), 9.5f, Neo.MUTED, bold = true).apply {
     letterSpacing = 0.12f
 }
 
@@ -138,12 +138,12 @@ fun Context.label(text: String) = neoText(text.uppercase(), 8.5f, Neo.MUTED, bol
 fun Context.neoButton(text: String, primary: Boolean = false, onClick: () -> Unit) =
     TextView(this).apply {
         this.text = text
-        textSize = 9.5f
+        textSize = 11f
         typeface = Neo.MONO_BOLD
         letterSpacing = 0.06f
         gravity = Gravity.CENTER
-        minHeight = dp(26)
-        setPadding(dp(8), dp(2), dp(8), dp(2))
+        minHeight = dp(36)
+        setPadding(dp(11), dp(5), dp(11), dp(5))
         isClickable = true
         isFocusable = true
         styleNeoButton(this, primary)
@@ -167,12 +167,12 @@ fun Context.neoInput(hint: String) = EditText(this).apply {
     setHintTextColor(Neo.OFF)
     setTextColor(Neo.TEXT)
     typeface = Neo.MONO
-    textSize = 10.5f
+    textSize = 12f
     isSingleLine = true
     inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
     background = panel(Neo.BG_2, Neo.LINE, 6)
-    setPadding(dp(9), dp(4), dp(9), dp(4))
-    minHeight = dp(28)
+    setPadding(dp(10), dp(6), dp(10), dp(6))
+    minHeight = dp(36)
     backgroundTintList = null
     highlightColor = 0x5500E58A
 }

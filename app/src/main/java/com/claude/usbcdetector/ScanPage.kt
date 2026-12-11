@@ -87,7 +87,7 @@ class ScanPage(private val act: Activity, private val host: Host) {
 
     private fun realNmap() {
         val t = targetIn.text.toString().trim().ifEmpty { "127.0.0.1" }
-        host.runInLinux("command -v nmap >/dev/null || apk add nmap; nmap -sT -Pn --unprivileged -sV $t")
+        host.runInLinux("[ -f /usr/share/nmap/nse_main.lua ] || apk add nmap nmap-nselibs nmap-scripts; nmap -sT -Pn --unprivileged -sV $t")
     }
 
     /** e.g. 192.168.1.0/24 from the Wi-Fi or Ethernet interface. */

@@ -158,7 +158,7 @@ class DetectPage(private val act: Activity, private val host: Host) {
     }
 
     private fun note(text: String) {
-        container.addView(act.neoText(text, 10.5f, Neo.MUTED).apply {
+        container.addView(act.neoText(text, 12f, Neo.MUTED).apply {
             background = act.panel(Neo.BG_2, Neo.LINE, 8)
             setPadding(act.dp(14), act.dp(12), act.dp(14), act.dp(12))
             setLineSpacing(0f, 1.15f)

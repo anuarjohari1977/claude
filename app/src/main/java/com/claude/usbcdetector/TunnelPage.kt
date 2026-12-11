@@ -104,7 +104,7 @@ class TunnelPage(private val act: Activity, private val host: Host) {
         }
         box.addView(act.label("EXAMPLE COMMANDS · TAP TO COPY"), act.lp(wrap(), wrap(), b = 3))
         for ((text, isCmd) in list) {
-            box.addView(act.neoText(if (isCmd) "$ $text" else text, 9f, if (isCmd) Neo.NEON else Neo.MUTED).apply {
+            box.addView(act.neoText(if (isCmd) "$ $text" else text, 10.5f, if (isCmd) Neo.NEON else Neo.MUTED).apply {
                 if (isCmd) setOnClickListener {
                     (act.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
                         .setPrimaryClip(android.content.ClipData.newPlainText("command", text))

@@ -55,7 +55,7 @@ class MayaPage(private val act: Activity, private val host: Host) {
         root.addView(scroll, act.lp(match(), 0, 1f, t = 6))
 
         val bottom = act.hRow(Gravity.BOTTOM)
-        input.textSize = 10.5f
+        input.textSize = 12f
         bottom.addView(input, act.lp(0, wrap(), 1f, r = 6))
         compact(sendBtn)
         bottom.addView(sendBtn)
@@ -67,7 +67,7 @@ class MayaPage(private val act: Activity, private val host: Host) {
     }
 
     private fun compact(b: TextView) {
-        b.minHeight = act.dp(28)
+        b.minHeight = act.dp(34)
     }
 
     /** One menu instead of many buttons. */
@@ -169,7 +169,7 @@ class MayaPage(private val act: Activity, private val host: Host) {
 
     private fun bubble(who: String, text: String): TextView {
         val mine = who == "user"
-        val tv = act.neoText(text, 11.5f, if (mine) Neo.TEXT else 0xFFB9F8D6.toInt()).apply {
+        val tv = act.neoText(text, 12.5f, if (mine) Neo.TEXT else 0xFFB9F8D6.toInt()).apply {
             setTextIsSelectable(true)
             setLineSpacing(0f, 1.2f)
             typeface = if (mine) Neo.MONO else android.graphics.Typeface.DEFAULT
