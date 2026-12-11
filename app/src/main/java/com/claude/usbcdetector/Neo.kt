@@ -197,3 +197,24 @@ fun Context.lp(w: Int, h: Int, weight: Float = 0f, l: Int = 0, t: Int = 0, r: In
 
 @Suppress("unused")
 fun neoTint(color: Int): ColorStateList = ColorStateList.valueOf(color)
+
+/** A small caption above an input. */
+fun Context.field(caption: String, input: android.view.View, weight: Float = 1f, right: Int = 8): Pair<android.view.View, LinearLayout.LayoutParams> {
+    val col = vCol()
+    col.addView(label(caption), lp(wrap(), wrap(), b = 3))
+    col.addView(input, lp(match(), wrap()))
+    return col to lp(0, wrap(), weight, r = right)
+}
+
+fun LinearLayout.addField(f: Pair<android.view.View, LinearLayout.LayoutParams>) = addView(f.first, f.second)
+
+fun Context.prefs(): android.content.SharedPreferences = getSharedPreferences("anuar_tunnel", Context.MODE_PRIVATE)
+
+/** Toggle-style button: shows [on] state and flips on click. */
+fun Context.neoToggle(text: String, initial: Boolean, onChange: (Boolean) -> Unit): TextView {
+    var state = initial
+    lateinit var v: TextView
+    v = neoButton(text) { state = !state; styleNeoButton(v, state); onChange(state) }
+    styleNeoButton(v, state)
+    return v
+}

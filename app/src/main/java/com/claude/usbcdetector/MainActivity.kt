@@ -34,7 +34,13 @@ class MainActivity : Activity(), Host {
         private const val EXTRA_ID = "device_id"
         private const val TAB_DETECT = 0
         private const val TAB_TERMINAL = 1
-        private const val TAB_BROWSER = 2
+        private const val TAB_TUNNEL = 2
+        private const val TAB_VNC = 3
+        private const val TAB_SCAN = 4
+        private const val TAB_PACKETS = 5
+        private const val TAB_BROWSER = 6
+        private const val TAB_MAYA = 7
+        private val TAB_NAMES = listOf("DETECT", "TERMINAL", "TUNNEL", "VNC", "SCAN", "PACKETS", "BROWSER", "MAYA")
     }
 
     override lateinit var usbManager: UsbManager
@@ -44,6 +50,19 @@ class MainActivity : Activity(), Host {
     private lateinit var detect: DetectPage
     private lateinit var terminal: TerminalPage
     private lateinit var browser: BrowserPage
+    private lateinit var tunnelPage: TunnelPage
+    private lateinit var vnc: VncPage
+    private lateinit var scan: ScanPage
+    private lateinit var packets: PacketsPage
+    private lateinit var maya: MayaPage
+    override lateinit var tunnel: SshTunnel
+    private val resultHandlers = mutableMapOf<Int, (Int, Intent?) -> Unit>()
+    private var nextRequest = 100
+    private val tunnelTick = object : Runnable {
+        override fun run() {
+            if (currentTab == TAB_TUNNEL) { tunnelPage.tick(); handler.postDelayed(this, 2000) }
+        }
+    }
     private lateinit var tabs: List<TextView>
     private lateinit var pages: List<View>
     private lateinit var headerStatus: TextView
@@ -95,9 +114,15 @@ class MainActivity : Activity(), Host {
         usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
         connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
+        tunnel = SshTunnel(java.io.File(filesDir, "ssh/known_hosts")) { msg -> runOnUiThread { if (::tunnelPage.isInitialized) tunnelPage.log(msg) } }
         detect = DetectPage(this, this)
         terminal = TerminalPage(this, this)
+        tunnelPage = TunnelPage(this, this)
+        vnc = VncPage(this, this)
+        scan = ScanPage(this, this)
+        packets = PacketsPage(this, this)
         browser = BrowserPage(this, this)
+        maya = MayaPage(this, this)
         goEdgeToEdge()
         setContentView(buildLayout())
         showTab(TAB_DETECT)
@@ -154,6 +179,9 @@ class MainActivity : Activity(), Host {
 
     override fun onDestroy() {
         terminal.shutdown()
+        packets.shutdown()
+        vnc.disconnect()
+        Thread { tunnel.disconnect() }.start()
         browser.destroy()
         super.onDestroy()
     }
@@ -180,8 +208,8 @@ class MainActivity : Activity(), Host {
         // header
         val header = hRow().apply { setPadding(dp(16), dp(12), dp(16), dp(4)) }
         val titles = vCol()
-        titles.addView(neoText("◢ USB-C DETECTOR", 20f, Neo.NEON, bold = true, glow = true).apply { letterSpacing = 0.1f })
-        titles.addView(neoText("// SERIAL · NETWORK · TERMINAL · BROWSER", 10f, Neo.MUTED).apply { letterSpacing = 0.12f })
+        titles.addView(neoText("◢ ANUAR-TUNNEL", 20f, Neo.NEON, bold = true, glow = true).apply { letterSpacing = 0.1f })
+        titles.addView(neoText("// USB-C · TERMINAL · SSH TUNNEL · VNC · SCAN · PACKETS · MAYA", 10f, Neo.MUTED).apply { letterSpacing = 0.12f })
         header.addView(titles, lp(0, wrap(), 1f))
         headerStatus = neoText("", 12f, Neo.MUTED, bold = true).apply { letterSpacing = 0.08f }
         header.addView(headerStatus)
@@ -189,15 +217,15 @@ class MainActivity : Activity(), Host {
 
         // tab bar
         val tabRow = hRow().apply { setPadding(dp(16), dp(8), dp(16), dp(4)) }
-        tabs = listOf("DETECT", "TERMINAL", "BROWSER").mapIndexed { i, name ->
-            neoButton(name) { showTab(i) }.also { tabRow.addView(it, lp(0, wrap(), 1f, r = if (i < 2) 8 else 0)) }
+        tabs = TAB_NAMES.mapIndexed { i, name ->
+            neoButton(name) { showTab(i) }.also { tabRow.addView(it, lp(0, wrap(), 1f, r = if (i < TAB_NAMES.size - 1) 6 else 0)) }
         }
         root.addView(tabRow, lp(match(), wrap()))
         root.addView(View(this).apply { setBackgroundColor(Neo.LINE) }, lp(match(), dp(1), l = 16, t = 6, r = 16))
 
         // pages
         val content = FrameLayout(this)
-        pages = listOf(detect.view, terminal.view, browser.view)
+        pages = listOf(detect.view, terminal.view, tunnelPage.view, vnc.view, scan.view, packets.view, browser.view, maya.view)
         pages.forEach { content.addView(it, FrameLayout.LayoutParams(match(), match())) }
         root.addView(content, lp(match(), 0, 1f))
 
@@ -233,6 +261,8 @@ class MainActivity : Activity(), Host {
         tabs.forEachIndexed { idx, t -> styleNeoButton(t, idx == i) }
         pages.forEachIndexed { idx, p -> p.visibility = if (idx == i) View.VISIBLE else View.GONE }
         handler.removeCallbacks(netInfoTask)
+        handler.removeCallbacks(tunnelTick)
+        if (i == TAB_TUNNEL) handler.post(tunnelTick)
         if (i == TAB_TERMINAL) {
             terminal.onShown()
             handler.post(netInfoTask)
@@ -301,6 +331,60 @@ class MainActivity : Activity(), Host {
             pendingAccess.remove(device.deviceId)
             toast("Could not ask for USB access: ${e.message}")
         }
+    }
+
+    // ------------------------------------------------------------ tunnel, proxy, Maya
+
+    override fun setBrowserProxy(port: Int?) {
+        browser.setProxy(port)
+    }
+
+    override fun openSshShell() {
+        showTab(TAB_TERMINAL)
+        terminal.openSsh()
+    }
+
+    override fun runInLinux(command: String) {
+        showTab(TAB_TERMINAL)
+        terminal.runInLinux(command)
+    }
+
+    override fun onTunnelChanged() {
+        if (::tunnelPage.isInitialized) tunnelPage.refreshUi()
+        if (!tunnel.isConnected) browser.setProxy(null)
+    }
+
+    override fun startForResult(intent: Intent, onResult: (Int, Intent?) -> Unit) {
+        val code = nextRequest++
+        resultHandlers[code] = onResult
+        @Suppress("DEPRECATION")
+        startActivityForResult(intent, code)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        resultHandlers.remove(requestCode)?.invoke(resultCode, data)
+    }
+
+    override fun statusSummary(): String = buildString {
+        val s = lastScan
+        if (s != null) {
+            append("USB devices: ").append(if (s.devices.isEmpty()) "none" else s.devices.joinToString("; ") {
+                "${it.name} ${"%04X:%04X".format(it.device.vendorId, it.device.productId)}" + (it.info.serial?.let { k -> " [$k]" } ?: "") + (it.info.network?.let { k -> " [$k]" } ?: "")
+            }).append('\n')
+            append("Wired links: ").append(if (s.links.isEmpty()) "none" else s.links.joinToString("; ") { "${it.interfaceName} ${it.addresses.joinToString()} gw ${it.gateways.joinToString()}" }).append('\n')
+        }
+        try {
+            val lp = connectivity.getLinkProperties(connectivity.activeNetwork)
+            val caps = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+            if (lp != null) append("Active network: ${lp.interfaceName} ${lp.linkAddresses.joinToString()} dns ${lp.dnsServers.joinToString { it.hostAddress ?: "" }}" +
+                (if (caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true) " (Wi-Fi)" else "") + "\n")
+        } catch (e: Exception) {}
+        try { java.io.File(NetInfo.dir(this@MainActivity), "public-ip").takeIf { it.exists() }?.readText()?.let { append("Public IP: ").append(it.trim().replace("\n", ", ")).append('\n') } } catch (e: Exception) {}
+        append("SSH tunnel: ").append(if (tunnel.isConnected) "connected to ${tunnel.config?.user}@${tunnel.config?.host}, proxies ${if (tunnel.proxiesRunning) "on" else "off"}, forwards ${tunnel.forwards.joinToString { "${it.localPort}->${it.remoteHost}:${it.remotePort}" }.ifEmpty { "none" }}" else "not connected").append('\n')
+        append("Device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
     }
 
     override fun toast(msg: String) {

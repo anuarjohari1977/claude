@@ -1,4 +1,4 @@
-name: Build USB-C Detector APK
+name: Build Anuar-TUNNEL APK
 
 on:
   push:
@@ -32,21 +32,21 @@ jobs:
           set -o pipefail
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug 2>&1 | tee build.log
-          cp app/build/outputs/apk/debug/app-debug.apk USB-C-Detector.apk
+          cp app/build/outputs/apk/debug/app-debug.apk Anuar-TUNNEL.apk
 
       - name: Keep APK as a build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: USB-C-Detector-apk
-          path: USB-C-Detector.apk
+          name: Anuar-TUNNEL-apk
+          path: Anuar-TUNNEL.apk
 
       - name: Publish APK to Releases (easy download on the tablet)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: usbc-detector-build-${{ github.run_number }}
-          name: USB-C Detector build ${{ github.run_number }}
+          tag_name: anuar-tunnel-build-${{ github.run_number }}
+          name: Anuar-TUNNEL build ${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          files: USB-C-Detector.apk
+          files: Anuar-TUNNEL.apk
           # Pre-release, never "latest": the LEGALS app auto-updates from the latest release
           prerelease: true
           make_latest: false
@@ -56,11 +56,11 @@ jobs:
         run: |
           mkdir -p /tmp/logs && cp build.log /tmp/logs/build.log 2>/dev/null || echo "no log" > /tmp/logs/build.log
           cp fetch.log /tmp/logs/fetch.log 2>/dev/null || true
-          unzip -l "$GITHUB_WORKSPACE/USB-C-Detector.apk" 2>/dev/null | grep -E " lib/| assets/" > /tmp/logs/apk-contents.txt || true
+          unzip -l "$GITHUB_WORKSPACE/Anuar-TUNNEL.apk" 2>/dev/null | grep -E " lib/| assets/" > /tmp/logs/apk-contents.txt || true
           cd /tmp/logs
           grep -E "^e: |^w: .*error|error:|FAILURE|What went wrong" -A3 build.log > errors.txt || true
           echo "${{ job.status }} run ${{ github.run_number }} ${{ github.sha }}" > status.txt
           git init -q && git checkout -q -b usbc-build-logs
           git config user.name "github-actions" && git config user.email "actions@github.com"
-          git add -A && git commit -qm "USB-C Detector build log run ${{ github.run_number }}"
+          git add -A && git commit -qm "Anuar-TUNNEL build log run ${{ github.run_number }}"
           git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" usbc-build-logs

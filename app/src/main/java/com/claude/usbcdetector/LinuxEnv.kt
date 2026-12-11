@@ -69,7 +69,7 @@ class LinuxEnv(private val ctx: Context) {
             """.trimIndent() + "\n"
         )
         File(rootfs, "etc/motd").writeText(
-            "\n  USB-C DETECTOR // ALPINE LINUX\n" +
+            "\n  ANUAR-TUNNEL // ALPINE LINUX\n" +
                 "  Install tools with:  apk update && apk add bash nano vim git python3 openssh curl htop\n" +
                 "  Your tablet's files are not visible here; this is a separate Linux system.\n\n"
         )

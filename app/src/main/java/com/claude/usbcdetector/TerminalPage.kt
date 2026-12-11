@@ -16,14 +16,12 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.TextView
-import com.termux.terminal.TerminalColors
 import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 import com.termux.view.TerminalView
 import com.termux.view.TerminalViewClient
 import java.util.Locale
-import java.util.Properties
 import kotlin.concurrent.thread
 
 /**
@@ -34,7 +32,7 @@ import kotlin.concurrent.thread
  */
 class TerminalPage(private val act: Activity, private val host: Host) : TerminalSessionClient, TerminalViewClient {
 
-    private enum class Mode { ANDROID, LINUX, SERIAL }
+    private enum class Mode { ANDROID, LINUX, SSH, SERIAL }
 
     companion object {
         private const val TAG = "UsbcTerminal"
@@ -45,19 +43,7 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
         private const val RED = "$ESC[31m"
         private const val RESET = "$ESC[0m"
 
-        init {
-            // Dark-green palette for every terminal session
-            val p = Properties()
-            p["background"] = "#020905"
-            p["foreground"] = "#B9F8D6"
-            p["cursor"] = "#00FF9C"
-            val palette = listOf(
-                "#031009", "#FF5D6E", "#00E58A", "#FFC24D", "#3FA9FF", "#C77DFF", "#2EE6D6", "#C9F5DD",
-                "#2F5A45", "#FF8A96", "#5CFFB0", "#FFD98A", "#7CC4FF", "#DDA8FF", "#7AF5EA", "#F0FFF7"
-            )
-            palette.forEachIndexed { i, c -> p["color$i"] = c }
-            try { TerminalColors.COLOR_SCHEME.updateWith(p) } catch (e: Exception) { Log.w(TAG, "palette", e) }
-        }
+        init { TermTheme.init() }
     }
 
     private var mode = Mode.ANDROID
@@ -93,6 +79,12 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
     private val androidTab = act.neoButton("ANDROID SHELL") { setMode(Mode.ANDROID) }
     private val linuxTab = act.neoButton("LINUX") { setMode(Mode.LINUX) }
     private val serialTab = act.neoButton("SERIAL") { setMode(Mode.SERIAL) }
+    private val sshTab = act.neoButton("SSH") { setMode(Mode.SSH) }
+    private var sshSession: TerminalSession? = null
+    @Volatile private var sshChannel: com.jcraft.jsch.ChannelShell? = null
+    @Volatile private var sshOut: java.io.OutputStream? = null
+    /** One thread for typed input so keystrokes stay in order. */
+    private val sshIo = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val status = act.neoText("", 11f, Neo.MUTED).apply { gravity = Gravity.END }
 
     private val shortcutRow = act.hRow()
@@ -144,6 +136,7 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
         val top = act.hRow()
         top.addView(androidTab, act.lp(wrap(), wrap(), r = 8))
         top.addView(linuxTab, act.lp(wrap(), wrap(), r = 8))
+        top.addView(sshTab, act.lp(wrap(), wrap(), r = 8))
         top.addView(serialTab, act.lp(wrap(), wrap(), r = 12))
         top.addView(ipBox, act.lp(wrap(), wrap(), r = 12))
         top.addView(status, act.lp(0, wrap(), 1f, r = 10))
@@ -234,6 +227,21 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
         updateStatus()
     }
 
+    /** Opens (or re-opens) the SSH shell on the tunnel's server. */
+    fun openSsh() {
+        if (mode == Mode.SSH && sshChannel?.isConnected == true) return
+        if (sshChannel?.isConnected != true) { closeSsh(); sshSession = null }
+        setMode(Mode.SSH)
+    }
+
+    /** Switches to LINUX and types a command (starts Linux if needed). */
+    fun runInLinux(command: String) {
+        setMode(Mode.LINUX)
+        val s = linuxSession
+        if (s == null || installing || s.isExternal) { host.toast("Linux is starting – run it again in a moment"); return }
+        s.write(command + "\r")
+    }
+
     fun openSerial(device: UsbDevice) {
         selected = device
         setMode(Mode.SERIAL)
@@ -243,6 +251,7 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
     }
 
     fun shutdown() {
+        closeSsh()
         serial.close()
         androidSession?.finishIfRunning()
         linuxSession?.finishIfRunning()
@@ -255,9 +264,10 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
         act.styleNeoButton(androidTab, m == Mode.ANDROID)
         act.styleNeoButton(linuxTab, m == Mode.LINUX)
         act.styleNeoButton(serialTab, m == Mode.SERIAL)
+        act.styleNeoButton(sshTab, m == Mode.SSH)
         serialBar.visibility = if (m == Mode.SERIAL) View.VISIBLE else View.GONE
         (serialBar.parent as View).visibility = serialBar.visibility
-        shortcutScroll.visibility = if (m == Mode.SERIAL) View.GONE else View.VISIBLE
+        shortcutScroll.visibility = if (m == Mode.SERIAL || m == Mode.SSH) View.GONE else View.VISIBLE
         buildShortcuts()
         attach(sessionFor(m))
         updateStatus()
@@ -268,6 +278,7 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
         Mode.ANDROID -> androidSession ?: newAndroidSession().also { androidSession = it }
         Mode.LINUX -> linuxSession ?: startLinux()
         Mode.SERIAL -> serialTerm ?: newSerialTerm().also { serialTerm = it }
+        Mode.SSH -> sshSession ?: newSshSession().also { sshSession = it }
     }
 
     private fun attach(s: TerminalSession) {
@@ -291,6 +302,11 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
             Mode.SERIAL -> {
                 serialTerm?.reset()
                 terminalView.onScreenUpdated()
+            }
+            Mode.SSH -> {
+                closeSsh()
+                sshSession = newSshSession()
+                attach(sshSession!!)
             }
         }
         updateStatus()
@@ -366,6 +382,59 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
         return s
     }
 
+    private fun closeSsh() {
+        val ch = sshChannel
+        sshChannel = null
+        sshOut = null
+        if (ch != null) thread { try { ch.disconnect() } catch (e: Exception) {} }
+    }
+
+    /** Terminal session wired to an SSH shell channel on the tunnel's server. */
+    private fun newSshSession(): TerminalSession {
+        var cols = 80; var rows = 24
+        lateinit var s: TerminalSession
+        s = TerminalSession.createExternal(object : TerminalSession.ExternalWriter {
+            override fun onWrite(data: ByteArray, offset: Int, count: Int) {
+                val out = sshOut ?: return
+                val copy = data.copyOfRange(offset, offset + count)
+                sshIo.execute { try { out.write(copy); out.flush() } catch (e: Exception) {} }
+            }
+            override fun onResize(columns: Int, rows2: Int) {
+                cols = columns; rows = rows2
+                val ch = sshChannel ?: return
+                sshIo.execute { try { ch.setPtySize(columns, rows2, 0, 0) } catch (e: Exception) {} }
+            }
+        }, 5000, this)
+        if (!host.tunnel.isConnected) {
+            feed(s, "${YELLOW}SSH is not connected.$RESET\r\nConnect in the TUNNEL tab, then tap SSH SHELL there (or RESET here).\r\n")
+            return s
+        }
+        feed(s, "${CYAN}Opening SSH shell…$RESET\r\n")
+        thread(name = "ssh-shell") {
+            try {
+                val ch = host.tunnel.openShell(cols, rows)
+                val input = ch.inputStream
+                val output = ch.outputStream
+                ch.connect(10_000)
+                sshOut = output
+                sshChannel = ch
+                act.runOnUiThread { updateStatus() }
+                val buf = ByteArray(8192)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    s.feed(buf, 0, n)
+                }
+                feed(s, "\r\n${YELLOW}[SSH shell closed – tap RESET to reconnect]$RESET\r\n")
+            } catch (e: Exception) {
+                feed(s, "\r\n${RED}SSH shell failed: ${e.message}$RESET\r\n")
+            } finally {
+                act.runOnUiThread { updateStatus() }
+            }
+        }
+        return s
+    }
+
     private fun newSerialTerm(): TerminalSession {
         val s = TerminalSession.createExternal({ data, off, count -> onSerialTyped(data, off, count) }, 5000, this)
         feed(s, "$GREEN◢ SERIAL CONSOLE$RESET\r\n")
@@ -394,6 +463,8 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
                 else -> "○ ENDED – ENTER TO RESTART" to false
             }
             Mode.SERIAL -> if (serial.isOpen) "● ${serial.driverName.uppercase(Locale.US)} @ $baud" to true else "○ NOT CONNECTED" to false
+            Mode.SSH -> if (sshChannel?.isConnected == true) "● SSH ${host.tunnel.config?.let { "${it.user}@${it.host}" } ?: ""}" to true
+                else "○ SSH CLOSED – RESET TO RECONNECT" to false
         }
         status.text = text
         status.setTextColor(if (on) Neo.NEON else Neo.MUTED)
@@ -429,7 +500,7 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
                 "SYSTEM" to "cat /etc/os-release; uname -a",
                 "BASH" to "bash"
             )
-            Mode.SERIAL -> mutableListOf()
+            Mode.SERIAL, Mode.SSH -> mutableListOf()
         }
         list.forEach { (label, cmd) ->
             shortcutRow.addView(act.neoButton(label) { typeCommand(cmd) }, act.lp(wrap(), wrap(), r = 8))

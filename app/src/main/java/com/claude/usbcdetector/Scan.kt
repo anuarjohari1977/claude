@@ -37,4 +37,16 @@ interface Host {
     fun rescan()
     /** Rewrites the files behind the terminal's ip / ifconfig / netinfo / lsusb commands. */
     fun refreshNetInfo()
+
+    /** The one SSH tunnel shared by TUNNEL, VNC, BROWSER and TERMINAL. */
+    val tunnel: SshTunnel
+    /** Route the built-in browser through the tunnel's HTTP proxy (port), or direct (null). */
+    fun setBrowserProxy(port: Int?)
+    fun openSshShell()
+    /** Switches to TERMINAL › LINUX and types [command]. */
+    fun runInLinux(command: String)
+    fun startForResult(intent: android.content.Intent, onResult: (Int, android.content.Intent?) -> Unit)
+    /** One-paragraph status for Maya: networks, USB devices, tunnel. */
+    fun statusSummary(): String
+    fun onTunnelChanged()
 }

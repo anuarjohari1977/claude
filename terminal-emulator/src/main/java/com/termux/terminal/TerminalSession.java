@@ -86,6 +86,9 @@ public final class TerminalSession extends TerminalOutput {
     /** Receives what the user types when the session has no subprocess (USB-C Detector addition). */
     public interface ExternalWriter {
         void onWrite(byte[] data, int offset, int count);
+
+        /** Called when the screen size (in characters) is known or changes. */
+        default void onResize(int columns, int rows) {}
     }
 
     private ExternalWriter mExternalWriter;
@@ -144,6 +147,8 @@ public final class TerminalSession extends TerminalOutput {
         } else {
             if (mExternalWriter == null)
                 JNI.setPtyWindowSize(mTerminalFileDescriptor, rows, columns, cellWidthPixels, cellHeightPixels);
+            else
+                mExternalWriter.onResize(columns, rows);
             mEmulator.resize(columns, rows, cellWidthPixels, cellHeightPixels);
         }
     }
@@ -164,6 +169,7 @@ public final class TerminalSession extends TerminalOutput {
 
         if (mExternalWriter != null) {
             mShellPid = Integer.MAX_VALUE; // "running" marker; there is no real process
+            mExternalWriter.onResize(columns, rows);
             // Deliver anything fed before the screen existed
             if (mNewInputMessagePending.compareAndSet(false, true)) mMainThreadHandler.sendEmptyMessage(MSG_NEW_INPUT);
             return;

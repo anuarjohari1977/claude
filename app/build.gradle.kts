@@ -9,10 +9,10 @@ android {
 
     defaultConfig {
         applicationId = "com.claude.usbcdetector"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "3.0"
+        versionCode = 4
+        versionName = "4.0"
     }
 
     // Fixed key so new builds install as updates instead of needing an uninstall
@@ -41,6 +41,9 @@ android {
     // proot and its loader are real programs packaged as "lib*.so" so Android allows running them;
     // they must be extracted to disk and left unstripped.
     packaging {
+        resources {
+            excludes += listOf("META-INF/versions/**", "META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/DEPENDENCIES", "META-INF/INDEX.LIST")
+        }
         jniLibs {
             useLegacyPackaging = true
             keepDebugSymbols += listOf("**/libproot.so", "**/libproot-loader.so", "**/libproot-loader32.so", "**/libtalloc.so", "**/libandroid-shmem.so")
@@ -55,4 +58,7 @@ android {
 dependencies {
     implementation(project(":usbserial"))
     implementation(project(":terminal-view"))
+    implementation("com.github.mwiede:jsch:0.2.21")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.79")
+    implementation("androidx.webkit:webkit:1.11.0")
 }

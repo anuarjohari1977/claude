@@ -176,7 +176,7 @@ object NetInfo {
 
     private fun netinfo(nets: List<Net>): String = buildString {
         val now = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-        append("USB-C Detector network report – $now\n")
+        append("Anuar-TUNNEL network report – $now\n")
         append("(Android blocks the real ip/ifconfig for apps; this comes from Android's network APIs)\n\n")
         if (nets.isEmpty()) append("No networks connected.\n")
         for (n in nets) {

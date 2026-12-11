@@ -28,6 +28,8 @@ class BrowserPage(private val act: Activity, private val host: Host) {
     val view: View get() = root
 
     private var wiredOnly = false
+    private var viaTunnel = false
+    private val tunnelLabel = act.neoText("", 11f, Neo.NEON, bold = true)
     private var homeShown = true
     private var lastHomeHtml = ""
 
@@ -107,6 +109,7 @@ class BrowserPage(private val act: Activity, private val host: Host) {
         val bar2 = act.hRow()
         bar2.addView(act.neoButton("ROUTER") { openRouter() }, act.lp(wrap(), wrap(), r = 8))
         bar2.addView(routeBtn, act.lp(wrap(), wrap(), r = 8))
+        bar2.addView(tunnelLabel, act.lp(wrap(), wrap(), r = 8))
         bar2.addView(act.neoText("AUTO = Android picks the network · WIRED = force the USB/Ethernet link", 11f, Neo.MUTED), act.lp(0, wrap(), 1f))
         root.addView(bar2, act.lp(match(), wrap(), t = 8))
 
@@ -138,6 +141,27 @@ class BrowserPage(private val act: Activity, private val host: Host) {
             bind(null)
             updateRouteButton()
             host.toast("Wired link gone – browser back on AUTO")
+        }
+    }
+
+    /** Sends all browser traffic through the SSH tunnel's HTTP proxy (port), or direct (null). */
+    fun setProxy(port: Int?) {
+        if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.PROXY_OVERRIDE)) {
+            if (port != null) host.toast("This tablet's WebView can't use a proxy – update Android System WebView")
+            return
+        }
+        val exec = java.util.concurrent.Executor { it.run() }
+        try {
+            if (port != null) {
+                val cfg = androidx.webkit.ProxyConfig.Builder().addProxyRule("127.0.0.1:$port").build()
+                androidx.webkit.ProxyController.getInstance().setProxyOverride(cfg, exec) { act.runOnUiThread { web.reload() } }
+            } else {
+                androidx.webkit.ProxyController.getInstance().clearProxyOverride(exec) {}
+            }
+            viaTunnel = port != null
+            tunnelLabel.text = if (viaTunnel) "● VIA SSH TUNNEL" else ""
+        } catch (e: Exception) {
+            host.toast("Proxy error: ${e.message}")
         }
     }
 

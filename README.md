@@ -1,4 +1,20 @@
-# USB-C Detector (Android)
+# Anuar-TUNNEL (Android)
+
+Dark-green HUD toolkit for an Android tablet: **DETECT · TERMINAL · TUNNEL · VNC · SCAN · PACKETS · BROWSER · MAYA**.
+
+- **TUNNEL** – SSH tunnel (password or private key). Gives a SOCKS5 proxy (127.0.0.1:1080), an HTTP
+  proxy (127.0.0.1:8118), `-L` port forwards, an SSH shell in the terminal, and routes the built-in
+  BROWSER and the VNC viewer through the server. Host keys are trusted on first use and checked after.
+- **VNC** – remote desktop viewer (RFB 3.3–3.8, VNC password, ZRLE/CopyRect/Raw), direct or via the
+  tunnel. Tap = click, hold = right-click, drag = drag, two fingers = zoom/pan, ⌨ = keyboard.
+- **SCAN** – nmap-style TCP connect port scan with service banners, host discovery, IP ↔ name lookup
+  and traceroute. **REAL NMAP** runs `nmap` inside the Alpine Linux terminal.
+- **PACKETS** – Wireshark-style list, layer details and hex. Live capture without root through the
+  free PCAPdroid app (UDP export to 127.0.0.1:5123); open `.pcap` files and save captures for
+  Wireshark on a PC.
+- **MAYA** – chat with Claude (your own API key from console.anthropic.com, stored on the tablet).
+  Optional SHARE STATUS gives Maya the tablet's network/USB/tunnel status.
+
 
 Dark-green HUD app with three tabs: **DETECT**, **TERMINAL** and **BROWSER**.
 
@@ -66,5 +82,7 @@ Requires Android 7.0 or newer.
 ## Third-party code
 - `terminal-emulator/`, `terminal-view/` – from [termux-app](https://github.com/termux/termux-app), Apache 2.0.
 - `usbserial/` – [usb-serial-for-android](https://github.com/mik3y/usb-serial-for-android), MIT.
+- [JSch](https://github.com/mwiede/jsch) (BSD) for SSH, [Bouncy Castle](https://www.bouncycastle.org/) (MIT) for ed25519/curve25519,
+  AndroidX WebKit (Apache 2.0) for the browser proxy.
 - proot (from Termux packages, GPL-2.0) and the Alpine Linux mini root filesystem are downloaded at
   build time by `scripts/fetch-linux.sh`.

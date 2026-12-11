@@ -1,0 +1,231 @@
+package com.claude.usbcdetector
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.concurrent.thread
+
+/** Tab: chat with Maya (Claude) about networking, the tablet, or anything else. */
+class MayaPage(private val act: Activity, private val host: Host) {
+
+    private val prefs = act.prefs()
+    private val history = mutableListOf<MayaClient.Turn>()
+    private var model = prefs.getString("maya_model", MayaClient.MODELS[0].first)!!
+    private var shareStatus = prefs.getBoolean("maya_share", true)
+    @Volatile private var client: MayaClient? = null
+
+    private val root = act.vCol().apply { setPadding(act.dp(16), act.dp(6), act.dp(16), act.dp(10)) }
+    val view: View get() = root
+
+    private val messages = act.vCol().apply { setPadding(act.dp(4), act.dp(8), act.dp(4), act.dp(8)) }
+    private val scroll = ScrollView(act).apply {
+        background = act.panel(0xFF020905.toInt(), Neo.NEON_DIM, 16)
+        isFillViewport = true
+        addView(messages)
+    }
+    private val input = act.neoInput("Ask Maya anything…").apply {
+        isSingleLine = false
+        maxLines = 5
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        imeOptions = EditorInfo.IME_ACTION_SEND
+    }
+    private val sendBtn = act.neoButton("SEND", primary = true) { send() }
+    private val modelBtn = act.neoButton("") { pickModel() }
+    private val keyBtn = act.neoButton("") { editKey() }
+
+    init {
+        val top = act.hRow()
+        top.addView(act.neoText("◢ MAYA", 20f, Neo.NEON, bold = true, glow = true), act.lp(wrap(), wrap(), r = 10))
+        top.addView(act.neoText("your assistant – powered by Claude", 11f, Neo.MUTED), act.lp(0, wrap(), 1f))
+        top.addView(act.neoToggle("SHARE STATUS", shareStatus) { shareStatus = it; prefs.edit().putBoolean("maya_share", it).apply() }, act.lp(wrap(), wrap(), r = 8))
+        top.addView(modelBtn, act.lp(wrap(), wrap(), r = 8))
+        top.addView(keyBtn, act.lp(wrap(), wrap(), r = 8))
+        top.addView(act.neoButton("NEW CHAT") { newChat() })
+        root.addView(top, act.lp(match(), wrap(), t = 8))
+
+        root.addView(scroll, act.lp(match(), 0, 1f, t = 8))
+
+        val bottom = act.hRow(Gravity.BOTTOM)
+        bottom.addView(input, act.lp(0, wrap(), 1f, r = 8))
+        bottom.addView(sendBtn)
+        root.addView(bottom, act.lp(match(), wrap(), t = 8))
+
+        refreshButtons()
+        load()
+        if (history.isEmpty()) greet()
+    }
+
+    // ------------------------------------------------------------ chat
+
+    private fun greet() {
+        bubble("maya", if (apiKey().isEmpty())
+            "Hi, I'm Maya. To talk with me, tap KEY and paste your Claude API key (from console.anthropic.com → API keys). It's stored only on this tablet."
+        else "Hi Anuar, I'm Maya. Ask me about networks, SSH, VNC, scan results, Linux commands – or anything else.")
+    }
+
+    private fun send() {
+        if (client != null) { client?.stop(); return }
+        val text = input.text.toString().trim()
+        if (text.isEmpty()) return
+        val key = apiKey()
+        if (key.isEmpty()) { editKey(); return }
+        input.setText("")
+        history += MayaClient.Turn("user", text)
+        bubble("user", text)
+        val reply = bubble("maya", "▍")
+        val c = MayaClient(key, model)
+        client = c
+        refreshButtons()
+        val system = systemPrompt()
+        val turns = history.takeLast(30).toList()
+        thread(name = "maya") {
+            val sb = StringBuilder()
+            var error: String? = null
+            try {
+                c.ask(system, turns) { piece ->
+                    sb.append(piece)
+                    val now = sb.toString()
+                    act.runOnUiThread { reply.text = "$now▍"; scrollDown() }
+                }
+            } catch (e: Exception) {
+                error = e.message ?: "Could not reach Claude"
+            }
+            act.runOnUiThread {
+                client = null
+                val answer = sb.toString()
+                if (answer.isNotEmpty()) {
+                    reply.text = answer
+                    history += MayaClient.Turn("assistant", answer)
+                    save()
+                } else {
+                    reply.text = "⚠ ${error ?: "No answer"}"
+                    reply.setTextColor(Neo.AMBER)
+                    history.removeAt(history.size - 1) // let the user try again
+                }
+                refreshButtons()
+                scrollDown()
+            }
+        }
+    }
+
+    private fun systemPrompt(): String = buildString {
+        append("You are Maya, the friendly assistant built into Anuar-TUNNEL, an Android tablet app made for Anuar Johari. ")
+        append("The app has tabs: DETECT (USB-C serial and network devices), TERMINAL (Android shell, Alpine Linux via proot with apk, SSH shell, serial console), ")
+        append("TUNNEL (SSH tunnel with SOCKS5 127.0.0.1:1080, HTTP proxy 127.0.0.1:8118 and -L port forwards), VNC (remote desktop, optionally through the tunnel), ")
+        append("SCAN (nmap-style TCP connect scan, host discovery, lookup, traceroute), PACKETS (Wireshark-style capture through PCAPdroid, open/save .pcap), and BROWSER. ")
+        append("Android blocks apps from raw sockets and netlink, so the app uses workarounds; the tablet is not rooted. ")
+        append("Answer clearly and practically, in the same language the user writes in (often Malay or English). Keep answers short unless asked for detail; ")
+        append("give exact commands when useful. Only help with networks and devices the user owns or is allowed to test.")
+        if (shareStatus) {
+            append("\n\nCurrent status of the tablet (shared by the user):\n")
+            append(host.statusSummary())
+        }
+    }
+
+    private fun bubble(who: String, text: String): TextView {
+        val mine = who == "user"
+        val tv = act.neoText(text, 14f, if (mine) Neo.TEXT else 0xFFB9F8D6.toInt()).apply {
+            setTextIsSelectable(true)
+            setLineSpacing(0f, 1.2f)
+            typeface = if (mine) Neo.MONO else android.graphics.Typeface.DEFAULT
+            background = act.panel(if (mine) Neo.PANEL_HI else Neo.BG_2, if (mine) Neo.LINE else Neo.NEON_DIM, 10)
+            setPadding(act.dp(14), act.dp(10), act.dp(14), act.dp(10))
+            setOnLongClickListener {
+                (act.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Maya", this.text))
+                host.toast("Copied"); true
+            }
+        }
+        val label = act.label(if (mine) "YOU" else "MAYA").apply { setTextColor(if (mine) Neo.MUTED else Neo.NEON) }
+        val box = act.vCol().apply {
+            gravity = if (mine) Gravity.END else Gravity.START
+            addView(label, act.lp(wrap(), wrap(), b = 3))
+            addView(tv, LinearLayout.LayoutParams(wrap(), wrap()))
+        }
+        messages.addView(box, LinearLayout.LayoutParams(match(), wrap()).apply {
+            bottomMargin = act.dp(12)
+            if (mine) leftMargin = act.dp(120) else rightMargin = act.dp(120)
+        })
+        scrollDown()
+        return tv
+    }
+
+    private fun scrollDown() { scroll.post { scroll.fullScroll(View.FOCUS_DOWN); input.requestFocus() } }
+
+    private fun newChat() {
+        client?.stop()
+        history.clear(); messages.removeAllViews(); save(); greet()
+    }
+
+    // ------------------------------------------------------------ settings
+
+    private fun apiKey(): String = prefs.getString("maya_key", "") ?: ""
+
+    private fun editKey() {
+        val box = EditText(act).apply {
+            hint = "sk-ant-…"
+            setText(apiKey())
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val col = act.vCol().apply { setPadding(act.dp(20), act.dp(8), act.dp(20), 0); addView(box) }
+        AlertDialog.Builder(act, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Claude API key")
+            .setMessage("Create one at console.anthropic.com → API keys. It's saved only on this tablet. Usage is billed to your Anthropic account.")
+            .setView(col)
+            .setPositiveButton("Save") { _, _ ->
+                prefs.edit().putString("maya_key", box.text.toString().trim()).apply()
+                refreshButtons()
+                if (history.isEmpty()) { messages.removeAllViews(); greet() }
+            }
+            .setNeutralButton("Remove") { _, _ -> prefs.edit().remove("maya_key").apply(); refreshButtons() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun pickModel() {
+        val names = MayaClient.MODELS.map { it.second }.toTypedArray()
+        AlertDialog.Builder(act, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Maya's brain")
+            .setItems(names) { _, i ->
+                model = MayaClient.MODELS[i].first
+                prefs.edit().putString("maya_model", model).apply()
+                refreshButtons()
+            }.show()
+    }
+
+    private fun refreshButtons() {
+        modelBtn.text = MayaClient.MODELS.firstOrNull { it.first == model }?.second ?: model
+        keyBtn.text = if (apiKey().isEmpty()) "KEY !" else "KEY ✓"
+        act.styleNeoButton(keyBtn, apiKey().isEmpty())
+        sendBtn.text = if (client != null) "STOP" else "SEND"
+    }
+
+    private fun save() {
+        val arr = JSONArray()
+        history.takeLast(60).forEach { arr.put(JSONObject().put("r", it.role).put("t", it.text)) }
+        prefs.edit().putString("maya_history", arr.toString()).apply()
+    }
+
+    private fun load() {
+        try {
+            val arr = JSONArray(prefs.getString("maya_history", "[]"))
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val t = MayaClient.Turn(o.getString("r"), o.getString("t"))
+                history += t
+                bubble(if (t.role == "user") "user" else "maya", t.text)
+            }
+        } catch (e: Exception) { history.clear() }
+    }
+}

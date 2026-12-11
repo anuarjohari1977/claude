@@ -26,7 +26,7 @@ class DetectPage(private val act: Activity, private val host: Host) {
     fun render(scan: ScanResult) {
         container.removeAllViews()
         report = StringBuilder()
-        report.append("USB-C Detector report – ${scan.time}\n")
+        report.append("Anuar-TUNNEL USB report – ${scan.time}\n")
         report.append("Device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n")
 
         // ---- summary tiles
@@ -211,7 +211,7 @@ class DetectPage(private val act: Activity, private val host: Host) {
 
     private fun copyReport() {
         val cb = act.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cb.setPrimaryClip(ClipData.newPlainText("USB-C Detector report", report.toString()))
+        cb.setPrimaryClip(ClipData.newPlainText("Anuar-TUNNEL USB report", report.toString()))
         if (Build.VERSION.SDK_INT < 33) host.toast("Report copied")
     }
 
