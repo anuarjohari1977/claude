@@ -39,7 +39,7 @@ class DetectPage(private val act: Activity, private val host: Host) {
         container.addView(tiles, act.lp(match(), wrap(), t = 8))
 
         val toolbar = act.hRow()
-        toolbar.addView(act.neoText("SCAN ${scan.time} · USB HOST ${if (scan.hostSupported) "OK" else "NOT REPORTED"}", 11f, Neo.MUTED),
+        toolbar.addView(act.neoText("SCAN ${scan.time} · USB HOST ${if (scan.hostSupported) "OK" else "NOT REPORTED"}", 9f, Neo.MUTED),
             act.lp(0, wrap(), 1f))
         toolbar.addView(act.neoButton("COPY REPORT") { copyReport() }, act.lp(wrap(), wrap(), r = 8))
         toolbar.addView(act.neoButton("RESCAN", primary = true) { host.rescan(); host.toast("Rescanned") })
@@ -144,7 +144,7 @@ class DetectPage(private val act: Activity, private val host: Host) {
             setPadding(act.dp(14), act.dp(10), act.dp(14), act.dp(12))
         }
         c.addView(act.label(title))
-        c.addView(act.neoText(value, 28f, if (on) Neo.NEON else Neo.OFF, bold = true, glow = on))
+        c.addView(act.neoText(value, 18f, if (on) Neo.NEON else Neo.OFF, bold = true, glow = on))
         return c
     }
 
@@ -158,7 +158,7 @@ class DetectPage(private val act: Activity, private val host: Host) {
     }
 
     private fun note(text: String) {
-        container.addView(act.neoText(text, 13f, Neo.MUTED).apply {
+        container.addView(act.neoText(text, 10.5f, Neo.MUTED).apply {
             background = act.panel(Neo.BG_2, Neo.LINE, 8)
             setPadding(act.dp(14), act.dp(12), act.dp(14), act.dp(12))
             setLineSpacing(0f, 1.15f)
@@ -181,20 +181,20 @@ class DetectPage(private val act: Activity, private val host: Host) {
         }
         val head = act.hRow()
         head.addView(act.dot(color, 9), act.lp(act.dp(9), act.dp(9), r = 10))
-        head.addView(act.neoText(title, 16f, Neo.TEXT, bold = true), act.lp(0, wrap(), 1f))
+        head.addView(act.neoText(title, 12.5f, Neo.TEXT, bold = true), act.lp(0, wrap(), 1f))
         card.addView(head)
         if (subtitle != null) {
-            card.addView(act.neoText(subtitle, 12f, color, glow = status == Status.OK).apply {
+            card.addView(act.neoText(subtitle, 10f, color, glow = status == Status.OK).apply {
                 setPadding(act.dp(19), act.dp(2), 0, act.dp(8))
             })
         }
         for ((k, v) in lines) {
             val r = act.hRow(Gravity.TOP).apply { setPadding(0, act.dp(2), 0, act.dp(2)) }
-            r.addView(act.neoText(k.uppercase(), 11f, Neo.MUTED), act.lp(act.dp(120), wrap()))
-            r.addView(act.neoText(v, 12.5f, Neo.TEXT).apply { setTextIsSelectable(true) }, act.lp(0, wrap(), 1f))
+            r.addView(act.neoText(k.uppercase(), 9f, Neo.MUTED), act.lp(act.dp(96), wrap()))
+            r.addView(act.neoText(v, 10.5f, Neo.TEXT).apply { setTextIsSelectable(true) }, act.lp(0, wrap(), 1f))
             card.addView(r)
         }
-        if (note != null) card.addView(act.neoText(note, 12f, Neo.AMBER).apply { setPadding(0, act.dp(8), 0, 0) })
+        if (note != null) card.addView(act.neoText(note, 10f, Neo.AMBER).apply { setPadding(0, act.dp(8), 0, 0) })
         if (actions.isNotEmpty()) {
             val ar = act.hRow()
             actions.forEachIndexed { i, v -> ar.addView(v, act.lp(wrap(), wrap(), r = if (i < actions.size - 1) 8 else 0)) }

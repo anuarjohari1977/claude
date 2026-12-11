@@ -127,7 +127,7 @@ fun Context.neoText(
     if (glow) setShadowLayer(dpf(6f), 0f, 0f, color)
 }
 
-fun Context.label(text: String) = neoText(text.uppercase(), 11f, Neo.MUTED, bold = true).apply {
+fun Context.label(text: String) = neoText(text.uppercase(), 9f, Neo.MUTED, bold = true).apply {
     letterSpacing = 0.12f
 }
 
@@ -135,12 +135,12 @@ fun Context.label(text: String) = neoText(text.uppercase(), 11f, Neo.MUTED, bold
 fun Context.neoButton(text: String, primary: Boolean = false, onClick: () -> Unit) =
     TextView(this).apply {
         this.text = text
-        textSize = 13f
+        textSize = 10.5f
         typeface = Neo.MONO_BOLD
         letterSpacing = 0.06f
         gravity = Gravity.CENTER
-        minHeight = dp(40)
-        setPadding(dp(14), dp(8), dp(14), dp(8))
+        minHeight = dp(28)
+        setPadding(dp(9), dp(3), dp(9), dp(3))
         isClickable = true
         isFocusable = true
         styleNeoButton(this, primary)
@@ -164,12 +164,12 @@ fun Context.neoInput(hint: String) = EditText(this).apply {
     setHintTextColor(Neo.OFF)
     setTextColor(Neo.TEXT)
     typeface = Neo.MONO
-    textSize = 14f
+    textSize = 11.5f
     isSingleLine = true
     inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
     background = panel(Neo.BG_2, Neo.LINE, 6)
-    setPadding(dp(12), dp(8), dp(12), dp(8))
-    minHeight = dp(40)
+    setPadding(dp(9), dp(4), dp(9), dp(4))
+    minHeight = dp(30)
     backgroundTintList = null
     highlightColor = 0x5500E58A
 }
@@ -199,9 +199,9 @@ fun Context.lp(w: Int, h: Int, weight: Float = 0f, l: Int = 0, t: Int = 0, r: In
 fun neoTint(color: Int): ColorStateList = ColorStateList.valueOf(color)
 
 /** A small caption above an input. */
-fun Context.field(caption: String, input: android.view.View, weight: Float = 1f, right: Int = 8): Pair<android.view.View, LinearLayout.LayoutParams> {
+fun Context.field(caption: String, input: android.view.View, weight: Float = 1f, right: Int = 6): Pair<android.view.View, LinearLayout.LayoutParams> {
     val col = vCol()
-    col.addView(label(caption), lp(wrap(), wrap(), b = 3))
+    col.addView(label(caption), lp(wrap(), wrap(), b = 2))
     col.addView(input, lp(match(), wrap()))
     return col to lp(0, wrap(), weight, r = right)
 }

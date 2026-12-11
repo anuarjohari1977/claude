@@ -36,7 +36,7 @@ class VncPage(private val act: Activity, private val host: Host) {
     private val portIn = act.neoInput("5900").apply { setText(prefs.getString("vnc_port", "5900")); inputType = InputType.TYPE_CLASS_NUMBER }
     private val passIn = act.neoInput("VNC password").apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
     private var viaTunnel = prefs.getBoolean("vnc_tunnel", false)
-    private val status = act.neoText("○ NOT CONNECTED", 12f, Neo.MUTED, bold = true)
+    private val status = act.neoText("○ NOT CONNECTED", 10f, Neo.MUTED, bold = true)
     private val connectBtn = act.neoButton("CONNECT", primary = true) { toggle() }
     private val form = act.vCol()
     private val toolbar = act.hRow()
@@ -47,7 +47,7 @@ class VncPage(private val act: Activity, private val host: Host) {
             "• Linux: x11vnc, TigerVNC or the desktop's Remote Desktop (VNC)\n" +
             "• Through the SSH tunnel: connect in TUNNEL, tick VIA TUNNEL here, and use the address as the SSH server sees it (often 127.0.0.1)\n\n" +
             "Touch: tap = click · hold = right-click · drag = drag · two fingers = zoom/pan · ⌨ = keyboard",
-        13f, Neo.MUTED
+        11f, Neo.MUTED
     ).apply { setPadding(act.dp(20), act.dp(20), act.dp(20), act.dp(20)); setLineSpacing(0f, 1.2f) }
 
     @Volatile private var client: RfbClient? = null

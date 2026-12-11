@@ -209,17 +209,17 @@ class MainActivity : Activity(), Host {
         val root = vCol().apply { background = GridDrawable(dpf(28f)) }
 
         // header
-        val header = hRow().apply { setPadding(dp(16), dp(12), dp(16), dp(4)) }
+        val header = hRow().apply { setPadding(dp(16), dp(8), dp(16), dp(2)) }
         val titles = vCol()
-        titles.addView(neoText("◢ ANUAR-TUNNEL", 20f, Neo.NEON, bold = true, glow = true).apply { letterSpacing = 0.1f })
-        titles.addView(neoText("// USB-C · TERMINAL · SSH TUNNEL · VNC · SCAN · PACKETS · MAYA", 10f, Neo.MUTED).apply { letterSpacing = 0.12f })
+        titles.addView(neoText("◢ ANUAR-TUNNEL", 15f, Neo.NEON, bold = true, glow = true).apply { letterSpacing = 0.1f })
+        titles.addView(neoText("// USB-C · TERMINAL · SSH TUNNEL · VNC · SCAN · PACKETS · MAYA", 8.5f, Neo.MUTED).apply { letterSpacing = 0.12f })
         header.addView(titles, lp(0, wrap(), 1f))
-        headerStatus = neoText("", 12f, Neo.MUTED, bold = true).apply { letterSpacing = 0.08f }
+        headerStatus = neoText("", 10f, Neo.MUTED, bold = true).apply { letterSpacing = 0.08f }
         header.addView(headerStatus)
         root.addView(header, lp(match(), wrap()))
 
         // tab bar
-        val tabRow = hRow().apply { setPadding(dp(16), dp(8), dp(16), dp(4)) }
+        val tabRow = hRow().apply { setPadding(dp(16), dp(6), dp(16), dp(2)) }
         tabs = TAB_NAMES.mapIndexed { i, name ->
             neoButton(name) { showTab(i) }.also { tabRow.addView(it, lp(0, wrap(), 1f, r = if (i < TAB_NAMES.size - 1) 6 else 0)) }
         }
@@ -233,8 +233,8 @@ class MainActivity : Activity(), Host {
         pages.forEach { content.addView(it, FrameLayout.LayoutParams(match(), match())) }
         body.addView(content, lp(0, match(), 0.69f))
         val side = vCol().apply { setPadding(0, dp(6), dp(16), dp(10)) }
-        side.addView(maya.view, lp(match(), 0, 1f))
-        side.addView(monitor.view, lp(match(), 0, 1.55f, t = 10))
+        side.addView(monitor.view, lp(match(), 0, 1f))
+        side.addView(maya.view, lp(match(), 0, 1.6f, t = 8))
         body.addView(side, lp(0, match(), 0.31f))
         root.addView(body, lp(match(), 0, 1f))
 

@@ -29,7 +29,7 @@ class BrowserPage(private val act: Activity, private val host: Host) {
 
     private var wiredOnly = false
     private var viaTunnel = false
-    private val tunnelLabel = act.neoText("", 11f, Neo.NEON, bold = true)
+    private val tunnelLabel = act.neoText("", 9.5f, Neo.NEON, bold = true)
     private var homeShown = true
     private var lastHomeHtml = ""
 
@@ -110,7 +110,7 @@ class BrowserPage(private val act: Activity, private val host: Host) {
         bar2.addView(act.neoButton("ROUTER") { openRouter() }, act.lp(wrap(), wrap(), r = 8))
         bar2.addView(routeBtn, act.lp(wrap(), wrap(), r = 8))
         bar2.addView(tunnelLabel, act.lp(wrap(), wrap(), r = 8))
-        bar2.addView(act.neoText("AUTO = Android picks the network · WIRED = force the USB/Ethernet link", 11f, Neo.MUTED), act.lp(0, wrap(), 1f))
+        bar2.addView(act.neoText("AUTO = Android picks the network · WIRED = force the USB/Ethernet link", 9f, Neo.MUTED), act.lp(0, wrap(), 1f))
         root.addView(bar2, act.lp(match(), wrap(), t = 8))
 
         root.addView(progressBar, act.lp(match(), act.dp(3), t = 8))

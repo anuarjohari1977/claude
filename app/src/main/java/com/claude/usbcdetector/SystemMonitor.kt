@@ -26,7 +26,7 @@ import java.util.concurrent.Executors
  */
 class SystemMonitor(private val act: Activity) {
 
-    private val console = Console(act, 200, 11f)
+    private val console = Console(act, 200, 9.5f)
     val view: View get() = console.view
 
     private val handler = Handler(Looper.getMainLooper())
@@ -193,10 +193,11 @@ class SystemMonitor(private val act: Activity) {
         var best: Double? = null
         for (z in zones) {
             val type = readText("${z.path}/type")?.trim()?.lowercase(Locale.US) ?: continue
-            if (!(type.contains("cpu") || type.contains("tsens") || type.contains("soc") || type.contains("cluster") || type.contains("ap"))) continue
+            if (!(type.contains("cpu") || type.contains("tsens") || type.contains("soc") || type.contains("cluster"))) continue
             val t = readLong("${z.path}/temp") ?: continue
             val c = if (t > 1000) t / 1000.0 else t.toDouble()
-            if (c in 1.0..150.0 && (best == null || c > best)) best = c
+            // ignore trip points / bad sensors (a working CPU is rarely outside 20–100 °C)
+            if (c in 20.0..100.0 && (best == null || c > best)) best = c
         }
         return best
     }

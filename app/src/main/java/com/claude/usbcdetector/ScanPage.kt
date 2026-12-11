@@ -21,7 +21,7 @@ class ScanPage(private val act: Activity, private val host: Host) {
 
     private val targetIn = act.neoInput("IP, host name or network (192.168.1.0/24)").apply { setText(prefs.getString("scan_target", "")) }
     private val portsIn = act.neoInput("top100 · 22,80,443 · 1-1024 · all").apply { setText(prefs.getString("scan_ports", "top100")) }
-    private val state = act.neoText("", 12f, Neo.MUTED, bold = true)
+    private val state = act.neoText("", 10f, Neo.MUTED, bold = true)
 
     init {
         val row = act.hRow(Gravity.BOTTOM)

@@ -45,7 +45,7 @@ class PacketsPage(private val act: Activity, private val host: Host) {
     private val root = act.vCol().apply { setPadding(act.dp(16), act.dp(6), act.dp(16), act.dp(10)) }
     val view: View get() = root
 
-    private val status = act.neoText("○ IDLE", 12f, Neo.MUTED, bold = true)
+    private val status = act.neoText("○ IDLE", 10f, Neo.MUTED, bold = true)
     private val captureBtn = act.neoButton("START CAPTURE", primary = true) { toggleCapture() }
     private val filterIn = act.neoInput("filter: dns · tcp · 443 · 192.168.1.5 · google").apply {
         addTextChangedListener(object : TextWatcher {
@@ -61,9 +61,9 @@ class PacketsPage(private val act: Activity, private val host: Host) {
         override fun getItem(i: Int) = shown[i]
         override fun getItemId(i: Int) = shown[i].no.toLong()
         override fun getView(i: Int, convert: View?, parent: ViewGroup?): View {
-            val tv = (convert as? TextView) ?: act.neoText("", 12f).apply {
+            val tv = (convert as? TextView) ?: act.neoText("", 10f).apply {
                 isSingleLine = true
-                setPadding(act.dp(8), act.dp(4), act.dp(8), act.dp(4))
+                setPadding(act.dp(8), act.dp(2), act.dp(8), act.dp(2))
             }
             val p = shown[i]
             val t = (p.tsMicros - t0) / 1e6
@@ -88,7 +88,7 @@ class PacketsPage(private val act: Activity, private val host: Host) {
             }
         })
     }
-    private val detail = act.neoText("Tap a packet to see its layers and bytes.", 12f, Neo.TEXT).apply {
+    private val detail = act.neoText("Tap a packet to see its layers and bytes.", 10f, Neo.TEXT).apply {
         setTextIsSelectable(true)
         setPadding(act.dp(12), act.dp(10), act.dp(12), act.dp(10))
     }
@@ -106,7 +106,7 @@ class PacketsPage(private val act: Activity, private val host: Host) {
         root.addView(row, act.lp(match(), wrap(), t = 8))
         root.addView(status, act.lp(match(), wrap(), t = 8))
 
-        val head = act.neoText(String.format(Locale.US, "%6s %9s  %-22s %-22s %-6s %5s  %s", "No.", "Time", "Source", "Destination", "Proto", "Len", "Info"), 12f, Neo.NEON, bold = true)
+        val head = act.neoText(String.format(Locale.US, "%6s %9s  %-22s %-22s %-6s %5s  %s", "No.", "Time", "Source", "Destination", "Proto", "Len", "Info"), 10f, Neo.NEON, bold = true)
         head.setPadding(act.dp(10), act.dp(6), act.dp(8), act.dp(4))
         val listBox = act.vCol().apply {
             background = act.panel(0xFF020905.toInt(), Neo.NEON_DIM, 14)

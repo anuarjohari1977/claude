@@ -42,22 +42,20 @@ class MayaPage(private val act: Activity, private val host: Host) {
         imeOptions = EditorInfo.IME_ACTION_SEND
     }
     private val sendBtn = act.neoButton("SEND", primary = true) { send() }
-    private val modelBtn = act.neoButton("") { pickModel() }
-    private val keyBtn = act.neoButton("") { editKey() }
+    private val info = act.neoText("", 9f, Neo.MUTED)
+    private val menuBtn: TextView = act.neoButton("☰ MENU") { showMenu() }
 
     init {
         val top = act.hRow()
-        top.addView(act.neoText("◢ MAYA", 16f, Neo.NEON, bold = true, glow = true), act.lp(0, wrap(), 1f))
-        val share = act.neoToggle("STATUS", shareStatus) { shareStatus = it; prefs.edit().putBoolean("maya_share", it).apply() }
-        listOf(share, modelBtn, keyBtn, act.neoButton("NEW") { newChat() }).forEachIndexed { i, b ->
-            compact(b); top.addView(b, act.lp(wrap(), wrap(), l = if (i == 0) 0 else 4))
-        }
+        top.addView(act.neoText("◢ MAYA", 12f, Neo.NEON, bold = true, glow = true), act.lp(wrap(), wrap(), r = 8))
+        top.addView(info, act.lp(0, wrap(), 1f, r = 6))
+        top.addView(menuBtn, act.lp(wrap(), wrap()))
         root.addView(top, act.lp(match(), wrap()))
 
         root.addView(scroll, act.lp(match(), 0, 1f, t = 6))
 
         val bottom = act.hRow(Gravity.BOTTOM)
-        input.textSize = 13f
+        input.textSize = 11.5f
         bottom.addView(input, act.lp(0, wrap(), 1f, r = 6))
         compact(sendBtn)
         bottom.addView(sendBtn)
@@ -69,9 +67,37 @@ class MayaPage(private val act: Activity, private val host: Host) {
     }
 
     private fun compact(b: TextView) {
-        b.textSize = 11f
-        b.minHeight = act.dp(32)
-        b.setPadding(act.dp(8), act.dp(4), act.dp(8), act.dp(4))
+        b.minHeight = act.dp(28)
+    }
+
+    /** One menu instead of many buttons. */
+    private fun showMenu() {
+        val m = android.widget.PopupMenu(act, menuBtn)
+        m.menu.add(0, 1, 0, "New chat")
+        m.menu.add(0, 2, 1, if (shareStatus) "✓ Share tablet status" else "   Share tablet status")
+        MayaClient.MODELS.forEachIndexed { i, (id, name) ->
+            m.menu.add(0, 10 + i, 2 + i, (if (id == model) "● " else "○ ") + "Model: $name")
+        }
+        m.menu.add(0, 3, 10, if (apiKey().isEmpty()) "Set API key…" else "Change API key…")
+        m.menu.add(0, 4, 11, "Copy whole chat")
+        m.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> newChat()
+                2 -> { shareStatus = !shareStatus; prefs.edit().putBoolean("maya_share", shareStatus).apply() }
+                3 -> editKey()
+                4 -> {
+                    val text = history.joinToString("\n\n") { (if (it.role == "user") "You: " else "Maya: ") + it.text }
+                    (act.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Maya chat", text))
+                    host.toast("Chat copied")
+                }
+                in 10..19 -> {
+                    model = MayaClient.MODELS[item.itemId - 10].first
+                    prefs.edit().putString("maya_model", model).apply()
+                }
+            }
+            refreshButtons(); true
+        }
+        m.show()
     }
 
     // ------------------------------------------------------------ chat
@@ -143,12 +169,12 @@ class MayaPage(private val act: Activity, private val host: Host) {
 
     private fun bubble(who: String, text: String): TextView {
         val mine = who == "user"
-        val tv = act.neoText(text, 13f, if (mine) Neo.TEXT else 0xFFB9F8D6.toInt()).apply {
+        val tv = act.neoText(text, 11.5f, if (mine) Neo.TEXT else 0xFFB9F8D6.toInt()).apply {
             setTextIsSelectable(true)
             setLineSpacing(0f, 1.2f)
             typeface = if (mine) Neo.MONO else android.graphics.Typeface.DEFAULT
             background = act.panel(if (mine) Neo.PANEL_HI else Neo.BG_2, if (mine) Neo.LINE else Neo.NEON_DIM, 10)
-            setPadding(act.dp(10), act.dp(8), act.dp(10), act.dp(8))
+            setPadding(act.dp(8), act.dp(6), act.dp(8), act.dp(6))
             setOnLongClickListener {
                 (act.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Maya", this.text))
                 host.toast("Copied"); true
@@ -212,9 +238,9 @@ class MayaPage(private val act: Activity, private val host: Host) {
     }
 
     private fun refreshButtons() {
-        modelBtn.text = (MayaClient.MODELS.firstOrNull { it.first == model }?.second ?: model).substringBefore(' ')
-        keyBtn.text = if (apiKey().isEmpty()) "KEY!" else "KEY✓"
-        act.styleNeoButton(keyBtn, apiKey().isEmpty())
+        val name = MayaClient.MODELS.firstOrNull { it.first == model }?.second ?: model
+        info.text = if (apiKey().isEmpty()) "no API key – open MENU" else "$name${if (shareStatus) " · status on" else ""}"
+        info.setTextColor(if (apiKey().isEmpty()) Neo.AMBER else Neo.MUTED)
         sendBtn.text = if (client != null) "STOP" else "SEND"
     }
 

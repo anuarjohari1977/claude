@@ -31,8 +31,8 @@ class TunnelPage(private val act: Activity, private val host: Host) {
     private var passphrase: String? = null
     private var remember = prefs.getBoolean("ssh_remember", false)
 
-    private val status = act.neoText("○ NOT CONNECTED", 13f, Neo.MUTED, bold = true)
-    private val stats = act.neoText("", 11f, Neo.MUTED)
+    private val status = act.neoText("○ NOT CONNECTED", 11f, Neo.MUTED, bold = true)
+    private val stats = act.neoText("", 9.5f, Neo.MUTED)
     private val connectBtn = act.neoButton("CONNECT", primary = true) { toggleConnect() }
     private val keyBtn = act.neoButton("KEY") { editKey() }
     private val proxyBtn = act.neoButton("PROXIES OFF") { toggleProxies() }
@@ -75,7 +75,7 @@ class TunnelPage(private val act: Activity, private val host: Host) {
         root.addView(act.neoText(
             "SOCKS5 127.0.0.1:1080 and HTTP 127.0.0.1:8118 work for any app with proxy settings while this app is open. " +
                 "Port forwards: 127.0.0.1:<local> on this tablet reaches <host>:<port> as seen from the SSH server.",
-            11f, Neo.MUTED
+            9.5f, Neo.MUTED
         ), act.lp(match(), wrap(), t = 6))
 
         root.addView(console.view, act.lp(match(), 0, 1f, t = 8))

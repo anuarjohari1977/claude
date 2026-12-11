@@ -63,7 +63,7 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
     private var warnedNotConnected = false
 
 
-    private var fontPx = sp(14f)
+    private var fontPx = sp(12f)
 
     private val serial = SerialSession(
         host.usbManager,
@@ -85,7 +85,7 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
     @Volatile private var sshOut: java.io.OutputStream? = null
     /** One thread for typed input so keystrokes stay in order. */
     private val sshIo = java.util.concurrent.Executors.newSingleThreadExecutor()
-    private val status = act.neoText("", 11f, Neo.MUTED).apply { gravity = Gravity.END }
+    private val status = act.neoText("", 9.5f, Neo.MUTED).apply { gravity = Gravity.END }
 
     private val shortcutRow = act.hRow()
     private val shortcutScroll = HorizontalScrollView(act).apply {
@@ -108,12 +108,12 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
 
     // public IP box (tap = refresh, long-press = copy)
     private val ipTitle = act.label("PUBLIC IP")
-    private val ipValue = act.neoText("…", 15f, Neo.NEON, bold = true, glow = true)
+    private val ipValue = act.neoText("…", 11.5f, Neo.NEON, bold = true, glow = true)
     private val ipBox = act.vCol().apply {
         background = act.panel(Neo.BG_2, Neo.NEON_DIM, 8)
-        setPadding(act.dp(14), act.dp(4), act.dp(14), act.dp(5))
+        setPadding(act.dp(9), act.dp(2), act.dp(9), act.dp(3))
         gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = act.dp(40)
+        minimumHeight = act.dp(28)
         isClickable = true
         addView(ipTitle)
         addView(ipValue)
@@ -139,7 +139,7 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
         top.addView(sshTab, act.lp(wrap(), wrap(), r = 8))
         top.addView(serialTab, act.lp(wrap(), wrap(), r = 12))
         top.addView(status, act.lp(0, wrap(), 1f))
-        root.addView(top, act.lp(match(), wrap(), t = 6))
+        root.addView(top, act.lp(match(), wrap(), t = 4))
 
         val top2 = act.hRow()
         top2.addView(ipBox, act.lp(wrap(), wrap(), r = 12))
@@ -147,9 +147,9 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
         top2.addView(act.neoButton("A−") { changeFont(false) }, act.lp(wrap(), wrap(), r = 6))
         top2.addView(act.neoButton("A+") { changeFont(true) }, act.lp(wrap(), wrap(), r = 6))
         top2.addView(act.neoButton("RESET") { restartCurrent() })
-        root.addView(top2, act.lp(match(), wrap(), t = 8))
+        root.addView(top2, act.lp(match(), wrap(), t = 5))
 
-        root.addView(shortcutScroll, act.lp(match(), wrap(), t = 8))
+        root.addView(shortcutScroll, act.lp(match(), wrap(), t = 5))
 
         listOf(deviceBtn, baudBtn, endingBtn, echoBtn, hexBtn, connectBtn).forEachIndexed { i, v ->
             serialBar.addView(v, act.lp(wrap(), wrap(), r = if (i < 5) 8 else 0))
@@ -164,7 +164,7 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
             setPadding(act.dp(6), act.dp(6), act.dp(6), act.dp(6))
             addView(terminalView, FrameLayout.LayoutParams(match(), match()))
         }
-        root.addView(frame, act.lp(match(), 0, 1f, t = 8))
+        root.addView(frame, act.lp(match(), 0, 1f, t = 6))
 
         setMode(Mode.ANDROID)
     }
