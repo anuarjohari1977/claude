@@ -40,7 +40,7 @@ object Neo {
 }
 
 /** All app text is drawn at this fraction of the size given in code: "smallest font". */
-const val TEXT_SCALE = 0.9f
+const val TEXT_SCALE = 0.85f
 
 fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
 fun Context.dpf(v: Float): Float = v * resources.displayMetrics.density

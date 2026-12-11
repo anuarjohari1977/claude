@@ -72,11 +72,7 @@ class TunnelPage(private val act: Activity, private val host: Host) {
         root.addView(android.widget.HorizontalScrollView(act).apply { isHorizontalScrollBarEnabled = false; addView(use) }, act.lp(match(), wrap(), t = 10))
         root.addView(android.widget.HorizontalScrollView(act).apply { isHorizontalScrollBarEnabled = false; addView(forwardsRow) }, act.lp(match(), wrap(), t = 6))
 
-        root.addView(act.neoText(
-            "SOCKS5 127.0.0.1:1080 and HTTP 127.0.0.1:8118 work for any app with proxy settings while this app is open. " +
-                "Port forwards: 127.0.0.1:<local> on this tablet reaches <host>:<port> as seen from the SSH server.",
-            9.5f, Neo.MUTED
-        ), act.lp(match(), wrap(), t = 6))
+        root.addView(examples(), act.lp(match(), wrap(), t = 6))
 
         root.addView(console.view, act.lp(match(), 0, 1f, t = 8))
 
@@ -84,6 +80,40 @@ class TunnelPage(private val act: Activity, private val host: Host) {
         console.print("${NetScanner.G}◢ SSH TUNNEL${NetScanner.N}\r\n")
         console.print("Fill in your SSH server and tap CONNECT. Password or private key (KEY) both work.\r\n\r\n")
         refreshUi()
+    }
+
+    /** Example commands to type (tap a line to copy it). */
+    private fun examples(): View {
+        val list = listOf(
+            "# 1. On the computer you connect to (Ubuntu/Debian): turn on SSH" to false,
+            "sudo apt install -y openssh-server && sudo systemctl enable --now ssh" to true,
+            "# 2. Find that computer's IP address – put it in SSH SERVER" to false,
+            "hostname -I" to true,
+            "# 3. After PROXIES ON, in TERMINAL › LINUX: check you go out via the server" to false,
+            "curl --socks5-hostname 127.0.0.1:1080 https://ifconfig.me" to true,
+            "export http_proxy=http://127.0.0.1:8118 https_proxy=http://127.0.0.1:8118" to true,
+            "# 4. VNC safely: on the computer start VNC for local use only …" to false,
+            "x11vnc -localhost -display :0 -usepw -forever" to true,
+            "# … then here: + PORT FORWARD 5901 → 127.0.0.1:5900, VNC tab → 127.0.0.1 port 5901" to false,
+            "# 5. The same tunnel typed by hand (TERMINAL › LINUX, after: apk add openssh-client)" to false,
+            "ssh -D 1080 -L 5901:127.0.0.1:5900 user@server" to true
+        )
+        val box = act.vCol().apply {
+            background = act.panel(Neo.BG_2, Neo.LINE, 8)
+            setPadding(act.dp(10), act.dp(6), act.dp(10), act.dp(6))
+        }
+        box.addView(act.label("EXAMPLE COMMANDS · TAP TO COPY"), act.lp(wrap(), wrap(), b = 3))
+        for ((text, isCmd) in list) {
+            box.addView(act.neoText(if (isCmd) "$ $text" else text, 9f, if (isCmd) Neo.NEON else Neo.MUTED).apply {
+                if (isCmd) setOnClickListener {
+                    (act.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("command", text))
+                    host.toast("Copied: $text")
+                }
+                setPadding(0, act.dp(1), 0, act.dp(1))
+            })
+        }
+        return box
     }
 
     // ------------------------------------------------------------ actions

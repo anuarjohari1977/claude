@@ -215,7 +215,8 @@ class SystemMonitor(private val act: Activity) {
 
     /** htop bar:  label[|||||||        ]value */
     private fun bar(label: String, fraction: Double, cols: Int, value: String): String {
-        val inner = maxOf(4, cols - label.length - 2 - value.length - 1)
+        // keep 2 spare columns so the value is never cut at the right edge
+        val inner = maxOf(4, cols - label.length - 2 - value.length - 3)
         val filled = (fraction.coerceIn(0.0, 1.0) * inner).toInt()
         val color = when { fraction > 0.85 -> R; fraction > 0.6 -> Y; else -> G2 }
         return "$C$label$N$C[$N$color${"|".repeat(filled)}$N${" ".repeat(inner - filled)}$C]$N $value"
