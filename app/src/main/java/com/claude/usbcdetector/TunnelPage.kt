@@ -227,6 +227,13 @@ class TunnelPage(private val act: Activity, private val host: Host) {
 
     // ------------------------------------------------------------ state
 
+    /** Key chosen from the box (TERMINAL › 🔑 SSH KEY). Kept on the tablet so it works next time. */
+    fun setPrivateKey(key: String) {
+        privateKey = key
+        prefs.edit().putString("ssh_key", key).apply()
+        refreshUi()
+    }
+
     fun refreshUi() {
         val on = tunnel.isConnected
         val cfg = tunnel.config
@@ -282,7 +289,7 @@ class TunnelPage(private val act: Activity, private val host: Host) {
             .putString("ssh_user", userIn.text.toString().trim())
             .putBoolean("ssh_remember", remember)
             .putString("ssh_pass", if (remember) passIn.text.toString() else "")
-            .putString("ssh_key", if (remember) privateKey else null)
+            .putString("ssh_key", privateKey)
             .apply()
     }
 

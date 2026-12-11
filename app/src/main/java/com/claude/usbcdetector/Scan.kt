@@ -49,4 +49,6 @@ interface Host {
     /** One-paragraph status for Maya: networks, USB devices, tunnel. */
     fun statusSummary(): String
     fun onTunnelChanged()
+    /** Use this private key for the app's own SSH (TUNNEL / SSH tab). */
+    fun setTunnelKey(key: String)
 }

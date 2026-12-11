@@ -344,6 +344,10 @@ class MainActivity : Activity(), Host {
 
     // ------------------------------------------------------------ tunnel, proxy, Maya
 
+    override fun setTunnelKey(key: String) {
+        tunnelPage.setPrivateKey(key)
+    }
+
     override fun setBrowserProxy(port: Int?) {
         browser.setProxy(port)
     }

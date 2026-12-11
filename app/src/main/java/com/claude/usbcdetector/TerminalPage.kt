@@ -127,6 +127,7 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
     private var lastNetworkKey: String? = null
 
     private val boxButtons = act.hRow()
+    private val sshKeyBtn = act.neoButton("🔑 SSH KEY") { pickSshKey("") }
     private val boxPrefs = act.prefs()
 
     private fun echoView() = echoBtn
@@ -142,14 +143,16 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
         top.addView(linuxTab, act.lp(wrap(), wrap(), r = 8))
         top.addView(sshTab, act.lp(wrap(), wrap(), r = 8))
         top.addView(serialTab, act.lp(wrap(), wrap(), r = 12))
-        top.addView(status, act.lp(0, wrap(), 1f))
+        top.addView(sshKeyBtn, act.lp(wrap(), wrap(), r = 12))
+        top.addView(status.apply { isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END }, act.lp(0, wrap(), 1f))
         root.addView(top, act.lp(match(), wrap(), t = 4))
 
         val top2 = act.hRow()
         top2.addView(ipBox, act.lp(wrap(), wrap(), r = 12))
         boxButtons.addView(act.neoButton("▶ SCRIPTS", primary = true) { showScripts("") }, act.lp(wrap(), wrap(), r = 6))
-        boxButtons.addView(act.neoButton("⇪ UPLOAD") { uploadToBox() }, act.lp(wrap(), wrap(), r = 6))
-        boxButtons.addView(act.neoButton("BOX ⚙") { boxSettings() }, act.lp(wrap(), wrap()))
+        lateinit var boxMenuBtn: TextView
+        boxMenuBtn = act.neoButton("BOX ▾") { boxMenu(boxMenuBtn) }
+        boxButtons.addView(boxMenuBtn, act.lp(wrap(), wrap()))
         top2.addView(boxButtons, act.lp(wrap(), wrap()))
         top2.addView(View(act), act.lp(0, 1, 1f))
         top2.addView(act.neoButton("A−") { changeFont(false) }, act.lp(wrap(), wrap(), r = 6))
@@ -285,6 +288,111 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
         }
     }
 
+    private fun boxMenu(anchor: View) {
+        val m = android.widget.PopupMenu(act, anchor)
+        m.menu.add(0, 1, 0, "▶  Scripts")
+        m.menu.add(0, 2, 1, "⇪  Upload a file to the box")
+        m.menu.add(0, 3, 2, "🔑  Use an SSH key from the box")
+        m.menu.add(0, 4, 3, "⚙  Box link / password")
+        m.setOnMenuItemClickListener {
+            when (it.itemId) { 1 -> showScripts(""); 2 -> uploadToBox(); 3 -> pickSshKey(""); 4 -> boxSettings() }
+            true
+        }
+        m.show()
+    }
+
+    // ------------------------------------------------------------ SSH key from the box
+
+    private fun looksLikeKey(name: String): Boolean {
+        val n = name.lowercase(Locale.US)
+        if (n.endsWith(".pub") || n.endsWith(".sh") || n.endsWith(".txt") && !n.contains("key")) return false
+        return n.startsWith("id_") || n.endsWith(".pem") || n.endsWith(".key") || n.endsWith(".ppk") || n.contains("key") || n.contains("rsa") || n.contains("ed25519")
+    }
+
+    /** Lists the box and lets the user pick a private key to install for Linux ssh and the TUNNEL tab. */
+    private fun pickSshKey(path: String) {
+        val box = boxClient() ?: return
+        host.toast("Looking for SSH keys in the box…")
+        thread(name = "box-keys") {
+            val result = try { Result.success(box.list(path)) } catch (e: Exception) { Result.failure(e) }
+            act.runOnUiThread {
+                val entries = result.getOrNull()
+                if (entries == null) { host.toast("Box: ${result.exceptionOrNull()?.message}"); return@runOnUiThread }
+                val labels = ArrayList<String>(); val actions = ArrayList<() -> Unit>()
+                if (path.isNotEmpty()) { labels += "⬆  .. (back)"; actions += { pickSshKey(path.substringBeforeLast('/', "")) } }
+                entries.filter { it.isFolder }.forEach { e -> labels += "📁  ${e.name}/"; actions += { pickSshKey(e.path) } }
+                val files = entries.filter { !it.isFolder }
+                files.filter { looksLikeKey(it.name) }.forEach { e -> labels += "🔑  ${e.name}"; actions += { fetchKey(box, e, files) } }
+                files.filter { !looksLikeKey(it.name) && !it.name.endsWith(".pub", true) }.forEach { e ->
+                    labels += "·  ${e.name}"; actions += { fetchKey(box, e, files) }
+                }
+                if (labels.isEmpty()) {
+                    dialog().setTitle("No files here").setMessage("Upload your private key (e.g. id_ed25519 or id_rsa) with BOX ▾ › Upload, then try again.")
+                        .setPositiveButton("OK", null).show()
+                    return@runOnUiThread
+                }
+                dialog().setTitle("Pick your SSH private key  (/${path})").setItems(labels.toTypedArray()) { _, i -> actions[i]() }
+                    .setNegativeButton("Close", null).show()
+            }
+        }
+    }
+
+    private fun fetchKey(box: BoxClient, e: BoxClient.Entry, siblings: List<BoxClient.Entry>) {
+        thread(name = "box-key") {
+            try {
+                val key = String(box.download(e.path), Charsets.UTF_8)
+                val pub = siblings.firstOrNull { it.name.equals(e.name + ".pub", true) }?.let { String(box.download(it.path), Charsets.UTF_8) }
+                act.runOnUiThread { installKey(e.name, key, pub) }
+            } catch (ex: Exception) {
+                act.runOnUiThread { host.toast("Download failed: ${ex.message}") }
+            }
+        }
+    }
+
+    private fun installKey(fileName: String, key: String, pub: String?) {
+        val isOpenSsh = key.contains("PRIVATE KEY-----")
+        val isPutty = key.startsWith("PuTTY-User-Key-File")
+        if (!isOpenSsh && !isPutty) {
+            dialog().setTitle("Not a private key").setMessage("$fileName doesn't look like an SSH private key (it should start with -----BEGIN … PRIVATE KEY-----).")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        // TUNNEL tab (app's own SSH) uses the key too – it understands OpenSSH, PEM and PuTTY keys
+        host.setTunnelKey(key)
+
+        val notes = StringBuilder("• TUNNEL tab and SSH tab now log in with this key.\n")
+        if (isPutty) {
+            notes.append("• This is a PuTTY (.ppk) key: Linux ssh can't use it directly. In PuTTYgen choose Conversions › Export OpenSSH key, upload that file and pick it here.\n")
+        } else if (!linux.isInstalled) {
+            notes.append("• Open TERMINAL › LINUX once, then pick the key again to use it with Linux ssh.\n")
+        } else {
+            try {
+                val name = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                val dir = java.io.File(linux.rootfs, "root/.ssh").apply { mkdirs() }
+                android.system.Os.chmod(dir.absolutePath, "700".toInt(8))
+                val f = java.io.File(dir, name)
+                f.writeText(key.replace("\r\n", "\n").trimEnd() + "\n")
+                android.system.Os.chmod(f.absolutePath, "600".toInt(8))
+                if (pub != null) java.io.File(dir, "$name.pub").writeText(pub.trim() + "\n")
+                val cfg = java.io.File(dir, "config")
+                val line = "IdentityFile ~/.ssh/$name"
+                val old = if (cfg.exists()) cfg.readText() else ""
+                if (!old.contains(line)) {
+                    cfg.writeText("Host *\n    $line\n    IdentitiesOnly no\n    StrictHostKeyChecking accept-new\n\n$old")
+                }
+                android.system.Os.chmod(cfg.absolutePath, "600".toInt(8))
+                notes.append("• Linux: saved as ~/.ssh/$name (mode 600) and added to ~/.ssh/config – ssh and your scripts use it automatically.\n")
+                if (key.contains("ENCRYPTED") || key.contains("Proc-Type: 4,ENCRYPTED")) notes.append("• The key has a passphrase: ssh will ask for it in the terminal; for TUNNEL enter it under KEY.\n")
+            } catch (e: Exception) {
+                notes.append("• Linux: could not save the key (${e.message}).\n")
+            }
+        }
+        sshKeyBtn.text = "🔑 KEY ✓"
+        act.styleNeoButton(sshKeyBtn, true)
+        dialog().setTitle("SSH key installed: $fileName").setMessage(notes.toString().trim() + (pub?.let { "\n\nPublic key (put it in the server's ~/.ssh/authorized_keys):\n${it.trim()}" } ?: ""))
+            .setPositiveButton("OK", null).show()
+    }
+
     private fun isScript(name: String) = name.endsWith(".sh", true) || name.endsWith(".bash", true)
 
     private fun fetch(box: BoxClient, e: BoxClient.Entry, run: Boolean) {
@@ -404,6 +512,7 @@ class TerminalPage(private val act: Activity, private val host: Host) : Terminal
         (serialBar.parent as View).visibility = serialBar.visibility
         shortcutScroll.visibility = if (m == Mode.SERIAL || m == Mode.SSH) View.GONE else View.VISIBLE
         boxButtons.visibility = if (m == Mode.LINUX) View.VISIBLE else View.GONE
+        sshKeyBtn.visibility = if (m == Mode.LINUX || m == Mode.SSH) View.VISIBLE else View.GONE
         buildShortcuts()
         attach(sessionFor(m))
         updateStatus()
