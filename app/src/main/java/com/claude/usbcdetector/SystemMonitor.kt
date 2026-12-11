@@ -56,8 +56,21 @@ class SystemMonitor(private val act: Activity) {
         }
     }
 
-    fun start() { if (!running) { running = true; handler.post(tick) } }
-    fun stop() { running = false; handler.removeCallbacks(tick) }
+    /** Border blinks all the time; faster when CPU/RAM is in warning or high. */
+    private val blink = android.animation.ValueAnimator.ofInt(50, 255).apply {
+        duration = 1000
+        repeatMode = android.animation.ValueAnimator.REVERSE
+        repeatCount = android.animation.ValueAnimator.INFINITE
+        addUpdateListener { (console.view.background as? ChamferDrawable)?.setStrokeAlpha(it.animatedValue as Int) }
+    }
+
+    private fun blinkSpeed(lvl: Int) {
+        val d = when (lvl) { 2 -> 350L; 1 -> 600L; else -> 1000L }
+        if (blink.duration != d) { blink.cancel(); blink.duration = d; if (running) blink.start() }
+    }
+
+    fun start() { if (!running) { running = true; handler.post(tick); blink.start() } }
+    fun stop() { running = false; handler.removeCallbacks(tick); blink.cancel() }
 
     // ------------------------------------------------------------ drawing
 
@@ -108,7 +121,7 @@ class SystemMonitor(private val act: Activity) {
         statusLine = "${col}● $word$N  CPU ${String.format("%.0f", cpuSmooth * 100)}%${if (usage == null) "${D}(clock)$N" else ""}  RAM ${String.format("%.0f", memSmooth * 100)}%"
         if (lvl != level) {
             level = lvl
-            act.runOnUiThread { console.setBorder(BORDER[lvl], if (lvl == 0) 1.5f else 2.5f) }
+            act.runOnUiThread { console.setBorder(BORDER[lvl], if (lvl == 0) 1.5f else 2.5f); blinkSpeed(lvl) }
         }
         val swapTotal = (meminfo["SwapTotal"] ?: 0L) * 1024
         val swapUsed = swapTotal - (meminfo["SwapFree"] ?: 0L) * 1024

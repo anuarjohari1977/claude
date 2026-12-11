@@ -85,6 +85,11 @@ class ChamferDrawable(
         fillPaint.alpha = alpha; strokePaint.alpha = alpha; invalidateSelf()
     }
 
+    /** Fades only the border line (used for the blinking monitor box). */
+    fun setStrokeAlpha(alpha: Int) {
+        strokePaint.alpha = alpha.coerceIn(0, 255); invalidateSelf()
+    }
+
     override fun setColorFilter(colorFilter: ColorFilter?) {
         fillPaint.colorFilter = colorFilter; strokePaint.colorFilter = colorFilter; invalidateSelf()
     }
