@@ -67,13 +67,10 @@ public abstract class WebViewActivity extends Activity {
         top.setBackgroundColor(Accounts.BAR);
         top.setPadding(Accounts.dp(this, 2), 0, Accounts.dp(this, 4), 0);
 
-        // Butang back: undur satu halaman; jika tiada, balik ke skrin pilih akaun.
-        // Tekan lama: terus ke skrin pilih akaun.
-        TextView back = iconButton("←", v -> goBack());
-        back.setOnLongClickListener(v -> {
-            goToMenu();
-            return true;
-        });
+        // Butang back: terus ke skrin utama (pilih akaun). Sesi akaun kekal.
+        // Butang back telefon masih undur satu halaman.
+        TextView back = iconButton("←", v -> goToMenu());
+        back.setContentDescription("Kembali ke menu utama");
         top.addView(back);
 
         View dot = new View(this);
