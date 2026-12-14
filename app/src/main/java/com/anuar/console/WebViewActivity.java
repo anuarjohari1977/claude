@@ -65,7 +65,16 @@ public abstract class WebViewActivity extends Activity {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setBackgroundColor(Accounts.BAR);
-        top.setPadding(Accounts.dp(this, 14), 0, Accounts.dp(this, 4), 0);
+        top.setPadding(Accounts.dp(this, 2), 0, Accounts.dp(this, 4), 0);
+
+        // Butang back: undur satu halaman; jika tiada, balik ke skrin pilih akaun.
+        // Tekan lama: terus ke skrin pilih akaun.
+        TextView back = iconButton("←", v -> goBack());
+        back.setOnLongClickListener(v -> {
+            goToMenu();
+            return true;
+        });
+        top.addView(back);
 
         View dot = new View(this);
         GradientDrawable d = new GradientDrawable();
@@ -300,8 +309,19 @@ public abstract class WebViewActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
+        goBack();
+    }
+
+    private void goBack() {
         if (web.canGoBack()) web.goBack();
-        else super.onBackPressed();
+        else goToMenu();
+    }
+
+    private void goToMenu() {
+        Intent i = new Intent(this, MainActivity.class);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        startActivity(i);
+        moveTaskToBack(true);
     }
 
     @Override
