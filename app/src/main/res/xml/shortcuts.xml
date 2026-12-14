@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="akaun1"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/acc1">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.anuar.console"
+            android:targetClass="com.anuar.console.Acc1Activity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="akaun2"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/acc2">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.anuar.console"
+            android:targetClass="com.anuar.console.Acc2Activity" />
+    </shortcut>
+</shortcuts>
