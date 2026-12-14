@@ -32,6 +32,31 @@ public final class Accounts {
         prefs(c).edit().putString("label" + acc, name).apply();
     }
 
+    /** Email login akaun. Disimpan dalam fail supaya proses akaun & proses utama nampak nilai terkini. */
+    public static String email(Context c, int acc) {
+        java.io.File f = new java.io.File(c.getFilesDir(), "email" + acc + ".txt");
+        if (!f.exists()) return null;
+        try {
+            byte[] b = java.nio.file.Files.readAllBytes(f.toPath());
+            String e = new String(b, java.nio.charset.StandardCharsets.UTF_8).trim();
+            return e.isEmpty() ? null : e;
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    public static void setEmail(Context c, int acc, String email) {
+        java.io.File f = new java.io.File(c.getFilesDir(), "email" + acc + ".txt");
+        try {
+            if (email == null || email.trim().isEmpty()) {
+                f.delete();
+            } else {
+                java.nio.file.Files.write(f.toPath(), email.trim().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     public static int color(int acc) {
         return acc == 1 ? COLOR_1 : COLOR_2;
     }

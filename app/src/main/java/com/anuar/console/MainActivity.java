@@ -73,7 +73,7 @@ public class MainActivity extends Activity {
 
         TextView hint = text(
                 "• Tekan kad untuk buka akaun.\n"
-                        + "• Tekan lama kad untuk tukar nama.\n"
+                        + "• Email login dikesan automatik selepas login. Tekan lama kad untuk tukar nama / email.\n"
                         + "• Tekan lama ikon app di home screen untuk shortcut terus ke Akaun 1 / Akaun 2.\n"
                         + "• Guna login EMAIL (login Google tak boleh dalam app).\n"
                         + "• Link login dari email: salin link, kemudian tekan butang tampal di atas.",
@@ -99,9 +99,25 @@ public class MainActivity extends Activity {
         tag.setLetterSpacing(0.15f);
         c.addView(tag);
 
+        // Baris: nama akaun + email login
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Accounts.dp(this, 6), 0, Accounts.dp(this, 2));
+
         TextView name = text(Accounts.label(this, acc), 22, Accounts.TEXT, true);
-        name.setPadding(0, Accounts.dp(this, 6), 0, Accounts.dp(this, 2));
-        c.addView(name);
+        row.addView(name);
+
+        String mail = Accounts.email(this, acc);
+        TextView email = text(mail != null ? mail : "email belum dikesan — buka akaun & login",
+                mail != null ? 15 : 13, mail != null ? color : Accounts.MUTED, mail != null);
+        email.setSingleLine(true);
+        email.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        elp.leftMargin = Accounts.dp(this, 18);
+        row.addView(email, elp);
+
+        c.addView(row);
 
         c.addView(text("Buka dashboard  →", 14, Accounts.MUTED, false));
 
@@ -118,17 +134,33 @@ public class MainActivity extends Activity {
     }
 
     private void rename(int acc) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int p = Accounts.dp(this, 20);
+        box.setPadding(p, Accounts.dp(this, 8), p, 0);
+
         EditText in = new EditText(this);
         in.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        in.setHint("Nama akaun");
         in.setText(Accounts.label(this, acc));
         in.setSelectAllOnFocus(true);
+        box.addView(in);
+
+        EditText mail = new EditText(this);
+        mail.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        mail.setHint("Email login (auto dikesan, boleh ubah)");
+        String cur = Accounts.email(this, acc);
+        if (cur != null) mail.setText(cur);
+        box.addView(mail);
+
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Nama untuk Akaun " + acc)
-                .setView(in)
+                .setTitle("Akaun " + acc)
+                .setView(box)
                 .setNegativeButton("Batal", null)
                 .setPositiveButton("Simpan", (d, w) -> {
                     String n = in.getText().toString().trim();
                     Accounts.setLabel(this, acc, n.isEmpty() ? "Akaun " + acc : n);
+                    Accounts.setEmail(this, acc, mail.getText().toString());
                     render();
                 })
                 .show();

@@ -17,6 +17,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -131,6 +132,38 @@ public abstract class WebViewActivity extends Activity {
         return b;
     }
 
+    /** Cari email akaun: cuba API akaun dahulu, kemudian teks halaman. */
+    private static final String DETECT_EMAIL_JS =
+            "(async function(){try{"
+            + "var e=null;"
+            + "var paths=['/api/account','/api/auth/current_account','/api/me','/api/console/account'];"
+            + "for(var i=0;i<paths.length&&!e;i++){try{"
+            + "var r=await fetch(paths[i],{credentials:'include'});"
+            + "if(r.ok){var t=await r.text();"
+            + "var m=t.match(/\\\"email(?:_address)?\\\"\\s*:\\s*\\\"([^\\\"]+@[^\\\"]+)\\\"/);"
+            + "if(m)e=m[1];}}catch(x){}}"
+            + "if(!e){var all=((document.body&&document.body.innerText)||'').match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}/g)||[];"
+            + "for(var j=0;j<all.length;j++){if(!/@(anthropic|claude)\\.(com|ai)$/i.test(all[j])){e=all[j];break;}}}"
+            + "if(e&&window.AnuarBridge)AnuarBridge.setEmail(e);"
+            + "}catch(err){}})();";
+
+    /** Dipanggil oleh JS bila email dijumpai. Hanya diterima dari laman Claude/Anthropic. */
+    private class Bridge {
+        @JavascriptInterface
+        public void setEmail(String email) {
+            runOnUiThread(() -> {
+                String url = web.getUrl();
+                String host = url == null ? null : Uri.parse(url).getHost();
+                if (host == null || !isInternal(host.toLowerCase()) || host.contains("stripe")
+                        || host.contains("cloudflare")) return;
+                if (email == null || !email.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) return;
+                if (!email.equals(Accounts.email(WebViewActivity.this, acc()))) {
+                    Accounts.setEmail(WebViewActivity.this, acc(), email);
+                }
+            });
+        }
+    }
+
     private void setupWebView() {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -141,6 +174,8 @@ public abstract class WebViewActivity extends Activity {
         s.setDisplayZoomControls(false);
         s.setSupportMultipleWindows(false);
         s.setJavaScriptCanOpenWindowsAutomatically(true);
+
+        web.addJavascriptInterface(new Bridge(), "AnuarBridge");
 
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
@@ -155,6 +190,12 @@ public abstract class WebViewActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 CookieManager.getInstance().flush();
+                Uri u = Uri.parse(url);
+                if (u.getHost() != null && isInternal(u.getHost().toLowerCase())) {
+                    view.evaluateJavascript(DETECT_EMAIL_JS, null);
+                    // Dashboard dimuat secara dinamik; cuba sekali lagi selepas 4 saat
+                    view.postDelayed(() -> view.evaluateJavascript(DETECT_EMAIL_JS, null), 4000);
+                }
             }
         });
 
@@ -277,6 +318,7 @@ public abstract class WebViewActivity extends Activity {
                         WebStorage.getInstance().deleteAllData();
                         web.clearCache(true);
                         web.clearHistory();
+                        Accounts.setEmail(this, acc(), null);
                         web.loadUrl(Accounts.HOME);
                         toast("Data akaun dipadam");
                     });
