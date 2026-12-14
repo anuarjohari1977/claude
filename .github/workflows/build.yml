@@ -35,7 +35,12 @@ jobs:
         env:
           KS_PASS: ${{ secrets.KS_PASS }}
           KS_ALIAS: ${{ secrets.KS_ALIAS }}
-        run: gradle assembleRelease --no-daemon
+        run: |
+          for i in 1 2 3; do
+            gradle assembleRelease --no-daemon --refresh-dependencies && exit 0
+            echo "Cubaan $i gagal, tunggu 30s..."; sleep 30
+          done
+          exit 1
 
       - name: Rename APK
         run: cp app/build/outputs/apk/release/app-release.apk AnuarAPI.apk
