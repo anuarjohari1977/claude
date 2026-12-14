@@ -38,18 +38,18 @@ jobs:
         run: gradle assembleRelease --no-daemon
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk AnuarConsole.apk
+        run: cp app/build/outputs/apk/release/app-release.apk AnuarAPI.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: AnuarConsole-APK
-          path: AnuarConsole.apk
+          name: AnuarAPI-APK
+          path: AnuarAPI.apk
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: anuar-console-build-${{ github.run_number }}
-          name: ANUAR CONSOLE build ${{ github.run_number }}
-          body: "APK ANUAR CONSOLE (WebView platform.claude.com, 2 akaun), dibina daripada commit ${{ github.sha }}."
-          files: AnuarConsole.apk
+          tag_name: anuar-api-build-${{ github.run_number }}
+          name: ANUAR API build ${{ github.run_number }}
+          body: "APK ANUAR API (WebView platform.claude.com, 2 akaun), dibina daripada commit ${{ github.sha }}."
+          files: AnuarAPI.apk
           make_latest: false

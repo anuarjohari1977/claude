@@ -48,7 +48,7 @@ public class MainActivity extends Activity {
     private void render() {
         list.removeAllViews();
 
-        TextView title = text("ANUAR CONSOLE", 26, Accounts.TEXT, true);
+        TextView title = text("ANUAR API", 26, Accounts.TEXT, true);
         title.setLetterSpacing(0.08f);
         list.addView(title);
 
