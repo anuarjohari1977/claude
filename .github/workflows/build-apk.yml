@@ -2,7 +2,7 @@ name: Bina APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ sla-isd-android ]
   workflow_dispatch:
 
 jobs:
