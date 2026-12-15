@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SLA ISD</string>
+    <string name="settings_title">Tetapan App</string>
+    <string name="settings_info">Untuk data Masterlist terkini dan dokumen PDF, isi URL Web App Google Apps Script (isd-dokumen-apps-script.gs) dan kuncinya, sama seperti laman web. Jika dibiarkan kosong, app memaparkan salinan data yang dibungkus bersama app.</string>
+    <string name="settings_url">URL Web App Apps Script</string>
+    <string name="settings_key">Kunci (KUNCI dalam skrip)</string>
+    <string name="settings_save">Simpan</string>
+    <string name="settings_later">Kemudian</string>
+    <string name="settings_reload">Muat semula</string>
+    <string name="settings_bad_url">URL mesti bermula dengan https://</string>
+    <string name="settings_saved">Tetapan disimpan. Data dimuat semula dari Google Drive.</string>
+    <string name="settings_saved_offline">Tetapan disimpan. App menggunakan salinan data terbenam.</string>
+    <string name="cancel">Batal</string>
+    <string name="ok">OK</string>
+    <string name="open">Buka</string>
+    <string name="saved_title">Fail disimpan</string>
+    <string name="saved_msg">%1$s\n\nLokasi: %2$s</string>
+    <string name="no_viewer">Tiada app untuk membuka fail ini.</string>
+    <string name="pick_file">Pilih fail</string>
+    <string name="no_picker">Tiada app pemilih fail pada peranti ini.</string>
+    <string name="back_again">Tekan Kembali sekali lagi untuk keluar</string>
+</resources>

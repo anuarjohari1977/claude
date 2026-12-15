@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nilai lalai sambungan Google Drive (Apps Script Web App).
+     Isi di sini supaya APK siap disambung tanpa perlu isi dalam Tetapan App.
+     Pengguna masih boleh menukarnya melalui butang "Tetapan App". -->
+<resources>
+    <string name="default_script_url" translatable="false"></string>
+    <string name="default_script_key" translatable="false"></string>
+</resources>

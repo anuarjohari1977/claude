@@ -1,0 +1,46 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Tandatangan release (pilihan): tetapkan pembolehubah persekitaran ini, contohnya dalam GitHub Secrets.
+def ks = System.getenv('SLA_KEYSTORE_FILE')
+
+android {
+    namespace 'com.fhsb.slaisd'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.fhsb.slaisd'
+        minSdk 29          // Android 10 ke atas
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+
+    signingConfigs {
+        if (ks) {
+            release {
+                storeFile file(ks)
+                storePassword System.getenv('SLA_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('SLA_KEY_ALIAS')
+                keyPassword System.getenv('SLA_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig ks ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+}
