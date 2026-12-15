@@ -3,7 +3,11 @@ name: Bina APK
 on:
   push:
     branches: [ sla-isd-android ]
+    paths-ignore: [ 'apk/**' ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -45,3 +49,13 @@ jobs:
         with:
           name: SLA-ISD-apk
           path: out/SLA-ISD.apk
+
+      - name: Simpan APK dalam cabang (folder apk/)
+        run: |
+          mkdir -p apk
+          cp out/SLA-ISD.apk apk/SLA-ISD.apk
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apk/SLA-ISD.apk
+          git commit -m "APK terkini (${GITHUB_SHA::7}) [skip ci]" || exit 0
+          git push
