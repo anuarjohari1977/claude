@@ -4,7 +4,6 @@ import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -12,9 +11,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
-import android.provider.MediaStore
 import android.text.InputType
-import android.util.Base64
 import android.view.Menu
 import android.view.MenuItem
 import android.webkit.CookieManager
@@ -30,14 +27,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -48,8 +40,11 @@ class MainActivity : AppCompatActivity() {
         const val HOME = "https://isd.moe.gov.my/"
         const val HOME_VIEW = "https://isd.moe.gov.my/ui/home?view_type=my_view"
         const val MAX_PAGES = 30
-        const val DEFAULT_BOX = "https://box.fhsbatwork.com.my/s/ePDe5kdfxjdkeai"
-        const val DEFAULT_MODEL = "claude-sonnet-5-5"
+        // nama dalaman, label, regex teks pautan di Home
+        val LISTS = listOf(
+            Triple("pending", "Pending Requests", "^pending requests?\\b"),
+            Triple("overdue", "Requests Overdue", "^requests overdue\\b")
+        )
     }
 
     private lateinit var web: WebView
@@ -58,22 +53,19 @@ class MainActivity : AppCompatActivity() {
 
     private var loginTried = false
     private var syncing = false
+    private var listIdx = 0
     private var pageCount = 0
     private var noNewCount = 0
-    private var openRetry = 0
+    private var openTries = 0
     private var afterLoad: (() -> Unit)? = null
     @Volatile private var onDetails: ((String) -> Unit)? = null
     private var headers: List<String> = emptyList()
     private val rows = LinkedHashMap<String, List<String>>()
+    private val needAll = LinkedHashSet<String>()
+    private val summary = mutableListOf<String>()
+    private val idRx = Regex("^\\d{4,8}$")
 
-    private val prefs by lazy {
-        val key = MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
-        EncryptedSharedPreferences.create(
-            this, "isd_cred", key,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    }
+    private val prefs by lazy { Prefs.get(this) }
 
     inner class Bridge {
         @JavascriptInterface
@@ -134,31 +126,38 @@ class MainActivity : AppCompatActivity() {
 
         if (!hasCreds()) showAccountDialog()
         web.loadUrl(HOME)
-        handleOpen(intent)
+        handleIntent(intent)
         CrashLog.showIfAny(this)
         Updater.check(this, manual = false)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleOpen(intent)
+        handleIntent(intent)
     }
 
-    private fun handleOpen(i: Intent?) {
-        val id = i?.getStringExtra("open") ?: return
-        startActivity(Intent(this, DetailActivity::class.java).putExtra("id", id))
+    private fun handleIntent(i: Intent?) {
+        if (i?.getBooleanExtra("sync", false) == true) {
+            i.removeExtra("sync")
+            handler.postDelayed({ startSync() }, 1500)
+        }
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menu.add(0, 1, 0, "Semak kemas kini")
-        menu.add(0, 2, 1, "Padam data simpanan")
+        menu.add(0, 3, 1, "Simpan semula dataset CSV")
+        menu.add(0, 2, 2, "Padam data simpanan")
         return true
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
             1 -> Updater.check(this, manual = true)
-            2 -> AlertDialog.Builder(this).setMessage("Padam semua rekod tiket yang disimpan dalam app?")
+            3 -> Thread {
+                val r = Dataset.saveAll(this, Store.load(this))
+                toast("Dataset disimpan di Download/ANUAR ISD • Box: " + if (r == "OK") "✔" else "✘ $r")
+            }.start()
+            2 -> AlertDialog.Builder(this).setMessage("Padam semua rekod tiket dan update yang disimpan dalam app?")
                 .setPositiveButton("Padam") { _, _ -> Store.clear(this); toast("Data dipadam") }
                 .setNegativeButton("Batal", null).show()
         }
@@ -170,7 +169,7 @@ class MainActivity : AppCompatActivity() {
         if (web.canGoBack()) web.goBack() else super.onBackPressed()
     }
 
-    // ---------------- Akaun ----------------
+    // ---------------- Tetapan ----------------
 
     private fun hasCreds() = !prefs.getString("u", "").isNullOrEmpty() && !prefs.getString("p", "").isNullOrEmpty()
 
@@ -187,10 +186,10 @@ class MainActivity : AppCompatActivity() {
         val u = EditText(this).apply { hint = "Username"; setText(prefs.getString("u", "")) }
         val p = pwField("Password", prefs.getString("p", ""))
         val d = EditText(this).apply { hint = "Domain (cth: KPM)"; setText(prefs.getString("d", "KPM")) }
-        val bx = EditText(this).apply { hint = "Link folder Box"; setText(prefs.getString("box", DEFAULT_BOX)) }
+        val bx = EditText(this).apply { hint = "Link folder Box"; setText(prefs.getString("box", Prefs.DEFAULT_BOX)) }
         val bp = pwField("Password link Box (jika ada)", prefs.getString("boxpw", ""))
         val ak = pwField("Claude API key (sk-ant-…)", prefs.getString("apikey", ""))
-        val md = EditText(this).apply { hint = "Model"; setText(prefs.getString("model", DEFAULT_MODEL)) }
+        val md = EditText(this).apply { hint = "Model"; setText(prefs.getString("model", Prefs.DEFAULT_MODEL)) }
         box.addView(label("Akaun ISD")); box.addView(u); box.addView(p); box.addView(d)
         box.addView(label("Box FHSB")); box.addView(bx); box.addView(bp)
         box.addView(label("Claude API")); box.addView(ak); box.addView(md)
@@ -201,10 +200,10 @@ class MainActivity : AppCompatActivity() {
                 prefs.edit().putString("u", u.text.toString().trim())
                     .putString("p", p.text.toString())
                     .putString("d", d.text.toString().trim().ifEmpty { "KPM" })
-                    .putString("box", bx.text.toString().trim().ifEmpty { DEFAULT_BOX })
+                    .putString("box", bx.text.toString().trim().ifEmpty { Prefs.DEFAULT_BOX })
                     .putString("boxpw", bp.text.toString())
                     .putString("apikey", ak.text.toString().trim())
-                    .putString("model", md.text.toString().trim().ifEmpty { DEFAULT_MODEL }).apply()
+                    .putString("model", md.text.toString().trim().ifEmpty { Prefs.DEFAULT_MODEL }).apply()
                 loginTried = false
                 web.loadUrl(HOME)
             }
@@ -247,22 +246,6 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- Skrip halaman ----------------
 
-    private val openPendingJs = """
-(function(){
- function vis(e){return !!(e.offsetWidth||e.offsetHeight||e.getClientRects().length);}
- var bt=document.body.innerText||'';
- if(/my pending requests/i.test(bt) && /\d+\s*-\s*\d+\s*of\s*\d+/i.test(bt)) return 'OPEN';
- var best=null,bestN=1e9;
- document.querySelectorAll('a,span,div,li,td,p,label').forEach(function(e){
-  if(!vis(e)) return; var t=(e.innerText||'').replace(/\s+/g,' ').trim();
-  if(/^pending requests?\b/i.test(t) && t.length<40){ var n=e.querySelectorAll('*').length; if(n<bestN){best=e;bestN=n;} } });
- if(!best) return 'NOTFOUND';
- best.scrollIntoView({block:'center'});
- best.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window}));
- return 'CLICKED';
-})();"""
-
-    // Fungsi asas: cari juga dalam iframe (same-origin)
     private val PRE = """
  function vis(e){try{return !!(e.offsetWidth||e.offsetHeight||e.getClientRects().length);}catch(x){return false;}}
  function cls(e){return (typeof e.className=='string')?e.className:((e.getAttribute&&e.getAttribute('class'))||'');}
@@ -281,23 +264,23 @@ class MainActivity : AppCompatActivity() {
 (function(){ try{
 $PRE
  var D=docs(), h=[], rows=[], diag=[];
- // Cara 1: <table>
+ // Cara 1: <table> — hanya sel terus (r.cells), abaikan baris yang ada jadual bersarang
  var best=null,bestN=0,bestDoc=null;
  D.forEach(function(d){ d.querySelectorAll('table').forEach(function(t){ if(!vis(t)) return;
-  var n=0; t.querySelectorAll('tr').forEach(function(r){ if(r.querySelector('td')) n++; });
+  var n=0; for(var i=0;i<t.rows.length;i++){ var r=t.rows[i]; if(r.cells.length>=3 && r.querySelector('td') && !r.querySelector('table')) n++; }
   if(n>bestN){best=t;bestN=n;bestDoc=d;} }); });
  if(best){
-  best.querySelectorAll('tr').forEach(function(r){ var tds=r.querySelectorAll('td'); if(!tds.length) return;
-   var a=[]; tds.forEach(function(td){a.push(txt(td));}); rows.push(a); });
-  var cols=rows.length?rows[0].length:0, th=best.querySelectorAll('th');
-  if(!th.length || Math.abs(th.length-cols)>1){
-   var cand=null; bestDoc.querySelectorAll('table').forEach(function(t){ var x=t.querySelectorAll('th');
-    if(vis(t) && x.length && Math.abs(x.length-cols)<=1 && (!cand||x.length>cand.length)) cand=x; });
-   if(cand) th=cand;
-  }
-  th.forEach(function(x){h.push(txt(x));});
+  for(var i=0;i<best.rows.length;i++){ var r=best.rows[i]; if(r.cells.length<3||r.querySelector('table')) continue;
+   var isH=r.cells[0].tagName=='TH'||(r.parentElement&&r.parentElement.tagName=='THEAD');
+   var a=[]; for(var j=0;j<r.cells.length;j++) a.push(txt(r.cells[j]));
+   if(isH){ if(!h.length) h=a; } else rows.push(a); }
+  if(!h.length){ var cols=rows.length?rows[0].length:0;
+   bestDoc.querySelectorAll('table').forEach(function(t){ if(h.length||!vis(t)||t.querySelector('table')) return;
+    for(var i=0;i<t.rows.length;i++){ var r=t.rows[i];
+     if(r.cells.length && (r.cells[0].tagName=='TH'||(r.parentElement&&r.parentElement.tagName=='THEAD')) && Math.abs(r.cells.length-cols)<=1){
+      for(var j=0;j<r.cells.length;j++) h.push(txt(r.cells[j])); break; } } }); }
  }
- // Cara 2: grid berasaskan div — cari sel ID (nombor 5-8 digit) dan naik ke baris
+ // Cara 2: grid div — cari sel ID dan naik ke baris
  if(!rows.length){
   D.forEach(function(d){
    var seenRow=new Set();
@@ -307,21 +290,27 @@ $PRE
     if(!r){ r=e; var up=0; while(r.parentElement && up<8){ r=r.parentElement; up++; if(r.children.length>=4) break; } }
     if(!r||seenRow.has(r)||r.children.length<3) return; seenRow.add(r);
     var a=[]; Array.prototype.forEach.call(r.children,function(c){a.push(txt(c));}); rows.push(a);
-    if(!h.length){
-     var p=r.parentElement, hdr=null;
-     d.querySelectorAll('th,[role=columnheader],div,span').forEach(function(x){
-      if(hdr||!vis(x)||!leaf(x)) return; if(!/^subject$/i.test((x.textContent||'').trim())) return;
-      var y=x; for(var k=0;k<8&&y.parentElement;k++){ y=y.parentElement; if(y.children.length>=4 && /requester/i.test(y.textContent||'')){hdr=y;break;} } });
-     if(hdr) Array.prototype.forEach.call(hdr.children,function(c){h.push(txt(c));});
-    }
    });
   });
  }
  var bodyTxt=D.map(function(d){return d.body?d.body.innerText:''}).join('\n');
  var m=bodyTxt.match(/(\d+)\s*-\s*(\d+)\s*of\s*(\d+)/i);
- D.forEach(function(d,i){ diag.push('doc'+i+': table='+d.querySelectorAll('table').length+' td='+d.querySelectorAll('td').length+' iframe='+d.querySelectorAll('iframe').length+' row='+d.querySelectorAll('[role=row]').length); });
+ D.forEach(function(d,i){ diag.push('doc'+i+': table='+d.querySelectorAll('table').length+' td='+d.querySelectorAll('td').length+' iframe='+d.querySelectorAll('iframe').length); });
  return JSON.stringify({h:h,r:rows,end:m?parseInt(m[2]):0,total:m?parseInt(m[3]):0,diag:diag.join(' | ')});
  }catch(err){ return JSON.stringify({h:[],r:[],end:0,total:0,diag:'JS error: '+err.message}); }
+})();"""
+
+    private fun openListJs(rx: String) = """
+(function(){
+ function vis(e){return !!(e.offsetWidth||e.offsetHeight||e.getClientRects().length);}
+ var re=new RegExp(${q(rx)},'i'), best=null,bestN=1e9;
+ document.querySelectorAll('a,span,div,li,td,p,label').forEach(function(e){
+  if(!vis(e)) return; var t=(e.innerText||'').replace(/\s+/g,' ').trim();
+  if(re.test(t) && t.length<40){ var n=e.querySelectorAll('*').length; if(n<bestN){best=e;bestN=n;} } });
+ if(!best) return 'NOTFOUND';
+ best.scrollIntoView({block:'center'});
+ best.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window}));
+ return 'CLICKED';
 })();"""
 
     private val nextJs = """
@@ -349,6 +338,7 @@ $PRE
  }catch(err){ return 'ERR '+err.message; }
 })();"""
 
+
     private fun detailsJs(ids: List<String>) = """
 (async function(ids){
  var ck=(document.cookie.match(/sdpcsrfcookie=([^;]+)/)||[])[1]||'';
@@ -373,30 +363,40 @@ $PRE
  AnuarBridge.details(JSON.stringify(out));
 })(${JSONArray(ids)});"""
 
-    // ---------------- Proses salin ----------------
+
+    // ---------------- Proses salin (Pending + Overdue) ----------------
 
     private fun startSync() {
         if (syncing) return
         if (!hasCreds()) { showAccountDialog(); return }
-        syncing = true; pageCount = 0; noNewCount = 0; openRetry = 0
-        rows.clear(); headers = emptyList()
-        openPending()
+        syncing = true; listIdx = 0
+        needAll.clear(); summary.clear()
+        syncNextList()
     }
 
-    private fun openPending() {
-        setStatus("Membuka Pending Requests…")
-        web.evaluateJavascript(openPendingJs) { r ->
+    private fun label() = LISTS[listIdx].second
+
+    private fun syncNextList() {
+        if (listIdx >= LISTS.size) { afterAll(); return }
+        rows.clear(); headers = emptyList(); pageCount = 0; noNewCount = 0; openTries = 0
+        setStatus("Membuka ${label()}…")
+        afterLoad = { handler.postDelayed({ clickList() }, 3000) }
+        web.loadUrl(HOME_VIEW)
+    }
+
+    private fun clickList() {
+        web.evaluateJavascript(openListJs(LISTS[listIdx].third)) { r ->
             when {
                 r?.contains("CLICKED") == true -> handler.postDelayed({ waitTable(0) }, 2500)
-                r?.contains("OPEN") == true -> waitTable(0)
-                openRetry == 0 -> {
-                    openRetry++
-                    afterLoad = { handler.postDelayed({ openPending() }, 3500) }
-                    web.loadUrl(HOME_VIEW)
-                }
-                else -> waitTable(0)
+                openTries < 6 -> { openTries++; handler.postDelayed({ clickList() }, 1500) }
+                else -> skipList("${label()} tak dijumpai di Home")
             }
         }
+    }
+
+    private fun skipList(msg: String) {
+        toast(msg); summary += "${label()}: gagal"
+        listIdx++; syncNextList()
     }
 
     private fun parseJs(raw: String?): JSONObject? = try {
@@ -410,8 +410,8 @@ $PRE
             val total = o?.optInt("total") ?: 0
             when {
                 o != null && nr > 0 && (total > 0 || n >= 6) -> { absorb(o); continuePaging(o) }
-                n < 15 -> { setStatus("Menunggu senarai… (${n + 1})"); handler.postDelayed({ waitTable(n + 1) }, 1000) }
-                else -> fail("Senarai tak dijumpai. [${o?.optString("diag") ?: "tiada respons JS"}]")
+                n < 15 -> { setStatus("${label()}: menunggu senarai… (${n + 1})"); handler.postDelayed({ waitTable(n + 1) }, 1000) }
+                else -> skipList("${label()}: senarai tak dijumpai [${o?.optString("diag") ?: "-"}]")
             }
         }
     }
@@ -423,8 +423,7 @@ $PRE
         var added = 0
         if (r != null) for (i in 0 until r.length()) {
             val a = r.getJSONArray(i); val cells = (0 until a.length()).map { a.getString(it) }
-            if (cells.all { it.isBlank() }) continue
-            val key = rowKey(cells)
+            val key = rowKey(cells) ?: continue
             if (!rows.containsKey(key)) { rows[key] = cells; added++ }
         }
         pageCount++
@@ -433,63 +432,66 @@ $PRE
 
     private fun continuePaging(o: JSONObject) {
         val end = o.optInt("end"); val total = o.optInt("total")
-        setStatus("Salin ${rows.size}" + (if (total > 0) " / $total" else "") + " rekod…")
+        setStatus("${label()}: ${rows.size}" + (if (total > 0) " / $total" else "") + " tiket…")
         val more = total > 0 && end < total && rows.size < total
         if (more && pageCount < MAX_PAGES && noNewCount < 2) {
             web.evaluateJavascript(nextJs) { n ->
                 if (n?.contains("CLICKED") == true) handler.postDelayed({
                     web.evaluateJavascript(scrapeJs) { raw ->
                         val p = parseJs(raw)
-                        if (p == null) afterScrape() else { absorb(p); continuePaging(p) }
+                        if (p == null) finishList() else { absorb(p); continuePaging(p) }
                     }
                 }, 3000)
-                else afterScrape()
+                else finishList()
             }
-        } else afterScrape()
+        } else finishList()
     }
 
-    private fun rowKey(c: List<String>): String {
+    /** ID tiket mesti nombor — baris lain (skrip, penapis tarikh) dibuang. */
+    private fun rowKey(c: List<String>): String? {
         val idIdx = headers.indexOfFirst { it.trim().equals("ID", true) }
-        if (idIdx in c.indices && c[idIdx].isNotBlank()) return c[idIdx].trim()
-        c.firstOrNull { Regex("^\\d{4,}$").matches(it.trim()) }?.let { return it.trim() }
-        return c.joinToString("|")
+        if (idIdx in c.indices && idRx.matches(c[idIdx].trim())) return c[idIdx].trim()
+        return c.firstOrNull { idRx.matches(it.trim()) }?.trim()
     }
 
-    private fun fail(msg: String) { syncing = false; setStatus(msg); toast(msg) }
-
-    private fun afterScrape() {
-        // Buang baris bukan tiket (cth: kod skrip halaman) — ID mesti nombor
-        val idRx = Regex("^\\d{4,8}$")
-        rows.keys.filterNot { idRx.matches(it) }.forEach { rows.remove(it) }
-        if (rows.isEmpty()) { fail("Tiada data tiket dijumpai"); return }
-        val width = maxOf(headers.size, rows.values.maxOf { it.size })
-        val keep = (0 until width).filter { i -> rows.values.any { it.getOrNull(i)?.isNotBlank() == true } }
-        val head = keep.map { headers.getOrNull(it)?.ifBlank { "Col${it + 1}" } ?: "Col${it + 1}" }
-
+    private fun finishList() {
+        val name = LISTS[listIdx].first
         val now = System.currentTimeMillis()
         val store = Store.load(this)
         val recs = store.getJSONObject("records")
-        val current = JSONArray()
-        val seen = HashSet<String>()
-        for ((key, r) in rows) {
-            if (!seen.add(key)) continue // elak duplicate
-            val cols = JSONObject()
-            keep.forEachIndexed { i, c -> cols.put(head[i], (r.getOrNull(c) ?: "").take(300)) }
-            val rec = recs.optJSONObject(key) ?: JSONObject().put("first", now)
-            rec.put("id", key).put("cols", cols).put("last", now)
-            recs.put(key, rec)
-            current.put(key)
+        val ids = JSONArray()
+        if (rows.isNotEmpty()) {
+            val width = maxOf(headers.size, rows.values.maxOf { it.size })
+            val keep = (0 until width).filter { i -> rows.values.any { it.getOrNull(i)?.isNotBlank() == true } }
+            val head = keep.map { headers.getOrNull(it)?.ifBlank { "Col${it + 1}" } ?: "Col${it + 1}" }
+            for ((key, r) in rows) {
+                val cols = JSONObject()
+                keep.forEachIndexed { i, c -> cols.put(head[i], (r.getOrNull(c) ?: "").take(300)) }
+                val rec = recs.optJSONObject(key) ?: JSONObject().put("first", now)
+                rec.put("id", key).put("cols", cols).put("last", now)
+                recs.put(key, rec)
+                ids.put(key)
+                val neg = rec.optString("negeri")
+                if (neg.isEmpty() || (neg == "Lain-lain" && !rec.has("detail") && !rec.optBoolean("retried"))) needAll += key
+            }
+            store.put("cur_$name", ids)
         }
-        store.put("current", current).put("lastSync", now).put("headers", JSONArray(head))
         Store.save(this, store)
+        summary += "${label()}: ${ids.length()}"
+        listIdx++
+        syncNextList()
+    }
 
-        // Kelaskan tiket baru, dan cuba sekali lagi "Lain-lain" yang tiada butiran
-        val need = seen.filter {
-            val r = recs.getJSONObject(it)
-            r.optString("negeri").isEmpty() ||
-                (r.optString("negeri") == "Lain-lain" && !r.has("detail") && !r.optBoolean("retried"))
-        }
-        need.forEach { recs.getJSONObject(it).let { r -> if (r.optString("negeri") == "Lain-lain") r.put("retried", true) } }
+    private fun afterAll() {
+        val store = Store.load(this)
+        val recs = store.getJSONObject("records")
+        val union = LinkedHashSet<String>()
+        LISTS.forEach { (n, _, _) -> store.optJSONArray("cur_$n")?.let { a -> for (i in 0 until a.length()) union += a.getString(i) } }
+        store.put("current", JSONArray(union.toList())).put("lastSync", System.currentTimeMillis())
+        needAll.forEach { id -> recs.optJSONObject(id)?.let { if (it.optString("negeri") == "Lain-lain") it.put("retried", true) } }
+        Store.save(this, store)
+        if (union.isEmpty()) { syncing = false; setStatus("Tiada tiket dijumpai"); return }
+        val need = needAll.filter { it in union }
         if (need.isEmpty()) finalizeSync(store) else fetchDetails(need) { det -> classify(store, need, det) }
     }
 
@@ -512,7 +514,7 @@ $PRE
             toast("Masukkan Claude API key dalam Akaun untuk asingkan ikut negeri")
             finalizeSync(store); return
         }
-        val model = prefs.getString("model", DEFAULT_MODEL)?.ifBlank { DEFAULT_MODEL } ?: DEFAULT_MODEL
+        val model = prefs.getString("model", Prefs.DEFAULT_MODEL)?.ifBlank { Prefs.DEFAULT_MODEL } ?: Prefs.DEFAULT_MODEL
         setStatus("Claude mengasingkan ${ids.size} tiket ikut negeri…")
         Thread {
             val err = try {
@@ -543,30 +545,34 @@ $PRE
     private fun finalizeSync(store: JSONObject) {
         val recs = store.getJSONObject("records")
         val cur = store.getJSONArray("current")
-        val head = store.getJSONArray("headers").let { a -> (0 until a.length()).map { a.getString(it) } }
-        val outHead = listOf("ID", "Negeri", "Sekolah", "Daerah", "Isu") + head.filterNot { it.equals("ID", true) }
+        val pend = store.optJSONArray("cur_pending")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet()
+        val over = store.optJSONArray("cur_overdue")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet()
+        val outHead = listOf("ID", "Senarai", "Negeri", "Sekolah", "Daerah", "Isu", "Subjek", "Pemohon", "Due By", "Status ISD")
         val data = (0 until cur.length()).map { i ->
-            val r = recs.getJSONObject(cur.getString(i)); val c = r.getJSONObject("cols")
-            listOf(r.optString("id"), r.optString("negeri"), r.optString("sekolah"), r.optString("daerah"), r.optString("isu")) +
-                head.filterNot { it.equals("ID", true) }.map { c.optString(it) }
+            val id = cur.getString(i); val r = recs.getJSONObject(id); val c = r.optJSONObject("cols")
+            listOf(id, listOfNotNull(if (id in pend) "Pending" else null, if (id in over) "Overdue" else null).joinToString(" + "),
+                r.optString("negeri"), r.optString("sekolah"), r.optString("daerah"), r.optString("isu"),
+                Dataset.col(c, "SUBJECT"), Dataset.col(c, "REQUESTER"), Dataset.col(c, "DUE"), Dataset.col(c, "STATUS"))
         }
         val tsv = (listOf(outHead) + data).joinToString("\n") { it.joinToString("\t") { c -> c.replace("\t", " ") } }
-        val csv = (listOf(outHead) + data).joinToString("\r\n") { it.joinToString(",") { c -> "\"" + c.replace("\"", "\"\"") + "\"" } }
         try {
             if (tsv.length < 200_000)
-                (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ISD Pending", tsv))
+                (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ISD", tsv))
         } catch (e: Exception) { toast("Clipboard: ${e.message}") }
 
-        val name = "ISD_Pending_" + SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date()) + ".csv"
-        val bytes = ("﻿" + csv).toByteArray(Charsets.UTF_8)
-        saveCsv(name, bytes)
-        setStatus("Hantar CSV ke Box…")
+        val name = "ISD_Snapshot_" + SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date()) + ".csv"
+        val bytes = Dataset.csv(listOf(outHead) + data)
+        setStatus("Simpan dataset & hantar ke Box…")
         Thread {
-            val box = uploadToBox(name, bytes)
+            Dataset.writePublic(this, name, bytes)
+            var box = Box.upload(this, name, bytes, "text/csv")
+            val ds = Dataset.saveAll(this, store)
+            if (box == "OK") box = ds
             runOnUiThread {
                 syncing = false
-                setStatus("Siap: ${data.size} tiket" + if (box == "OK") " • Box ✔" else " • Box ✘ ($box)")
-                openResults(if (box == "OK") "Box ✔ $name" else "Box ✘ $box")
+                val s = summary.joinToString(" • ")
+                setStatus("Siap: $s" + if (box == "OK") " • Box ✔" else " • Box ✘ ($box)")
+                openResults("$s • " + if (box == "OK") "Box ✔" else "Box ✘ $box")
             }
         }.start()
     }
@@ -574,48 +580,6 @@ $PRE
     private fun openResults(note: String?) {
         startActivity(Intent(this, ResultActivity::class.java).putExtra("note", note))
     }
-
-    private fun uploadToBox(name: String, bytes: ByteArray): String {
-        val link = prefs.getString("box", DEFAULT_BOX)?.ifBlank { DEFAULT_BOX } ?: DEFAULT_BOX
-        val uri = Uri.parse(link)
-        val seg = uri.pathSegments
-        val token = seg.getOrNull(seg.indexOf("s") + 1) ?: return "link Box tak sah"
-        val base = "${uri.scheme}://${uri.host}" + (if (uri.port > 0) ":${uri.port}" else "")
-        val pw = prefs.getString("boxpw", "") ?: ""
-        val file = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
-        val tries = listOf(
-            "$base/public.php/webdav/$file" to "$token:$pw",
-            "$base/public.php/dav/files/$token/$file" to (if (pw.isNotEmpty()) "anonymous:$pw" else null)
-        )
-        var last = "ralat"
-        for ((url, cred) in tries) {
-            try {
-                val c = URL(url).openConnection() as HttpURLConnection
-                c.requestMethod = "PUT"; c.doOutput = true
-                c.connectTimeout = 15000; c.readTimeout = 30000
-                c.setRequestProperty("Content-Type", "text/csv")
-                c.setRequestProperty("X-Requested-With", "XMLHttpRequest")
-                if (cred != null) c.setRequestProperty("Authorization",
-                    "Basic " + Base64.encodeToString(cred.toByteArray(), Base64.NO_WRAP))
-                c.outputStream.use { it.write(bytes) }
-                val code = c.responseCode; c.disconnect()
-                if (code in 200..299) return "OK"
-                last = "HTTP $code"
-            } catch (e: Exception) { last = e.message ?: "ralat" }
-        }
-        return last
-    }
-
-    private fun saveCsv(name: String, bytes: ByteArray): Boolean = try {
-        val v = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, name)
-            put(MediaStore.Downloads.MIME_TYPE, "text/csv")
-            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-        }
-        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)!!
-        contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
-        true
-    } catch (e: Exception) { false }
 
     private fun setStatus(s: String) = runOnUiThread { status.text = s }
     private fun toast(s: String) = runOnUiThread { Toast.makeText(this, s, Toast.LENGTH_LONG).show() }
