@@ -128,6 +128,12 @@ class MainActivity : AppCompatActivity() {
         web.loadUrl(HOME)
         handleIntent(intent)
         CrashLog.showIfAny(this)
+        Updater.announceIfUpdated(this)
+        if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 5)
+    }
+
+    override fun onResume() {
+        super.onResume()
         Updater.check(this, manual = false)
     }
 
@@ -145,6 +151,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menu.add(0, 1, 0, "Semak kemas kini")
+        menu.add(0, 4, 0, "Auto-update").setCheckable(true).setChecked(Updater.autoOn(this))
         menu.add(0, 3, 1, "Simpan semula dataset CSV")
         menu.add(0, 2, 2, "Padam data simpanan")
         return true
@@ -153,6 +160,8 @@ class MainActivity : AppCompatActivity() {
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
             1 -> Updater.check(this, manual = true)
+            4 -> { val on = !Updater.autoOn(this); Updater.setAuto(this, on); item.isChecked = on
+                   toast("Auto-update " + if (on) "HIDUP" else "MATI") }
             3 -> Thread {
                 val r = Dataset.saveAll(this, Store.load(this))
                 toast("Dataset disimpan di Download/ANUAR ISD • Box: " + if (r == "OK") "✔" else "✘ $r")
