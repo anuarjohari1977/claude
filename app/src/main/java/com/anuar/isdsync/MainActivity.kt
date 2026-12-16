@@ -82,6 +82,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashLog.install(this)
         setContentView(R.layout.activity_main)
         supportActionBar?.subtitle = "v" + BuildConfig.VERSION_NAME
         web = findViewById(R.id.web)
@@ -134,6 +135,7 @@ class MainActivity : AppCompatActivity() {
         if (!hasCreds()) showAccountDialog()
         web.loadUrl(HOME)
         handleOpen(intent)
+        CrashLog.showIfAny(this)
         Updater.check(this, manual = false)
     }
 
@@ -144,7 +146,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleOpen(i: Intent?) {
         val id = i?.getStringExtra("open") ?: return
-        web.loadUrl("https://isd.moe.gov.my/ui/requests/$id/details")
+        startActivity(Intent(this, DetailActivity::class.java).putExtra("id", id))
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
@@ -352,9 +354,17 @@ $PRE
  var ck=(document.cookie.match(/sdpcsrfcookie=([^;]+)/)||[])[1]||'';
  var out={};
  function nm(o){return (o&&(o.name||o.display_value))||'';}
+ async function get(id){
+  var hs=[{'Accept':'application/vnd.manageengine.sdp.v3+json','X-ZCSRF-TOKEN':'sdpcsrfparam='+ck,'X-Requested-With':'XMLHttpRequest'},
+          {'Accept':'application/vnd.manageengine.sdp.v3+json','X-ZCSRF-TOKEN':ck,'X-Requested-With':'XMLHttpRequest'},
+          {'Accept':'application/json','X-Requested-With':'XMLHttpRequest'}];
+  for(var k=0;k<hs.length;k++){ try{
+   var u='/api/v3/requests/'+id+(k==2?'?sdpcsrfparam='+encodeURIComponent(ck):'');
+   var r=await fetch(u,{credentials:'include',headers:hs[k]}); if(r.ok){ var j=await r.json(); if(j&&j.request) return j.request; }
+  }catch(e){} }
+  return null; }
  async function one(id){ try{
-  var r=await fetch('/api/v3/requests/'+id,{credentials:'include',headers:{'Accept':'application/vnd.manageengine.sdp.v3+json','X-ZCSRF-TOKEN':'sdpcsrfparam='+ck,'X-Requested-With':'XMLHttpRequest'}});
-  if(!r.ok) return; var j=await r.json(); var q=j.request||{};
+  var q=await get(id); if(!q) return;
   var d=(q.description||'').replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim().slice(0,600);
   out[id]={subject:q.subject||'',site:nm(q.site),department:nm(q.department),group:nm(q.group),status:nm(q.status),
    category:nm(q.category),requester:nm(q.requester),created:nm(q.created_time),due:nm(q.due_by_time),description:d};
@@ -448,7 +458,10 @@ $PRE
     private fun fail(msg: String) { syncing = false; setStatus(msg); toast(msg) }
 
     private fun afterScrape() {
-        if (rows.isEmpty()) { fail("Tiada data dijumpai"); return }
+        // Buang baris bukan tiket (cth: kod skrip halaman) — ID mesti nombor
+        val idRx = Regex("^\\d{4,8}$")
+        rows.keys.filterNot { idRx.matches(it) }.forEach { rows.remove(it) }
+        if (rows.isEmpty()) { fail("Tiada data tiket dijumpai"); return }
         val width = maxOf(headers.size, rows.values.maxOf { it.size })
         val keep = (0 until width).filter { i -> rows.values.any { it.getOrNull(i)?.isNotBlank() == true } }
         val head = keep.map { headers.getOrNull(it)?.ifBlank { "Col${it + 1}" } ?: "Col${it + 1}" }
@@ -461,7 +474,7 @@ $PRE
         for ((key, r) in rows) {
             if (!seen.add(key)) continue // elak duplicate
             val cols = JSONObject()
-            keep.forEachIndexed { i, c -> cols.put(head[i], r.getOrNull(c) ?: "") }
+            keep.forEachIndexed { i, c -> cols.put(head[i], (r.getOrNull(c) ?: "").take(300)) }
             val rec = recs.optJSONObject(key) ?: JSONObject().put("first", now)
             rec.put("id", key).put("cols", cols).put("last", now)
             recs.put(key, rec)
@@ -470,7 +483,13 @@ $PRE
         store.put("current", current).put("lastSync", now).put("headers", JSONArray(head))
         Store.save(this, store)
 
-        val need = seen.filter { recs.getJSONObject(it).optString("negeri").isEmpty() }
+        // Kelaskan tiket baru, dan cuba sekali lagi "Lain-lain" yang tiada butiran
+        val need = seen.filter {
+            val r = recs.getJSONObject(it)
+            r.optString("negeri").isEmpty() ||
+                (r.optString("negeri") == "Lain-lain" && !r.has("detail") && !r.optBoolean("retried"))
+        }
+        need.forEach { recs.getJSONObject(it).let { r -> if (r.optString("negeri") == "Lain-lain") r.put("retried", true) } }
         if (need.isEmpty()) finalizeSync(store) else fetchDetails(need) { det -> classify(store, need, det) }
     }
 
@@ -533,7 +552,10 @@ $PRE
         }
         val tsv = (listOf(outHead) + data).joinToString("\n") { it.joinToString("\t") { c -> c.replace("\t", " ") } }
         val csv = (listOf(outHead) + data).joinToString("\r\n") { it.joinToString(",") { c -> "\"" + c.replace("\"", "\"\"") + "\"" } }
-        (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ISD Pending", tsv))
+        try {
+            if (tsv.length < 200_000)
+                (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ISD Pending", tsv))
+        } catch (e: Exception) { toast("Clipboard: ${e.message}") }
 
         val name = "ISD_Pending_" + SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date()) + ".csv"
         val bytes = ("﻿" + csv).toByteArray(Charsets.UTF_8)

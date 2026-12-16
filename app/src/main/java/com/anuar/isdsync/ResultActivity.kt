@@ -17,17 +17,30 @@ class ResultActivity : AppCompatActivity() {
     inner class Bridge {
         @JavascriptInterface
         fun open(id: String) {
-            startActivity(Intent(this@ResultActivity, MainActivity::class.java)
-                .putExtra("open", id)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
-            finish()
+            startActivity(Intent(this@ResultActivity, DetailActivity::class.java).putExtra("id", id))
         }
+        @JavascriptInterface
+        fun back() { runOnUiThread { finish() } }
+    }
+
+    private lateinit var web: WebView
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        // Tutup popup dulu; kalau tiada popup, kembali ke skrin sebelum
+        web.evaluateJavascript("closeModal()") { r -> if (r != "true") finish() }
+    }
+
+    override fun onOptionsItemSelected(item: android.view.MenuItem): Boolean {
+        if (item.itemId == android.R.id.home) { finish(); return true }
+        return super.onOptionsItemSelected(item)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = "Pending Requests"
-        val web = WebView(this)
+        supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        web = WebView(this)
         setContentView(web)
         web.settings.javaScriptEnabled = true
         web.addJavascriptInterface(Bridge(), "Android")
@@ -36,11 +49,13 @@ class ResultActivity : AppCompatActivity() {
         val recs = store.getJSONObject("records")
         val cur = store.getJSONArray("current")
         val data = JSONArray()
-        for (i in 0 until cur.length()) recs.optJSONObject(cur.getString(i))?.let { r ->
+        val idRx = Regex("^\\d{4,8}$")
+        for (i in 0 until cur.length()) recs.optJSONObject(cur.getString(i))?.takeIf { idRx.matches(it.optString("id")) }?.let { r ->
             data.put(JSONObject()
                 .put("id", r.optString("id")).put("negeri", r.optString("negeri"))
                 .put("sekolah", r.optString("sekolah")).put("daerah", r.optString("daerah"))
-                .put("isu", r.optString("isu")).put("cols", r.optJSONObject("cols") ?: JSONObject()))
+                .put("isu", r.optString("isu")).put("cols", r.optJSONObject("cols") ?: JSONObject())
+                .put("detail", r.optJSONObject("detail") ?: JSONObject()))
         }
         val last = store.optLong("lastSync")
         val meta = JSONObject()
@@ -75,12 +90,25 @@ input{display:block;width:calc(100% - 24px);margin:0 12px 6px;padding:10px;borde
 .sek{font-size:15px;margin:6px 0 2px}.isu{font-size:13px;color:#c8d6e8}
 .meta{font-size:12px;color:#7f97b5;margin-top:6px;line-height:1.5}
 .empty{text-align:center;color:#7f97b5;padding:40px}
+.cell{overflow-wrap:anywhere}
+.bk{display:inline-block;margin-bottom:8px;padding:6px 12px;border-radius:14px;background:#1a2d4a;color:#9fc6ee;font-size:13px}
+#modal{display:none;position:fixed;inset:0;background:rgba(3,8,18,.85);z-index:9;overflow-y:auto}
+.mbox{margin:24px 14px;background:#111c30;border:1px solid #2a5080;border-radius:16px;padding:16px;box-shadow:0 0 24px rgba(26,115,200,.35)}
+.mtop{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.mid{font-size:20px;color:#5fb0ff;font-weight:bold}
+.kv{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid #1c3557;font-size:13px}
+.k{flex:0 0 34%;color:#7f97b5;text-transform:uppercase;font-size:11px;padding-top:2px}
+.v{flex:1;overflow-wrap:anywhere}
+.btns{display:flex;gap:10px;margin-top:16px}
+.btn{flex:1;text-align:center;padding:12px;border-radius:10px;font-size:14px;font-weight:bold}
+.b1{background:#24324a;color:#cfe1f7}.b2{background:#1a73c8;color:#fff}
 </style></head><body>
-<header><h1>PENDING REQUESTS • ZON 3</h1><div class="sub" id="sub"></div></header>
+<header><span class="bk" onclick="Android.back()">← Kembali</span><h1>PENDING REQUESTS • ZON 3</h1><div class="sub" id="sub"></div></header>
 <div class="stats" id="stats"></div>
 <div class="tabs" id="tabs"></div>
 <input id="q" placeholder="Cari ID, sekolah, pemohon, isu…">
 <div id="list"></div>
+<div id="modal" onclick="if(event.target.id=='modal')closeModal()"><div class="mbox" id="mbox"></div></div>
 <script>
 const DATA=__DATA__, META=__META__;
 const STATES=['Perak','Putrajaya','Melaka','Negeri Sembilan','Lain-lain'];
@@ -99,13 +127,26 @@ function render(){
  const list=DATA.filter(d=>(cur=='Semua'||st(d)==cur)&&(!q||JSON.stringify(d).toLowerCase().indexOf(q)>=0));
  document.getElementById('list').innerHTML=list.length?list.map(d=>{
   const c=d.cols||{}, s=st(d), unk=!d.negeri;
-  return '<div class="card" style="border-left-color:'+CLR[s]+'" onclick="Android.open(\''+esc(d.id)+'\')">'+
+  return '<div class="card cell" style="border-left-color:'+CLR[s]+'" onclick="showModal(\''+esc(d.id)+'\')">'+
    '<div class="row"><span class="id">#'+esc(d.id)+'</span><span class="chip" style="background:'+CLR[s]+'">'+(unk?'Belum dikelaskan':s)+'</span></div>'+
    '<div class="sek">'+esc(d.sekolah||col(c,'SUBJECT'))+'</div>'+
    (d.isu?'<div class="isu">'+esc(d.isu)+'</div>':'')+
    '<div class="meta">'+(d.daerah?'📍 '+esc(d.daerah)+'<br>':'')+'👤 '+esc(col(c,'REQUESTER'))+'<br>⏰ Due: '+esc(col(c,'DUE'))+'</div></div>'
  }).join(''):'<div class="empty">Tiada tiket</div>';
 }
+function kv(k,v){return v?'<div class="kv"><div class="k">'+esc(k)+'</div><div class="v">'+esc(v)+'</div></div>':''}
+function showModal(id){
+ const d=DATA.find(x=>x.id==id); if(!d) return;
+ const s=st(d), c=d.cols||{}, t=d.detail||{};
+ let h='<div class="mtop"><span class="mid">#'+esc(d.id)+'</span><span class="chip" style="background:'+CLR[s]+'">'+(d.negeri?s:'Belum dikelaskan')+'</span></div>';
+ h+=kv('Sekolah / Pejabat',d.sekolah)+kv('Daerah',d.daerah)+kv('Isu',d.isu);
+ for(const k in c){ if(k.toUpperCase()!='ID') h+=kv(k,c[k]); }
+ h+=kv('Site',t.site)+kv('Jabatan',t.department)+kv('Kumpulan',t.group)+kv('Kategori',t.category)+kv('Status',t.status)+kv('Dicipta',t.created)+kv('Penerangan',t.description);
+ h+='<div class="btns"><div class="btn b1" onclick="closeModal()">← Kembali</div><div class="btn b2" onclick="Android.open(\''+esc(d.id)+'\')">Buka dalam ISD</div></div>';
+ document.getElementById('mbox').innerHTML=h;
+ document.getElementById('modal').style.display='block';
+}
+function closeModal(){const m=document.getElementById('modal'); if(m.style.display=='block'){m.style.display='none';return true} return false}
 document.getElementById('q').oninput=render;
 render();
 </script></body></html>"""
