@@ -97,6 +97,14 @@ td.OPEN{color:#ff6b6b;font-weight:bold}td.CLOSE{color:#6ee68a;font-weight:bold}
 .ntc b{font-size:15px}.ntc .sm{font-size:11px;color:#7f97b5;margin-top:6px}
 .off{background:#4a3a0a;color:#ffd166;font-size:12px;padding:8px 12px;margin:10px 12px;border-radius:10px}
 .load{text-align:center;color:#8fb3d9;padding:60px 20px}
+.cb{display:flex;gap:10px;align-items:flex-start}.cl{flex:1;min-width:0}
+.late{flex:none;min-width:84px;text-align:center;border-radius:12px;padding:8px 6px;margin-top:6px;border:2px solid}
+.late b{display:block;font-size:24px;line-height:1.1}.late small{display:block;font-size:10.5px;margin-top:2px}
+.late.over{border-color:#ff3b3b;background:#2a0f12;color:#ff6b6b}
+.late.soon{border-color:#f5b324;background:#2a220c;color:#ffd166}
+.late.done{border-color:#2ecc55;background:#0f2a17;color:#6ee68a}
+#topbtn{position:fixed;right:16px;bottom:20px;z-index:8;background:#1a73c8;color:#fff;border-radius:26px;padding:12px 16px;font-weight:bold;font-size:14px;box-shadow:0 4px 16px rgba(0,0,0,.5);display:none}
+.backbar{padding:12px 12px 0}
 </style></head><body>
 <header>
  <div class="hrow"><h1>ANUAR ISD</h1><span class="me" id="me" onclick="openM('pinM')"></span></div>
@@ -118,6 +126,7 @@ td.OPEN{color:#ff6b6b;font-weight:bold}td.CLOSE{color:#6ee68a;font-weight:bold}
 <div class="view" id="v_u"></div>
 <div class="view" id="v_n"></div>
 
+<div id="topbtn" onclick="toMenu()">⬆ Menu</div>
 <div class="modal" id="modal" onclick="if(event.target.id=='modal')closeModal()"><div class="mbox" id="mbox"></div></div>
 <div class="modal" id="pinM" onclick="if(event.target.id=='pinM')closeM('pinM')"><div class="mbox">
  <div class="mid" id="pinName"></div><div class="us" id="pinRole"></div>
@@ -143,6 +152,16 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;',
 function st(d){return ALLST.indexOf(d.negeri)>=0?d.negeri:'Lain-lain'}
 function wsb(s){return '<span class="ws '+s+'"><i></i>'+(s=='CLOSE'?'CLOSE':'OPEN')+'</span>'}
 function openM(id){el(id).style.display='block'}
+function toMenu(){ if(el('modal').style.display=='block'){closeModal()} window.scrollTo({top:0,behavior:'smooth'}) }
+window.addEventListener('scroll',()=>{el('topbtn').style.display=window.scrollY>250?'block':'none'});
+function back(){return '<div class="backbar"><span class="hb" onclick="show(\'t\')">← Kembali ke Tiket</span> <span class="hb" onclick="toMenu()">⬆ Menu atas</span></div>'}
+function parseD0(s){const m=(s||'').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m?new Date(+m[3],+m[2]-1,+m[1]):null}
+function lateDays(d){const dd=parseD0(col(d.cols,'DUE')); if(!dd) return null; const t=new Date(); t.setHours(0,0,0,0); return Math.floor((t-dd)/864e5)}
+function lateBox(d){const n=lateDays(d); if(n==null) return '';
+ if(d.ws=='CLOSE') return '<div class="late done"><b>✔</b><small>Selesai</small></div>';
+ if(n>0) return '<div class="late over"><b>'+n+'</b><small>hari lewat</small></div>';
+ if(n==0) return '<div class="late soon"><b>0</b><small>due hari ini</small></div>';
+ return '<div class="late soon"><b>'+(-n)+'</b><small>hari lagi</small></div>'}
 function closeM(id){el(id).style.display='none'}
 
 function init(d,m,u,n){
@@ -188,10 +207,10 @@ function render(){
   return '<div class="card" style="border-left-color:'+(d.ws=='CLOSE'?'#2ecc55':'#ff3b3b')+'" onclick="showModal(\''+esc(d.id)+'\')">'+
    '<div class="row"><span><span class="id">#'+esc(d.id)+'</span>'+(d.o?'<span class="tg o">OVERDUE</span>':'')+(d.ups.length?'<span class="tg u">📝 '+d.ups.length+'</span>':'')+'</span>'+
    '<span>'+wsb(d.ws)+' <span class="chip" style="background:'+CLR[s]+'">'+(d.negeri?s:'Belum dikelaskan')+'</span></span></div>'+
-   '<div class="sek">'+esc(col(c,'SUBJECT')||d.sekolah)+'</div>'+
+   '<div class="cb"><div class="cl"><div class="sek">'+esc(col(c,'SUBJECT')||d.sekolah)+'</div>'+
    (d.isu?'<div class="isu">'+esc(d.isu)+'</div>':'')+
    '<div class="meta">'+(d.daerah?'📍 '+esc(d.daerah)+'<br>':'')+'👤 '+esc(col(c,'REQUESTER'))+'<br>⏰ Due: '+esc(col(c,'DUE'))+
-   (lu?'<br>📝 '+esc(lu.d)+' • '+esc(lu.n):'')+'</div></div>'
+   (lu?'<br>📝 '+esc(lu.d)+' • '+esc(lu.n):'')+'</div></div>'+lateBox(d)+'</div></div>'
  }).join(''):'<div class="empty">Tiada tiket</div>';
 }
 function kv(k,v){return v?'<div class="kv"><div class="k">'+esc(k)+'</div><div class="v">'+esc(v)+'</div></div>':''}
@@ -199,7 +218,10 @@ function fmt(iso){const p=(iso||'').split('-');return p.length==3?p[2]+'/'+p[1]+
 function showModal(id){
  const d=DATA.find(x=>x.id==id); if(!d) return; curId=id; pending=[]; newSt=d.ws=='CLOSE'?'CLOSE':'OPEN';
  const s=st(d), c=d.cols||{}, t=d.detail||{};
- let h='<div class="mtop"><span class="mid">#'+esc(d.id)+(d.o?' <span class="tg o">OVERDUE</span>':'')+'</span><span id="mws">'+wsb(d.ws)+'</span><span class="chip" style="background:'+CLR[s]+'">'+(d.negeri?s:'Belum dikelaskan')+'</span></div>';
+ const ln=lateDays(d);
+ let h='<div class="btns" style="margin:0 0 12px"><div class="btn b1" onclick="closeModal()">← Kembali ke senarai</div></div>';
+ h+='<div class="mtop"><span class="mid">#'+esc(d.id)+(d.o?' <span class="tg o">OVERDUE</span>':'')+'</span><span id="mws">'+wsb(d.ws)+'</span><span class="chip" style="background:'+CLR[s]+'">'+(d.negeri?s:'Belum dikelaskan')+'</span></div>';
+ h+=(ln!=null&&d.ws!='CLOSE'?kv('Hari lewat',ln>0?ln+' hari lewat dari Due By':(ln==0?'Due hari ini':(-ln)+' hari lagi')):'');
  h+=kv('Sekolah / Pejabat',d.sekolah)+kv('Daerah',d.daerah)+kv('Isu',d.isu);
  for(const k in c){ if(k.toUpperCase()!='ID') h+=kv(k,c[k]); }
  h+=kv('Jabatan',t.department)+kv('Kategori',t.category)+kv('Penerangan',t.description);
@@ -294,7 +316,7 @@ function analysis(){
  secs.forEach(s=>{h+='<div class="sec"><h3>'+esc(s.title)+'</h3><table><tr>'+s.head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr>'+
   s.rows.map(r=>'<tr>'+r.map((v,i)=>{const pc=(s.head[i]||'').indexOf('%')>=0||(s.head[i]||'').indexOf('Kadar')>=0;
    return '<td class="'+(v=='OPEN'||v=='CLOSE'?v:'')+'">'+(pc&&String(v).indexOf('%')>0?'<div class="bar2"><i style="width:'+v+'"></i></div>':'')+esc(v)+'</td>'}).join('')+'</tr>').join('')+'</table></div>'});
- el('v_a').innerHTML=h;
+ el('v_a').innerHTML=back()+h;
 }
 
 // ---------------- PENGGUNA ----------------
@@ -319,7 +341,7 @@ function users(){
  let h='<div class="sec"><h3>Kebenaran</h3><div class="us">Root: semua fungsi • Admin-A: edit, analisis, notifikasi, tetapkan daerah • Admin-B: edit &amp; update zon sendiri • Pengguna negeri: lihat &amp; update negeri sendiri (daerah ditetapkan)</div>'+(META.root?'':'<div class="us" style="margin-top:6px">Hanya Root boleh aktifkan pengguna dan tukar peranan.</div>')+'</div>';
  h+='<div class="sec"><h3>Menunggu kelulusan ('+pend.length+')</h3>'+(pend.length?'':'<div class="us">Tiada permohonan baharu.</div>')+'</div>'+pend.map(card).join('');
  h+='<div class="sec"><h3>Pengguna aktif ('+act.length+')</h3></div>'+act.map(card).join('');
- el('v_u').innerHTML=h;
+ el('v_u').innerHTML=back()+h;
 }
 function dlist(ph){return gv('d_'+ph).split(',').map(x=>x.trim()).filter(Boolean)}
 function addD(ph,x){const e=el('d_'+ph); const a=dlist(ph); if(a.indexOf(x)<0)a.push(x); e.value=a.join(', ')}
@@ -339,7 +361,7 @@ function notices(){
   '<input class="in" id="nh" placeholder="Tajuk"><textarea id="nm" placeholder="Mesej…"></textarea>'+
   '<div class="sv" onclick="Android.sendNotice(gv(\'nh\'),gv(\'nm\'),el(\'nt\').value)">HANTAR</div></div>';
  h+=NOTICES.length?NOTICES.map(n=>'<div class="ntc"><b>'+esc(n.title)+'</b><div class="un">'+esc(n.msg)+'</div><div class="sm">'+esc(n.fromName)+' • '+new Date(n.time).toLocaleString('en-GB')+' • kepada: '+esc(META.targets[n.target]||n.target)+'</div></div>').join(''):'<div class="empty">Tiada notifikasi.</div>';
- el('v_n').innerHTML=h;
+ el('v_n').innerHTML=back()+h;
 }
 function onNotices(n,m){NOTICES=n;Android.msg(m);notices()}
 </script></body></html>"""

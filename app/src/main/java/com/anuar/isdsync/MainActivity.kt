@@ -335,12 +335,16 @@ $PRE
   for(var i=0;i<all.length;i++){ var e=all[i]; if(!vis(e)) continue;
    var t=(e.innerText||'').replace(/\s+/g,' ').trim();
    if(!/^\d+\s*-\s*\d+\s*of\s*\d+$/i.test(t)) continue;
+   // langkau bekas luar: guna elemen paling dalam yang mengandungi teks julat
+   var deeper=false; for(var q=0;q<e.children.length;q++){ if(/\d+\s*-\s*\d+\s*of\s*\d+/i.test(e.children[q].innerText||'')){deeper=true;break;} }
+   if(deeper) continue;
    var R=e.getBoundingClientRect(), cy=(R.top+R.bottom)/2;
    // calon: elemen kecil di kanan teks julat, pada baris yang sama
    var c=[]; D[di].querySelectorAll('button,a,span,i,li,div,svg').forEach(function(x){
     if(!vis(x)||x.contains(e)||e.contains(x)) return; var r=x.getBoundingClientRect();
-    if(r.width<8||r.width>70||r.height<8||r.height>70) return;
-    if(r.left<R.right-2||r.left>R.right+160) return;
+    if(r.width<8||r.width>80||r.height<8||r.height>70) return;
+    if(r.left<R.right-4||r.left>R.right+200) return;
+    if(/setting|column|config/i.test(((x.getAttribute&&x.getAttribute('title'))||'')+' '+cls(x))) return;
     if(Math.abs((r.top+r.bottom)/2-cy)>14) return;
     c.push({x:x,l:Math.round(r.left)}); });
    if(!c.length) continue;
