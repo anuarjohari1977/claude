@@ -72,6 +72,7 @@ h1{margin:0;font-size:17px;letter-spacing:1px;flex:1;min-width:120px}
 .stsel{display:flex;gap:10px;margin-top:12px}
 .sb{flex:1;text-align:center;padding:12px;border-radius:12px;border:2px solid #2a4466;color:#9fb6d3;font-weight:bold}
 .sb.OPEN.on{border-color:#ff3b3b;background:#3a1212;color:#ff8a8a}
+.stro{margin-top:12px;padding:12px;border:2px dashed #2a4466;border-radius:12px;color:#cfe1f7;font-size:14px}
 .sb.CLOSE.on{border-color:#2ecc55;background:#0f3317;color:#7df09a}
 textarea,.in,select{width:100%;margin-top:12px;background:#111c30;border:2px solid #1f3a5f;border-radius:12px;color:#fff;padding:12px;font-size:15px}
 textarea{min-height:110px}
@@ -207,7 +208,8 @@ function showModal(id){
     '<div id="ulist"></div>'+
     '<div class="lbl">TAMBAH UPDATE</div>'+
     '<label class="dt">Tarikh: <input type="date" id="udate" value="'+META.today+'"></label>'+
-    '<div class="stsel"><div class="sb OPEN" id="sO" onclick="setSt(\'OPEN\')">🔴 Ticket OPEN</div><div class="sb CLOSE" id="sC" onclick="setSt(\'CLOSE\')">🟢 Ticket CLOSE</div></div>'+
+    (META.admin?'<div class="stsel"><div class="sb OPEN" id="sO" onclick="setSt(\'OPEN\')">🔴 Ticket OPEN</div><div class="sb CLOSE" id="sC" onclick="setSt(\'CLOSE\')">🟢 Ticket CLOSE</div></div>'
+      :'<div class="stro">Status kerja semasa: '+wsb(d.ws)+'<div class="us" style="margin-top:6px">🔒 Status OPEN / CLOSE hanya boleh ditukar oleh Root dan Admin-A. Update anda akan disimpan dengan status semasa.</div></div>')+
     '<textarea id="unote" placeholder="Tulis notes / update tugasan…"></textarea>'+
     '<div class="pk"><div class="pb" onclick="Android.pick(\'camera\')">📷 Ambil Gambar</div><div class="pb" onclick="Android.pick(\'scan\')">📄 Scan Dokumen</div></div>'+
     '<div class="gl" onclick="Android.pick(\'gallery\')">🖼️ Pilih dari galeri</div>'+
@@ -216,7 +218,7 @@ function showModal(id){
  el('mbox').innerHTML=h; el('modal').style.display='block'; el('modal').scrollTop=0;
  setSt(newSt); showUpdates(JSON.parse(Android.getUpdates(id)));
 }
-function setSt(s){newSt=s; el('sO').classList.toggle('on',s=='OPEN'); el('sC').classList.toggle('on',s=='CLOSE')}
+function setSt(s){if(!META.admin)return; newSt=s; el('sO').classList.toggle('on',s=='OPEN'); el('sC').classList.toggle('on',s=='CLOSE')}
 function showUpdates(u){
  el('ucount').textContent=u.length?u.length+' update':'';
  const need=[];

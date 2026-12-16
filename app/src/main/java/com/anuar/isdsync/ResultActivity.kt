@@ -266,6 +266,9 @@ class ResultActivity : AppCompatActivity() {
                 try {
                     if (!visible(id)) throw Exception("Tiket di luar skop anda")
                     val s = sess ?: throw Exception("Sesi tamat")
+                    // Hanya Root / Admin-A boleh tukar status; pengguna lain kekalkan status semasa
+                    val cur = updates.optJSONArray(id)?.let { a -> if (a.length() > 0) a.getJSONObject(a.length() - 1).optString("status") else null }?.ifBlank { null } ?: "OPEN"
+                    val finalStatus = if (Auth.isRootOrA(s)) (if (status == "CLOSE") "CLOSE" else "OPEN") else cur
                     val picked = try { JSONArray(imagesJson) } catch (_: Exception) { JSONArray() }
                     val names = JSONArray()
                     for (i in 0 until picked.length()) {
@@ -277,7 +280,7 @@ class ResultActivity : AppCompatActivity() {
                         names.put(nm)
                     }
                     val entry = JSONObject().put("u", s.optString("phone")).put("n", s.optString("name"))
-                        .put("date", date).put("note", note).put("status", if (status == "CLOSE") "CLOSE" else "OPEN")
+                        .put("date", date).put("note", note).put("status", finalStatus)
                         .put("images", names).put("saved", System.currentTimeMillis())
                     updates = Cloud.mutate(this@ResultActivity, Cloud.UPDATES) { d ->
                         val a = d.optJSONArray(id) ?: JSONArray().also { d.put(id, it) }
