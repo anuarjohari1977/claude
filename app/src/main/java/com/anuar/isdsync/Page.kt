@@ -1,0 +1,341 @@
+package com.anuar.isdsync
+
+/** Antara muka hab utama (HTML/JS). */
+object Page {
+    const val HTML = """<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b1220;color:#e6edf7;font-family:sans-serif}
+header{padding:12px 14px 0;background:linear-gradient(135deg,#0f2a4a,#0b1220);border-bottom:1px solid #1f3a5f}
+.hrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+h1{margin:0;font-size:17px;letter-spacing:1px;flex:1;min-width:120px}
+.scope{font-size:12px;color:#8fb3d9;margin-top:4px}
+.me{padding:7px 12px;border-radius:16px;background:#13233d;border:1px solid #2a5080;font-size:12px;color:#cfe1f7}
+.hb{padding:9px 12px;border-radius:12px;border:1px solid #2a5080;background:#13233d;color:#cfe1f7;font-size:13px;font-weight:bold;white-space:nowrap}
+.hb.on{background:#1a73c8;border-color:#1a73c8;color:#fff}
+.hb.ov.on{background:#d9534f;border-color:#d9534f}
+.hb.rs{background:#0e3b2f;border-color:#1f8a66;color:#7ff0c4}
+.nav{display:flex;gap:4px;margin-top:10px;overflow-x:auto}
+.nv{flex:none;padding:11px 14px;color:#8fb3d9;font-size:14px;border-bottom:3px solid transparent}
+.nv.on{color:#fff;border-bottom-color:#38e1ff;font-weight:bold}
+.badge{background:#d9534f;color:#fff;border-radius:10px;padding:1px 6px;font-size:11px;margin-left:4px}
+.view{display:none}.view.on{display:block}
+.bar{display:flex;gap:8px;flex-wrap:wrap;padding:12px 12px 0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;padding:12px}
+.stat{background:#111c30;border:1px solid #1c3557;border-radius:12px;padding:10px;text-align:center}
+.stat b{display:block;font-size:22px}.stat span{font-size:11px;color:#9fb6d3}.stat small{display:block;font-size:11px;margin-top:4px}
+.tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 12px 10px;position:sticky;top:0;background:#0b1220;z-index:2}
+.tab{flex:none;padding:8px 12px;border-radius:18px;border:1px solid #24476f;color:#9fc6ee;font-size:13px}
+.tab.on{background:#1a73c8;color:#fff;border-color:#1a73c8}
+.tab.r.on{background:#c62828;border-color:#c62828}.tab.g.on{background:#2e7d32;border-color:#2e7d32}
+#q{display:block;width:calc(100% - 24px);margin:0 12px 6px;padding:10px;border-radius:10px;border:1px solid #24476f;background:#101a2d;color:#fff;font-size:14px}
+.card{margin:8px 12px;padding:12px;border-radius:12px;background:#111c30;border:1px solid #1c3557;border-left-width:5px;overflow-wrap:anywhere}
+.row{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.id{color:#5fb0ff;font-weight:bold}
+.chip{font-size:11px;padding:3px 8px;border-radius:10px;color:#0b1220;font-weight:bold}
+.tg{font-size:10px;padding:2px 6px;border-radius:8px;margin-left:4px;font-weight:bold}
+.tg.o{background:#5a1f1f;color:#ff9c9c}.tg.u{background:#4a3a0a;color:#ffd166}
+.ws{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:bold;padding:3px 9px;border-radius:10px}
+.ws i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.ws.OPEN{background:#3a1212;color:#ff6b6b}.ws.OPEN i{background:#ff3b3b;box-shadow:0 0 6px #ff3b3b}
+.ws.CLOSE{background:#0f3317;color:#6ee68a}.ws.CLOSE i{background:#2ecc55;box-shadow:0 0 6px #2ecc55}
+.sek{font-size:15px;margin:6px 0 2px}.isu{font-size:13px;color:#c8d6e8}
+.meta{font-size:12px;color:#7f97b5;margin-top:6px;line-height:1.5}
+.empty{text-align:center;color:#7f97b5;padding:40px}
+.modal{display:none;position:fixed;inset:0;background:rgba(3,8,18,.93);z-index:9;overflow-y:auto}
+.mbox{margin:18px 12px 40px;background:#111c30;border:1px solid #2a5080;border-radius:16px;padding:16px;box-shadow:0 0 24px rgba(26,115,200,.35)}
+.mtop{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap}
+.mid{font-size:20px;color:#5fb0ff;font-weight:bold}
+.kv{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid #1c3557;font-size:13px}
+.k{flex:0 0 34%;color:#7f97b5;text-transform:uppercase;font-size:11px;padding-top:2px}
+.v{flex:1;overflow-wrap:anywhere}
+.btns{display:flex;gap:10px;margin-top:16px}
+.btn{flex:1;text-align:center;padding:12px;border-radius:10px;font-size:14px;font-weight:bold}
+.b1{background:#24324a;color:#cfe1f7}.b2{background:#1a73c8;color:#fff}.b3{background:#c62828;color:#fff}.b4{background:#2e7d32;color:#fff}
+.up{margin-top:18px;border:1px solid #8a6a1a;border-radius:16px;overflow:hidden;background:#0b1220}
+.uph{padding:14px;border-bottom:1px solid #1c3557;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.upt{display:inline-block;background:#f5b324;color:#1b1200;font-weight:bold;letter-spacing:3px;padding:10px 16px;border-radius:12px;font-family:monospace;font-size:15px}
+.upb{padding:14px}
+.none{border:1px dashed #2a4466;border-radius:12px;padding:16px;text-align:center;color:#9fb6d3;font-size:14px}
+.ui{border:1px solid #1c3557;border-left-width:4px;border-radius:12px;padding:10px;margin-bottom:10px;background:#101a2d}
+.ui.OPEN{border-left-color:#ff3b3b}.ui.CLOSE{border-left-color:#2ecc55}
+.ud{color:#f5b324;font-family:monospace;font-size:13px}.us{color:#6f87a5;font-size:11px}
+.un{margin-top:6px;font-size:14px;white-space:pre-wrap}
+.th{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.th div{position:relative}
+.th img{width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid #2a4466;background:#1a2a44}
+.th span{position:absolute;top:-6px;right:-6px;background:#d9534f;color:#fff;border-radius:50%;width:20px;height:20px;text-align:center;font-size:13px;line-height:20px}
+.lbl{color:#f5b324;letter-spacing:4px;font-family:monospace;font-size:15px;margin:16px 0 10px;border-top:1px solid #1c3557;padding-top:14px}
+.dt{display:inline-flex;align-items:center;gap:6px;border:2px solid #1f6f80;border-radius:22px;padding:8px 14px;color:#38e1ff;font-family:monospace;font-size:15px}
+.dt input{background:transparent;border:0;color:#38e1ff;font-family:monospace;font-size:15px;color-scheme:dark}
+.stsel{display:flex;gap:10px;margin-top:12px}
+.sb{flex:1;text-align:center;padding:12px;border-radius:12px;border:2px solid #2a4466;color:#9fb6d3;font-weight:bold}
+.sb.OPEN.on{border-color:#ff3b3b;background:#3a1212;color:#ff8a8a}
+.sb.CLOSE.on{border-color:#2ecc55;background:#0f3317;color:#7df09a}
+textarea,.in,select{width:100%;margin-top:12px;background:#111c30;border:2px solid #1f3a5f;border-radius:12px;color:#fff;padding:12px;font-size:15px}
+textarea{min-height:110px}
+.pk{display:flex;gap:10px;margin-top:12px}
+.pb{flex:1;text-align:center;border:2px solid #1f6f80;border-radius:26px;padding:12px;color:#38e1ff;font-weight:bold;font-size:14px}
+.gl{margin-top:12px;font-size:15px}
+.sv{margin-top:16px;background:#00e5ff;color:#001018;text-align:center;padding:15px;border-radius:30px;font-weight:bold;letter-spacing:4px;font-family:monospace;font-size:16px}
+.sv.dis{opacity:.5}
+.sec{margin:14px 12px;background:#111c30;border:1px solid #1c3557;border-radius:14px;padding:12px;overflow-x:auto}
+.sec h3{margin:0 0 10px;font-size:15px;color:#38e1ff}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th{background:#1a3a5f;color:#fff;text-align:left;padding:7px 8px;white-space:nowrap}
+td{padding:7px 8px;border-bottom:1px solid #1c3557;vertical-align:top}
+tr:nth-child(even) td{background:#0f182a}
+td.OPEN{color:#ff6b6b;font-weight:bold}td.CLOSE{color:#6ee68a;font-weight:bold}
+.bar2{height:8px;background:#24324a;border-radius:5px;overflow:hidden;min-width:60px}.bar2 i{display:block;height:100%;background:#2ecc55}
+.usr{margin:10px 12px;background:#111c30;border:1px solid #1c3557;border-radius:12px;padding:12px}
+.usr.pend{border-color:#f5b324}
+.usr .nm{font-weight:bold;font-size:15px}.usr .sm{font-size:12px;color:#8fb3d9;margin-top:3px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ntc{margin:10px 12px;background:#111c30;border:1px solid #1c3557;border-left:4px solid #38e1ff;border-radius:12px;padding:12px}
+.ntc b{font-size:15px}.ntc .sm{font-size:11px;color:#7f97b5;margin-top:6px}
+.off{background:#4a3a0a;color:#ffd166;font-size:12px;padding:8px 12px;margin:10px 12px;border-radius:10px}
+.load{text-align:center;color:#8fb3d9;padding:60px 20px}
+</style></head><body>
+<header>
+ <div class="hrow"><h1>ANUAR ISD</h1><span class="me" id="me" onclick="openM('pinM')"></span></div>
+ <div class="scope" id="scope"></div>
+ <div class="hrow" id="adm" style="margin-top:8px"></div>
+ <div class="nav" id="nav"></div>
+</header>
+<div id="offline"></div>
+
+<div class="view on" id="v_t">
+ <div class="bar"><span class="hb ov" id="bO" onclick="setList('o')"></span><span class="hb" id="bP" onclick="setList('p')"></span></div>
+ <div class="stats" id="stats"></div>
+ <div class="tabs" id="tabs"></div>
+ <div class="tabs" id="wtabs" style="position:static;padding-top:0"></div>
+ <input id="q" placeholder="Cari ID, sekolah, pemohon, isu…">
+ <div id="list"><div class="load">Memuatkan data…</div></div>
+</div>
+<div class="view" id="v_a"></div>
+<div class="view" id="v_u"></div>
+<div class="view" id="v_n"></div>
+
+<div class="modal" id="modal" onclick="if(event.target.id=='modal')closeModal()"><div class="mbox" id="mbox"></div></div>
+<div class="modal" id="pinM" onclick="if(event.target.id=='pinM')closeM('pinM')"><div class="mbox">
+ <div class="mid" id="pinName"></div><div class="us" id="pinRole"></div>
+ <div class="lbl">TUKAR PIN</div>
+ <input class="in" id="p0" type="password" inputmode="numeric" placeholder="PIN lama">
+ <input class="in" id="p1" type="password" inputmode="numeric" placeholder="PIN baharu (4-6 digit)">
+ <div class="btns"><div class="btn b2" onclick="Android.changePin(gv('p0'),gv('p1'));closeM('pinM')">Tukar PIN</div></div>
+ <div class="btns"><div class="btn b1" onclick="closeM('pinM')">← Kembali</div><div class="btn b3" onclick="Android.logout()">⎋ Log keluar</div></div>
+</div></div>
+
+<script>
+let DATA=[], META={}, USERS=[], NOTICES=[];
+const ALLST=['Perak','Putrajaya','Melaka','Negeri Sembilan','Lain-lain'];
+const CLR={'Perak':'#e8b931','Putrajaya':'#3fb6a8','Melaka':'#e05a5a','Negeri Sembilan':'#a48cf5','Lain-lain':'#6b7f99'};
+let cur='Semua', lst='p', wf='Semua', view='t', curId=null, pending=[], newSt='OPEN', THUMBS={};
+function gv(id){return document.getElementById(id).value.trim()}
+function el(id){return document.getElementById(id)}
+function col(o,k){for(const h in o){if(h.toUpperCase().indexOf(k)>=0)return o[h]}return ''}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function st(d){return ALLST.indexOf(d.negeri)>=0?d.negeri:'Lain-lain'}
+function wsb(s){return '<span class="ws '+s+'"><i></i>'+(s=='CLOSE'?'CLOSE':'OPEN')+'</span>'}
+function openM(id){el(id).style.display='block'}
+function closeM(id){el(id).style.display='none'}
+
+function init(d,m,u,n){
+ DATA=d; META=m; USERS=u; NOTICES=n;
+ el('me').textContent=META.name+' • '+META.roleName;
+ el('pinName').textContent=META.name; el('pinRole').textContent=META.roleName+' • '+META.phone;
+ el('scope').textContent='Skop: '+META.scope+' • Kemas kini ISD: '+META.last+(META.note?' • '+META.note:'');
+ el('offline').innerHTML=META.online===false?'<div class="off">⚠ Tiada sambungan ke Box — memaparkan data simpanan terakhir.</div>':'';
+ el('adm').innerHTML=META.admin?'<span class="hb" onclick="Android.isd()">🌐 Skrin ISD</span><span class="hb rs" onclick="Android.resync()">⟳ Salin Semula</span>':'<span class="hb" onclick="Android.reload()">⟳ Muat semula</span>';
+ let nav='<div class="nv" data-v="t">🎫 Tiket</div>';
+ if(META.admin) nav+='<div class="nv" data-v="a">📊 Analisis</div><div class="nv" data-v="u">👥 Pengguna'+(USERS.filter(x=>!x.active).length?'<span class="badge">'+USERS.filter(x=>!x.active).length+'</span>':'')+'</div>';
+ nav+='<div class="nv" data-v="n">🔔 Notifikasi'+(NOTICES.length?'<span class="badge">'+NOTICES.length+'</span>':'')+'</div>';
+ el('nav').innerHTML=nav;
+ document.querySelectorAll('.nv').forEach(x=>x.onclick=()=>show(x.dataset.v));
+ if(META.tab=='notice'){META.tab='';show('n')} else show(view);
+}
+function show(v){view=v;document.querySelectorAll('.nv').forEach(x=>x.classList.toggle('on',x.dataset.v==v));
+ ['t','a','u','n'].forEach(x=>el('v_'+x).classList.toggle('on',x==v));
+ if(v=='t')render(); if(v=='a')analysis(); if(v=='u')users(); if(v=='n')notices(); window.scrollTo(0,0)}
+
+// ---------------- TIKET ----------------
+function inList(d){return lst=='o'?d.o:d.p}
+function base(){return DATA.filter(d=>inList(d))}
+function setList(x){lst=x;cur='Semua';render();window.scrollTo(0,0)}
+function render(){
+ el('bO').textContent='⚠ Requests Overdue ('+DATA.filter(d=>d.o).length+')';
+ el('bP').textContent='⏳ Pending Requests ('+DATA.filter(d=>d.p).length+')';
+ el('bO').className='hb ov'+(lst=='o'?' on':''); el('bP').className='hb'+(lst=='p'?' on':'');
+ const B=base(), S=META.states||ALLST;
+ el('stats').innerHTML=S.map(s=>{const x=B.filter(d=>st(d)==s), o=x.filter(d=>d.ws!='CLOSE').length;
+  return '<div class="stat" style="border-color:'+CLR[s]+'"><b style="color:'+CLR[s]+'">'+x.length+'</b><span>'+s+'</span><small><span style="color:#ff6b6b">● '+o+' OPEN</span> &nbsp;<span style="color:#6ee68a">● '+(x.length-o)+' CLOSE</span></small></div>'}).join('');
+ const tabsS=(S.length>1?['Semua']:[]).concat(S); if(S.length==1)cur=S[0];
+ el('tabs').innerHTML=tabsS.map(s=>'<div class="tab'+(s==cur?' on':'')+'" data-s="'+s+'">'+s+' ('+B.filter(d=>s=='Semua'||st(d)==s).length+')</div>').join('');
+ document.querySelectorAll('#tabs .tab').forEach(t=>t.onclick=()=>{cur=t.dataset.s;render()});
+ const W=B.filter(d=>cur=='Semua'||st(d)==cur);
+ el('wtabs').innerHTML=[['Semua','Semua ('+W.length+')',''],['OPEN','🔴 OPEN ('+W.filter(d=>d.ws!='CLOSE').length+')','r'],['CLOSE','🟢 CLOSE ('+W.filter(d=>d.ws=='CLOSE').length+')','g']]
+  .map(a=>'<div class="tab '+a[2]+(wf==a[0]?' on':'')+'" data-w="'+a[0]+'">'+a[1]+'</div>').join('');
+ document.querySelectorAll('#wtabs .tab').forEach(t=>t.onclick=()=>{wf=t.dataset.w;render()});
+ const q=el('q').value.toLowerCase();
+ const list=W.filter(d=>(wf=='Semua'||(wf=='CLOSE'?d.ws=='CLOSE':d.ws!='CLOSE'))&&(!q||JSON.stringify(d).toLowerCase().indexOf(q)>=0));
+ el('list').innerHTML=list.length?list.map(d=>{
+  const c=d.cols||{}, s=st(d), lu=d.ups.length?d.ups[d.ups.length-1]:null;
+  return '<div class="card" style="border-left-color:'+(d.ws=='CLOSE'?'#2ecc55':'#ff3b3b')+'" onclick="showModal(\''+esc(d.id)+'\')">'+
+   '<div class="row"><span><span class="id">#'+esc(d.id)+'</span>'+(d.o?'<span class="tg o">OVERDUE</span>':'')+(d.ups.length?'<span class="tg u">📝 '+d.ups.length+'</span>':'')+'</span>'+
+   '<span>'+wsb(d.ws)+' <span class="chip" style="background:'+CLR[s]+'">'+(d.negeri?s:'Belum dikelaskan')+'</span></span></div>'+
+   '<div class="sek">'+esc(col(c,'SUBJECT')||d.sekolah)+'</div>'+
+   (d.isu?'<div class="isu">'+esc(d.isu)+'</div>':'')+
+   '<div class="meta">'+(d.daerah?'📍 '+esc(d.daerah)+'<br>':'')+'👤 '+esc(col(c,'REQUESTER'))+'<br>⏰ Due: '+esc(col(c,'DUE'))+
+   (lu?'<br>📝 '+esc(lu.d)+' • '+esc(lu.n):'')+'</div></div>'
+ }).join(''):'<div class="empty">Tiada tiket</div>';
+}
+function kv(k,v){return v?'<div class="kv"><div class="k">'+esc(k)+'</div><div class="v">'+esc(v)+'</div></div>':''}
+function fmt(iso){const p=(iso||'').split('-');return p.length==3?p[2]+'/'+p[1]+'/'+p[0]:iso}
+function showModal(id){
+ const d=DATA.find(x=>x.id==id); if(!d) return; curId=id; pending=[]; newSt=d.ws=='CLOSE'?'CLOSE':'OPEN';
+ const s=st(d), c=d.cols||{}, t=d.detail||{};
+ let h='<div class="mtop"><span class="mid">#'+esc(d.id)+(d.o?' <span class="tg o">OVERDUE</span>':'')+'</span><span id="mws">'+wsb(d.ws)+'</span><span class="chip" style="background:'+CLR[s]+'">'+(d.negeri?s:'Belum dikelaskan')+'</span></div>';
+ h+=kv('Sekolah / Pejabat',d.sekolah)+kv('Daerah',d.daerah)+kv('Isu',d.isu);
+ for(const k in c){ if(k.toUpperCase()!='ID') h+=kv(k,c[k]); }
+ h+=kv('Jabatan',t.department)+kv('Kategori',t.category)+kv('Penerangan',t.description);
+ h+='<div class="btns"><div class="btn b1" onclick="closeModal()">← Kembali</div>'+(META.admin?'<div class="btn b2" onclick="Android.open(\''+esc(d.id)+'\')">Buka dalam ISD</div>':'')+'</div>';
+ h+='<div class="up"><div class="uph"><span class="upt">📝 NOTES / UPDATE</span><span id="ucount" class="us"></span></div><div class="upb">'+
+    '<div id="ulist"></div>'+
+    '<div class="lbl">TAMBAH UPDATE</div>'+
+    '<label class="dt">Tarikh: <input type="date" id="udate" value="'+META.today+'"></label>'+
+    '<div class="stsel"><div class="sb OPEN" id="sO" onclick="setSt(\'OPEN\')">🔴 Ticket OPEN</div><div class="sb CLOSE" id="sC" onclick="setSt(\'CLOSE\')">🟢 Ticket CLOSE</div></div>'+
+    '<textarea id="unote" placeholder="Tulis notes / update tugasan…"></textarea>'+
+    '<div class="pk"><div class="pb" onclick="Android.pick(\'camera\')">📷 Ambil Gambar</div><div class="pb" onclick="Android.pick(\'scan\')">📄 Scan Dokumen</div></div>'+
+    '<div class="gl" onclick="Android.pick(\'gallery\')">🖼️ Pilih dari galeri</div>'+
+    '<div class="th" id="uthumbs"></div>'+
+    '<div class="sv" id="svb" onclick="saveUp()">SIMPAN UPDATE</div></div></div>';
+ el('mbox').innerHTML=h; el('modal').style.display='block'; el('modal').scrollTop=0;
+ setSt(newSt); showUpdates(JSON.parse(Android.getUpdates(id)));
+}
+function setSt(s){newSt=s; el('sO').classList.toggle('on',s=='OPEN'); el('sC').classList.toggle('on',s=='CLOSE')}
+function showUpdates(u){
+ el('ucount').textContent=u.length?u.length+' update':'';
+ const need=[];
+ el('ulist').innerHTML=u.length?u.map(x=>{x.images.forEach(n=>need.push(n));
+  return '<div class="ui '+x.status+'"><div class="row"><span class="ud">'+esc(fmt(x.date))+'</span>'+wsb(x.status)+'</div>'+
+  '<div class="us">oleh '+esc(x.n)+' • disimpan '+esc(x.saved)+'</div>'+
+  (x.note?'<div class="un">'+esc(x.note)+'</div>':'')+(x.images.length?'<div class="th">'+x.images.map(n=>'<div><img data-n="'+esc(n)+'" src="'+(THUMBS[n]||'')+'" onclick="Android.viewImage(\''+esc(n)+'\')"></div>').join('')+'</div>':'')+'</div>'}).join('')
+  :'<div class="none">Belum ada update. Tambah nota &amp; gambar di bawah.</div>';
+ const miss=need.filter(n=>!THUMBS[n]); if(miss.length) Android.loadThumbs(JSON.stringify(miss));
+}
+function setThumbs(m){Object.assign(THUMBS,m);document.querySelectorAll('img[data-n]').forEach(i=>{if(m[i.dataset.n])i.src=m[i.dataset.n]})}
+function onPicked(o){ pending.push(o); drawPending(); }
+function drawPending(){const e=el('uthumbs'); if(!e) return;
+ e.innerHTML=pending.map((p,i)=>'<div><img src="'+p.thumb+'"><span onclick="rmPic('+i+')">×</span></div>').join('')}
+function rmPic(i){ Android.discard(pending[i].name); pending.splice(i,1); drawPending(); }
+let saving=false;
+function saveUp(){
+ if(saving) return;
+ const note=gv('unote'), date=el('udate').value;
+ if(!note && !pending.length){ Android.msg('Tulis nota atau tambah gambar dulu'); return; }
+ saving=true; el('svb').classList.add('dis'); el('svb').textContent='MENYIMPAN…';
+ Android.saveUpdate(curId,date,note,newSt,JSON.stringify(pending.map(p=>p.name)));
+}
+function onSaved(id,u,data){
+ saving=false; DATA=data; pending=[]; drawPending();
+ if(el('unote')){el('unote').value=''; el('svb').classList.remove('dis'); el('svb').textContent='SIMPAN UPDATE';}
+ const d=DATA.find(x=>x.id==id); if(d&&el('mws')) el('mws').innerHTML=wsb(d.ws);
+ if(curId==id) showUpdates(u); render(); Android.msg('Update disimpan');
+}
+function onSaveErr(m){saving=false; if(el('svb')){el('svb').classList.remove('dis'); el('svb').textContent='SIMPAN UPDATE';} Android.msg('Gagal simpan: '+m)}
+function closeModal(){
+ for(const id of ['pinM']) if(el(id).style.display=='block'){closeM(id);return true}
+ const m=el('modal'); if(m.style.display=='block'){ pending.forEach(p=>Android.discard(p.name)); pending=[]; m.style.display='none'; return true} return false}
+el('q').oninput=render;
+
+// ---------------- ANALISIS ----------------
+function parseD(s){const m=(s||'').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m?new Date(+m[3],+m[2]-1,+m[1]):null}
+function pct(a,b){return b?Math.round(a*100/b)+'%':'-'}
+let SPEC=null;
+function analysis(){
+ const L=DATA, now=new Date(), secs=[];
+ // 1. negeri
+ const r1=[]; let T={t:0,o:0,c:0,ov:0,nu:0};
+ ALLST.forEach(s=>{const x=L.filter(d=>st(d)==s); if(!x.length&&s=='Lain-lain')return;
+  const o=x.filter(d=>d.ws!='CLOSE').length, c=x.length-o, ov=x.filter(d=>d.o).length, nu=x.filter(d=>!d.ups.length).length;
+  T.t+=x.length;T.o+=o;T.c+=c;T.ov+=ov;T.nu+=nu; r1.push([s,x.length,o,c,ov,nu,pct(c,x.length)])});
+ r1.push(['JUMLAH',T.t,T.o,T.c,T.ov,T.nu,pct(T.c,T.t)]);
+ secs.push({title:'1. Ringkasan Status Kerja mengikut Negeri',head:['Negeri','Jumlah','OPEN','CLOSE','Overdue','Tiada Update','% Selesai'],rows:r1});
+ // 2. status ISD
+ const m2={}; L.forEach(d=>{const k=col(d.cols,'STATUS')||'(tiada)'; m2[k]=m2[k]||{t:0,o:0,c:0}; m2[k].t++; if(d.ws=='CLOSE')m2[k].c++; else m2[k].o++});
+ secs.push({title:'2. Status ISD vs Status Kerja',head:['Status ISD','Jumlah','OPEN','CLOSE'],rows:Object.keys(m2).sort((a,b)=>m2[b].t-m2[a].t).map(k=>[k,m2[k].t,m2[k].o,m2[k].c])});
+ // 3. prestasi pengguna
+ const P={}; L.forEach(d=>d.ups.forEach(u=>{const k=u.n||'-'; P[k]=P[k]||{u:0,t:new Set(),c:new Set(),last:0,neg:new Set()};
+  const p=P[k]; p.u++; p.t.add(d.id); p.neg.add(st(d)); if(u.s=='CLOSE')p.c.add(d.id); if(u.t>p.last)p.last=u.t}));
+ const r3=Object.keys(P).sort((a,b)=>P[b].c.size-P[a].c.size||P[b].u-P[a].u).map(k=>{const p=P[k];
+  return [k,[...p.neg].join(', '),p.u,p.t.size,p.c.size,pct(p.c.size,p.t.size),p.last?new Date(p.last).toLocaleString('en-GB'):'-']});
+ secs.push({title:'3. Prestasi Kerja mengikut Pengguna',head:['Pengguna','Negeri','Bil Update','Tiket Disentuh','Tiket CLOSE','Kadar CLOSE','Update Terakhir'],rows:r3.length?r3:[['Belum ada update','','','','','','']]});
+ // 4. umur tiket OPEN (dari Due By)
+ const B=[['≤ 30 hari',0,30],['31 - 90 hari',31,90],['91 - 180 hari',91,180],['> 180 hari',181,1e9]];
+ const r4=ALLST.map(s=>{const x=L.filter(d=>st(d)==s&&d.ws!='CLOSE'); if(!x.length)return null;
+  return [s].concat(B.map(b=>x.filter(d=>{const dd=parseD(col(d.cols,'DUE')); if(!dd)return b[1]==0; const n=Math.floor((now-dd)/864e5); return n>=b[1]&&n<=b[2]}).length)).concat([x.length])}).filter(Boolean);
+ secs.push({title:'4. Umur Tiket OPEN (hari lewat dari Due By)',head:['Negeri'].concat(B.map(b=>b[0])).concat(['Jumlah OPEN']),rows:r4});
+ // 5. daerah
+ const D={}; L.forEach(d=>{const k=st(d)+' • '+(d.daerah||'(tiada)'); D[k]=D[k]||{t:0,o:0}; D[k].t++; if(d.ws!='CLOSE')D[k].o++});
+ secs.push({title:'5. Tiket mengikut Daerah',head:['Negeri • Daerah','Jumlah','OPEN','CLOSE','% Selesai'],rows:Object.keys(D).sort((a,b)=>D[b].o-D[a].o).map(k=>[k,D[k].t,D[k].o,D[k].t-D[k].o,pct(D[k].t-D[k].o,D[k].t)])});
+ // 6. senarai status kerja
+ secs.push({title:'6. Senarai Status Kerja',head:['ID','Negeri','Daerah','Subjek','Status ISD','Due By','Overdue','Status Kerja','Bil Update','Update Terakhir','Oleh'],
+  rows:L.slice().sort((a,b)=>(a.ws=='CLOSE')-(b.ws=='CLOSE')||st(a).localeCompare(st(b))).map(d=>{const lu=d.ups.length?d.ups[d.ups.length-1]:null;
+   return [d.id,st(d),d.daerah||'',col(d.cols,'SUBJECT'),col(d.cols,'STATUS'),col(d.cols,'DUE'),d.o?'Ya':'',d.ws,d.ups.length,lu?fmt(lu.d):'',lu?lu.n:'']})});
+ SPEC={title:'Analisis Status & Prestasi Kerja Tiket ISD',sub:'Dijana '+now.toLocaleString('en-GB')+' oleh '+META.name+' • Kemas kini ISD: '+META.last+' • Jumlah tiket: '+L.length,sections:secs};
+ let h='<div class="bar"><span class="hb" onclick="Android.pdf(JSON.stringify(SPEC),\'save\')">⬇ Muat turun PDF</span><span class="hb rs" onclick="Android.pdf(JSON.stringify(SPEC),\'share\')">↗ Kongsi PDF</span><span class="hb" onclick="Android.exportCsv()">⬇ CSV</span></div>';
+ h+='<div class="stats">'+[['Jumlah',T.t,'#5fb0ff'],['OPEN',T.o,'#ff6b6b'],['CLOSE',T.c,'#6ee68a'],['Overdue',T.ov,'#f5b324'],['% Selesai',pct(T.c,T.t),'#38e1ff']].map(a=>'<div class="stat"><b style="color:'+a[2]+'">'+a[1]+'</b><span>'+a[0]+'</span></div>').join('')+'</div>';
+ secs.forEach(s=>{h+='<div class="sec"><h3>'+esc(s.title)+'</h3><table><tr>'+s.head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr>'+
+  s.rows.map(r=>'<tr>'+r.map((v,i)=>{const pc=(s.head[i]||'').indexOf('%')>=0||(s.head[i]||'').indexOf('Kadar')>=0;
+   return '<td class="'+(v=='OPEN'||v=='CLOSE'?v:'')+'">'+(pc&&String(v).indexOf('%')>0?'<div class="bar2"><i style="width:'+v+'"></i></div>':'')+esc(v)+'</td>'}).join('')+'</tr>').join('')+'</table></div>'});
+ el('v_a').innerHTML=h;
+}
+
+// ---------------- PENGGUNA ----------------
+function users(){
+ const R=META.roles, pend=USERS.filter(u=>!u.active), act=USERS.filter(u=>u.active);
+ const dist={}; DATA.forEach(d=>{if(d.daerah){dist[st(d)]=dist[st(d)]||new Set();dist[st(d)].add(d.daerah)}});
+ function card(u){
+  const ph=esc(u.phone), isR=u.role=='ROOT';
+  const roleSel='<select id="r_'+ph+'" '+(META.root&&!isR?'':'disabled')+'>'+['','ADMIN_A','ADMIN_B','PERAK','PUTRAJAYA','MELAKA','NSEMBILAN'].concat(isR?['ROOT']:[]).map(k=>'<option value="'+k+'"'+(u.role==k?' selected':'')+'>'+(k?R[k]:'— pilih peranan —')+'</option>').join('')+'</select>';
+  const zoneSel='<select id="z_'+ph+'" '+(META.root&&!isR?'':'disabled')+'><option value="">Zon (Admin-B)</option><option value="3"'+(u.zone=='3'?' selected':'')+'>Zon 3 — Perak, Putrajaya</option><option value="5"'+(u.zone=='5'?' selected':'')+'>Zon 5 — Melaka, N. Sembilan</option></select>';
+  const ds=(u.districts||[]).join(', ');
+  const stName={PERAK:'Perak',PUTRAJAYA:'Putrajaya',MELAKA:'Melaka',NSEMBILAN:'Negeri Sembilan'}[u.role];
+  const sug=stName&&dist[stName]?'<div class="us" style="margin-top:6px">Daerah dalam data: '+[...dist[stName]].map(x=>'<span class="tg u" onclick="addD(\''+ph+'\',\''+esc(x).replace(/&#39;/g,'')+'\')">+ '+esc(x)+'</span>').join(' ')+'</div>':'';
+  return '<div class="usr'+(u.active?'':' pend')+'"><div class="row"><span class="nm">'+esc(u.name)+'</span>'+(u.active?'<span class="ws CLOSE"><i></i>AKTIF</span>':'<span class="ws OPEN"><i></i>MENUNGGU</span>')+'</div>'+
+   '<div class="sm">📱 '+ph+' • '+esc(u.agency||'')+(u.want?' • mohon: '+esc(R[u.want]||u.want):'')+(u.note?' • '+esc(u.note):'')+'</div>'+
+   (isR?'<div class="sm">👑 Root</div>':'<div class="grid2">'+roleSel+zoneSel+'</div>'+
+   '<input class="in" id="d_'+ph+'" placeholder="Daerah yang dibenarkan (pisah dengan koma, kosong = semua)" value="'+esc(ds)+'">'+sug+
+   '<div class="btns">'+(META.root?(u.active?'<div class="btn b3" onclick="ua(\''+ph+'\',false)">Nyahaktif</div>':'<div class="btn b4" onclick="ua(\''+ph+'\',true)">✔ Aktifkan</div>')+
+     '<div class="btn b2" onclick="ua(\''+ph+'\','+(u.active?'true':'false')+')">Simpan</div>':'<div class="btn b2" onclick="ud(\''+ph+'\')">Simpan daerah</div>')+'</div>'+
+   (META.root?'<div class="grid2"><input class="in" id="pp_'+ph+'" type="password" inputmode="numeric" placeholder="PIN baharu (reset)"><div class="btn b1" style="margin-top:12px" onclick="rp(\''+ph+'\')">Set PIN</div></div><div class="btns"><div class="btn b1" onclick="del(\''+ph+'\')">Padam pengguna</div></div>':''))+'</div>';
+ }
+ let h='<div class="sec"><h3>Kebenaran</h3><div class="us">Root: semua fungsi • Admin-A: edit, analisis, notifikasi, tetapkan daerah • Admin-B: edit &amp; update zon sendiri • Pengguna negeri: lihat &amp; update negeri sendiri (daerah ditetapkan)</div>'+(META.root?'':'<div class="us" style="margin-top:6px">Hanya Root boleh aktifkan pengguna dan tukar peranan.</div>')+'</div>';
+ h+='<div class="sec"><h3>Menunggu kelulusan ('+pend.length+')</h3>'+(pend.length?'':'<div class="us">Tiada permohonan baharu.</div>')+'</div>'+pend.map(card).join('');
+ h+='<div class="sec"><h3>Pengguna aktif ('+act.length+')</h3></div>'+act.map(card).join('');
+ el('v_u').innerHTML=h;
+}
+function dlist(ph){return gv('d_'+ph).split(',').map(x=>x.trim()).filter(Boolean)}
+function addD(ph,x){const e=el('d_'+ph); const a=dlist(ph); if(a.indexOf(x)<0)a.push(x); e.value=a.join(', ')}
+function ua(ph,active){const role=el('r_'+ph).value; if(active&&!role){Android.msg('Pilih peranan dulu');return}
+ if(role=='ADMIN_B'&&!el('z_'+ph).value){Android.msg('Pilih zon untuk Admin-B');return}
+ Android.userAction(JSON.stringify({op:'save',phone:ph,role:role,zone:el('z_'+ph).value,active:active,districts:dlist(ph)}))}
+function ud(ph){Android.userAction(JSON.stringify({op:'districts',phone:ph,districts:dlist(ph)}))}
+let delPh=null;
+function rp(ph){const p=gv('pp_'+ph); if(!/^[0-9]{4,6}/.test(p)||p.length>6){Android.msg('PIN mesti 4-6 digit');return} Android.userAction(JSON.stringify({op:'resetpin',phone:ph,pin:p}))}
+function del(ph){if(delPh==ph){Android.userAction(JSON.stringify({op:'delete',phone:ph}));delPh=null}else{delPh=ph;Android.msg('Tekan Padam sekali lagi untuk sahkan')}}
+function onUsers(u,m){USERS=u;Android.msg(m);users()}
+
+// ---------------- NOTIFIKASI ----------------
+function notices(){
+ let h='';
+ if(META.admin) h+='<div class="sec"><h3>Hantar notifikasi</h3><select id="nt">'+Object.keys(META.targets).map(k=>'<option value="'+k+'">'+esc(META.targets[k])+'</option>').join('')+'</select>'+
+  '<input class="in" id="nh" placeholder="Tajuk"><textarea id="nm" placeholder="Mesej…"></textarea>'+
+  '<div class="sv" onclick="Android.sendNotice(gv(\'nh\'),gv(\'nm\'),el(\'nt\').value)">HANTAR</div></div>';
+ h+=NOTICES.length?NOTICES.map(n=>'<div class="ntc"><b>'+esc(n.title)+'</b><div class="un">'+esc(n.msg)+'</div><div class="sm">'+esc(n.fromName)+' • '+new Date(n.time).toLocaleString('en-GB')+' • kepada: '+esc(META.targets[n.target]||n.target)+'</div></div>').join(''):'<div class="empty">Tiada notifikasi.</div>';
+ el('v_n').innerHTML=h;
+}
+function onNotices(n,m){NOTICES=n;Android.msg(m);notices()}
+</script></body></html>"""
+}

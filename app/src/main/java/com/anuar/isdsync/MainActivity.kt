@@ -75,8 +75,11 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CrashLog.install(this)
+        val sess = Auth.session(this)
+        if (sess == null) { startActivity(Intent(this, LoginActivity::class.java)); finish(); return }
+        if (!Auth.isRootOrA(sess)) { startActivity(Intent(this, ResultActivity::class.java)); finish(); return }
         setContentView(R.layout.activity_main)
-        supportActionBar?.subtitle = "v" + BuildConfig.VERSION_NAME
+        supportActionBar?.subtitle = "v" + BuildConfig.VERSION_NAME + " • " + sess.optString("name") + " (" + (Auth.ROLES[Auth.role(sess)] ?: "") + ")"
         web = findViewById(R.id.web)
         status = findViewById(R.id.status)
 
@@ -154,16 +157,18 @@ class MainActivity : AppCompatActivity() {
         menu.add(0, 4, 0, "Auto-update").setCheckable(true).setChecked(Updater.autoOn(this))
         menu.add(0, 3, 1, "Simpan semula dataset CSV")
         menu.add(0, 2, 2, "Padam data simpanan")
+        menu.add(0, 9, 3, "Log keluar")
         return true
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
+            9 -> { Auth.logout(this); startActivity(Intent(this, LoginActivity::class.java)); finish() }
             1 -> Updater.check(this, manual = true)
             4 -> { val on = !Updater.autoOn(this); Updater.setAuto(this, on); item.isChecked = on
                    toast("Auto-update " + if (on) "HIDUP" else "MATI") }
             3 -> Thread {
-                val r = Dataset.saveAll(this, Store.load(this))
+                val r = Dataset.saveAllFromCloud(this)
                 toast("Dataset disimpan di Download/ANUAR ISD • Box: " + if (r == "OK") "✔" else "✘ $r")
             }.start()
             2 -> AlertDialog.Builder(this).setMessage("Padam semua rekod tiket dan update yang disimpan dalam app?")
@@ -326,27 +331,33 @@ $PRE
 (function(){ try{
 $PRE
  var D=docs();
- for(var di=0;di<D.length;di++){ var all=D[di].querySelectorAll('span,div,li,a,button,p');
+ for(var di=0;di<D.length;di++){ var all=D[di].querySelectorAll('span,div,li,a,button,p,label');
   for(var i=0;i<all.length;i++){ var e=all[i]; if(!vis(e)) continue;
    var t=(e.innerText||'').replace(/\s+/g,' ').trim();
    if(!/^\d+\s*-\s*\d+\s*of\s*\d+$/i.test(t)) continue;
-   var p=e;
-   for(var up=0;up<3&&p;up++){ var s=p.nextElementSibling,c=[];
-    while(s){ if(vis(s)) c.push(s); s=s.nextElementSibling; }
-    if(c.length){ var nx=c[c.length-1]; if(dis(nx)) return 'END'; clk(nx); return 'CLICKED'; }
-    p=p.parentElement; }
-  } }
- for(var dj=0;dj<D.length;dj++){ var els=D[dj].querySelectorAll('[title],[aria-label],button,a,span,i,li');
-  for(var k=0;k<els.length;k++){ var x=els[k]; if(!vis(x)) continue;
-   var lab=((x.getAttribute('title')||'')+' '+(x.getAttribute('aria-label')||'')+' '+cls(x)).toLowerCase();
-   if(!/\bnext\b|next-?page|next-?btn|pagination-next|page-next/.test(lab)) continue;
-   if((x.innerText||'').length>20) continue;
-   if(dis(x)) return 'END'; clk(x); return 'CLICKED';
+   var R=e.getBoundingClientRect(), cy=(R.top+R.bottom)/2;
+   // calon: elemen kecil di kanan teks julat, pada baris yang sama
+   var c=[]; D[di].querySelectorAll('button,a,span,i,li,div,svg').forEach(function(x){
+    if(!vis(x)||x.contains(e)||e.contains(x)) return; var r=x.getBoundingClientRect();
+    if(r.width<8||r.width>70||r.height<8||r.height>70) return;
+    if(r.left<R.right-2||r.left>R.right+160) return;
+    if(Math.abs((r.top+r.bottom)/2-cy)>14) return;
+    c.push({x:x,l:Math.round(r.left)}); });
+   if(!c.length) continue;
+   // kumpulkan ikut kedudukan kiri; kumpulan pertama = ‹ , kedua = ›
+   c.sort(function(a,b){return a.l-b.l});
+   var groups=[]; c.forEach(function(o){ var g=groups[groups.length-1];
+    if(g&&o.l-g.l<12){ g.items.push(o.x);} else groups.push({l:o.l,items:[o.x]}); });
+   var g=groups.length>=2?groups[1]:groups[0];
+   // pilih elemen paling luar yang boleh diklik dalam kumpulan
+   var nx=g.items.filter(function(x){return /^(BUTTON|A|LI)$/.test(x.tagName)})[0]||g.items[0];
+   if(dis(nx)) return 'END';
+   nx.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));
+   return 'CLICKED';
   } }
  return 'NONE';
  }catch(err){ return 'ERR '+err.message; }
 })();"""
-
 
     private fun detailsJs(ids: List<String>) = """
 (async function(ids){
@@ -492,6 +503,44 @@ $PRE
     }
 
     private fun afterAll() {
+        setStatus("Semak data di Box…")
+        Thread {
+            try {
+                val cloud = Cloud.getJson(this, Cloud.TICKETS).first?.optJSONObject("records")
+                val st = Store.load(this); val rr = st.getJSONObject("records")
+                if (cloud != null) rr.keys().forEach { k ->
+                    val r = rr.getJSONObject(k); val cr = cloud.optJSONObject(k) ?: return@forEach
+                    if (r.optString("negeri").isEmpty() && cr.optString("negeri").isNotEmpty())
+                        listOf("negeri", "sekolah", "daerah", "isu", "detail", "retried").forEach { f -> if (cr.has(f)) r.put(f, cr.get(f)) }
+                }
+                // pindahkan update lama (v1.13) ke Box sekali sahaja
+                val old = JSONObject()
+                rr.keys().forEach { k -> rr.getJSONObject(k).optJSONArray("updates")?.let { if (it.length() > 0) old.put(k, it) } }
+                if (old.length() > 0) {
+                    val me = Auth.session(this)
+                    Cloud.mutate(this, Cloud.UPDATES) { d ->
+                        old.keys().forEach { k ->
+                            val a = d.optJSONArray(k) ?: JSONArray().also { d.put(k, it) }
+                            val src = old.getJSONArray(k)
+                            for (i in 0 until src.length()) {
+                                val u = src.getJSONObject(i)
+                                val imgs = u.optJSONArray("images") ?: JSONArray()
+                                val nm = JSONArray(); for (j in 0 until imgs.length()) nm.put("UPD_${k}_" + imgs.getString(j))
+                                a.put(JSONObject().put("u", me?.optString("phone")).put("n", me?.optString("name"))
+                                    .put("date", u.optString("date")).put("note", u.optString("note")).put("status", "OPEN")
+                                    .put("images", nm).put("saved", u.optLong("saved")))
+                            }
+                        }
+                    }
+                    rr.keys().forEach { k -> rr.getJSONObject(k).remove("updates") }
+                }
+                Store.save(this, st)
+            } catch (_: Exception) {}
+            runOnUiThread { afterAll2() }
+        }.start()
+    }
+
+    private fun afterAll2() {
         val store = Store.load(this)
         val recs = store.getJSONObject("records")
         val union = LinkedHashSet<String>()
@@ -575,7 +624,10 @@ $PRE
         Thread {
             Dataset.writePublic(this, name, bytes)
             var box = Box.upload(this, name, bytes, "text/csv")
-            val ds = Dataset.saveAll(this, store)
+            val doc = Dataset.ticketsDoc(store).put("by", Auth.session(this)?.optString("name"))
+            val pc = try { Cloud.putJson(this, Cloud.TICKETS, doc) } catch (e: Exception) { -1 }
+            if (box == "OK" && pc !in 200..299) box = "data tiket gagal dihantar ($pc)"
+            val ds = Dataset.saveAll(this, doc, Cloud.getJson(this, Cloud.UPDATES).first ?: JSONObject())
             if (box == "OK") box = ds
             runOnUiThread {
                 syncing = false

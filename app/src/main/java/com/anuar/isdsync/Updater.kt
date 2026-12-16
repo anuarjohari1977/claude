@@ -50,6 +50,7 @@ class App : Application() {
             override fun onActivityDestroyed(a: Activity) {}
         })
         Updater.schedule(this)
+        Notices.schedule(this)
     }
 }
 
