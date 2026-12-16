@@ -327,7 +327,7 @@ class ResultActivity : AppCompatActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        web.evaluateJavascript("closeModal()") { r -> if (r != "true") finish() }
+        web.evaluateJavascript("goBack()") { r -> if (r != "true") finish() }
     }
 
     override fun onResume() {

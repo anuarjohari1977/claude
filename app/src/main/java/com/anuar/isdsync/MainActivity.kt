@@ -59,6 +59,8 @@ class MainActivity : AppCompatActivity() {
     private var openTries = 0
     private var afterLoad: (() -> Unit)? = null
     @Volatile private var onDetails: ((String) -> Unit)? = null
+    @Volatile private var onList: ((String) -> Unit)? = null
+    private var apiTried = false
     private var headers: List<String> = emptyList()
     private val rows = LinkedHashMap<String, List<String>>()
     private val needAll = LinkedHashSet<String>()
@@ -70,6 +72,8 @@ class MainActivity : AppCompatActivity() {
     inner class Bridge {
         @JavascriptInterface
         fun details(json: String) { onDetails?.invoke(json) }
+        @JavascriptInterface
+        fun list(json: String) { onList?.invoke(json) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -402,7 +406,7 @@ $PRE
 
     private fun syncNextList() {
         if (listIdx >= LISTS.size) { afterAll(); return }
-        rows.clear(); headers = emptyList(); pageCount = 0; noNewCount = 0; openTries = 0
+        rows.clear(); headers = emptyList(); pageCount = 0; noNewCount = 0; openTries = 0; apiTried = false
         setStatus("Membuka ${label()}…")
         afterLoad = { handler.postDelayed({ clickList() }, 3000) }
         web.loadUrl(HOME_VIEW)
@@ -458,6 +462,12 @@ $PRE
         val end = o.optInt("end"); val total = o.optInt("total")
         setStatus("${label()}: ${rows.size}" + (if (total > 0) " / $total" else "") + " tiket…")
         val more = total > 0 && end < total && rows.size < total
+        if (more && !apiTried) {
+            // Cara utama: ambil semua tiket terus melalui API ISD (sesi log masuk yang sama)
+            apiTried = true
+            tryApi(total) { ok -> if (ok) finishList() else continuePaging(o) }
+            return
+        }
         if (more && pageCount < MAX_PAGES && noNewCount < 2) {
             web.evaluateJavascript(nextJs) { n ->
                 if (n?.contains("CLICKED") == true) handler.postDelayed({
@@ -469,6 +479,55 @@ $PRE
                 else finishList()
             }
         } else finishList()
+    }
+
+    private fun apiListJs(cands: List<String>, want: Int) = """
+(async function(cands,want){
+ var ck=(document.cookie.match(/sdpcsrfcookie=([^;]+)/)||[])[1]||'';
+ var H={'Accept':'application/vnd.manageengine.sdp.v3+json','X-ZCSRF-TOKEN':'sdpcsrfparam='+ck,'X-Requested-With':'XMLHttpRequest'};
+ function nm(o){return (o&&(o.name||o.display_value))||'';}
+ async function page(f,start){
+  var li={list_info:{row_count:100,start_index:start,get_total_count:true,filter_by:{name:f},sort_field:'id',sort_order:'asc'}};
+  var r=await fetch('/api/v3/requests?input_data='+encodeURIComponent(JSON.stringify(li)),{credentials:'include',headers:H});
+  if(!r.ok) return null; return await r.json(); }
+ var log=[];
+ for(var i=0;i<cands.length;i++){ var f=cands[i];
+  try{ var j=await page(f,1); if(!j||!j.list_info){log.push(f+':x');continue}
+   var tot=j.list_info.total_count; log.push(f+':'+tot); if(tot!=want) continue;
+   var all=j.requests||[], st=101;
+   while(all.length<tot && st<3000){ var k=await page(f,st); if(!k||!k.requests||!k.requests.length) break; all=all.concat(k.requests); st+=100; }
+   var rows=all.map(function(q){return [String(q.id),q.subject||'',nm(q.requester),nm(q.technician)||nm(q.group),nm(q.due_by_time),nm(q.status),nm(q.created_time),nm(q.site),nm(q.priority),nm(q.group)]});
+   AnuarBridge.list(JSON.stringify({ok:true,f:f,h:['ID','SUBJECT','REQUESTER','ASSIGNED TO','DUEBY DATE','STATUS','CREATED DATE','SITE','PRIORITY','GROUP'],r:rows,log:log})); return;
+  }catch(e){log.push(f+':'+e.message)} }
+ AnuarBridge.list(JSON.stringify({ok:false,log:log}));
+})(${JSONArray(cands)},$want);"""
+
+    private fun tryApi(total: Int, cb: (Boolean) -> Unit) {
+        val name = LISTS[listIdx].first
+        val cands = if (name == "overdue")
+            listOf("My_Overdue_Requests", "Overdue_User", "My_Overdue_System", "Overdue_System")
+        else listOf("My_Pending_Requests", "Pending_User", "My_Pending_System", "Pending_System", "My_Open_Requests", "Open_User", "Open_System")
+        setStatus("${label()}: ambil $total tiket melalui API ISD…")
+        var done = false
+        val finish = { ok: Boolean -> runOnUiThread { if (!done) { done = true; onList = null; cb(ok) } } }
+        onList = { json ->
+            val o = try { JSONObject(json) } catch (_: Exception) { null }
+            if (o != null && o.optBoolean("ok")) {
+                val h = o.getJSONArray("h"); val r = o.getJSONArray("r")
+                runOnUiThread {
+                    headers = (0 until h.length()).map { h.getString(it) }
+                    rows.clear()
+                    for (i in 0 until r.length()) {
+                        val a = r.getJSONArray(i); val cells = (0 until a.length()).map { a.getString(it) }
+                        if (idRx.matches(cells[0])) rows[cells[0]] = cells
+                    }
+                    setStatus("${label()}: ${rows.size} / $total tiket (API)")
+                }
+                finish(rows.size > 0 || r.length() > 0)
+            } else finish(false)
+        }
+        web.evaluateJavascript(apiListJs(cands, total)) {}
+        handler.postDelayed({ finish(false) }, 60_000)
     }
 
     /** ID tiket mesti nombor — baris lain (skrip, penapis tarikh) dibuang. */

@@ -152,6 +152,7 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;',
 function st(d){return ALLST.indexOf(d.negeri)>=0?d.negeri:'Lain-lain'}
 function wsb(s){return '<span class="ws '+s+'"><i></i>'+(s=='CLOSE'?'CLOSE':'OPEN')+'</span>'}
 function openM(id){el(id).style.display='block'}
+function goBack(){ if(closeModal()) return true; if(view!='t'){show('t');return true} if(window.scrollY>200){toMenu();return true} return false }
 function toMenu(){ if(el('modal').style.display=='block'){closeModal()} window.scrollTo({top:0,behavior:'smooth'}) }
 window.addEventListener('scroll',()=>{el('topbtn').style.display=window.scrollY>250?'block':'none'});
 function back(){return '<div class="backbar"><span class="hb" onclick="show(\'t\')">← Kembali ke Tiket</span> <span class="hb" onclick="toMenu()">⬆ Menu atas</span></div>'}
