@@ -17,3 +17,10 @@ Push ke GitHub → tab Actions → "Build APK" → muat turun artifact `ANUAR-IS
 1. Buka app → masukkan username/password/domain dalam dialog "Akaun".
 2. App login sendiri. Buka widget **Requests Overdue**.
 3. Tekan **Salin Semua**.
+
+## v2 — Pending Requests ikut negeri
+- **Salin Semua**: klik "Pending Requests" di Home, salin semua page, dedupe ikut ID.
+- Tiket baru: ambil butiran (site/jabatan/penerangan) dan hantar ke Claude API untuk asingkan negeri: Perak, Putrajaya, Melaka, Negeri Sembilan (lain → Lain-lain). Tiket lama tak dihantar semula.
+- **Paparan**: kad tiket dengan tab negeri, kiraan dan carian. Tekan kad → buka tiket dalam ISD.
+- CSV (dengan lajur Negeri) ke clipboard, Download dan Box.
+- **Auto-update**: app semak GitHub release `anuar-isd-v1.N` setiap kali dibuka.

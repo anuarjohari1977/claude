@@ -15,7 +15,10 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.text.InputType
 import android.util.Base64
+import android.view.Menu
+import android.view.MenuItem
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -23,11 +26,13 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.net.HttpURLConnection
@@ -41,8 +46,10 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         const val HOME = "https://isd.moe.gov.my/"
+        const val HOME_VIEW = "https://isd.moe.gov.my/ui/home?view_type=my_view"
         const val MAX_PAGES = 30
         const val DEFAULT_BOX = "https://box.fhsbatwork.com.my/s/ePDe5kdfxjdkeai"
+        const val DEFAULT_MODEL = "claude-sonnet-5-5"
     }
 
     private lateinit var web: WebView
@@ -50,9 +57,12 @@ class MainActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
 
     private var loginTried = false
-    private var copying = false
+    private var syncing = false
     private var pageCount = 0
     private var noNewCount = 0
+    private var openRetry = 0
+    private var afterLoad: (() -> Unit)? = null
+    @Volatile private var onDetails: ((String) -> Unit)? = null
     private var headers: List<String> = emptyList()
     private val rows = LinkedHashMap<String, List<String>>()
 
@@ -65,9 +75,15 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    inner class Bridge {
+        @JavascriptInterface
+        fun details(json: String) { onDetails?.invoke(json) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        supportActionBar?.subtitle = "v" + BuildConfig.VERSION_NAME
         web = findViewById(R.id.web)
         status = findViewById(R.id.status)
 
@@ -81,17 +97,18 @@ class MainActivity : AppCompatActivity() {
             builtInZoomControls = true
             displayZoomControls = false
         }
+        web.addJavascriptInterface(Bridge(), "AnuarBridge")
         web.webChromeClient = WebChromeClient()
         web.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                setStatus("Memuatkan…")
+                if (!syncing) setStatus("Memuatkan…")
             }
             override fun onPageFinished(view: WebView?, url: String?) {
-                setStatus("Sedia")
+                if (!syncing) setStatus("Sedia")
                 if (!loginTried && hasCreds()) handler.postDelayed({ tryLogin() }, 1200)
+                afterLoad?.let { afterLoad = null; it() }
             }
         }
-        // Butang "Export" dalam ISD pun boleh muat turun fail terus
         web.setDownloadListener { url, ua, cd, mime, _ ->
             try {
                 val name = URLUtil.guessFileName(url, cd, mime)
@@ -110,11 +127,40 @@ class MainActivity : AppCompatActivity() {
             loginTried = false
             web.loadUrl(HOME)
         }
-        findViewById<Button>(R.id.btnCopy).setOnClickListener { startCopy() }
+        findViewById<Button>(R.id.btnCopy).setOnClickListener { startSync() }
+        findViewById<Button>(R.id.btnView).setOnClickListener { openResults(null) }
         findViewById<Button>(R.id.btnAccount).setOnClickListener { showAccountDialog() }
 
         if (!hasCreds()) showAccountDialog()
         web.loadUrl(HOME)
+        handleOpen(intent)
+        Updater.check(this, manual = false)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleOpen(intent)
+    }
+
+    private fun handleOpen(i: Intent?) {
+        val id = i?.getStringExtra("open") ?: return
+        web.loadUrl("https://isd.moe.gov.my/ui/requests/$id/details")
+    }
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menu.add(0, 1, 0, "Semak kemas kini")
+        menu.add(0, 2, 1, "Padam data simpanan")
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        when (item.itemId) {
+            1 -> Updater.check(this, manual = true)
+            2 -> AlertDialog.Builder(this).setMessage("Padam semua rekod tiket yang disimpan dalam app?")
+                .setPositiveButton("Padam") { _, _ -> Store.clear(this); toast("Data dipadam") }
+                .setNegativeButton("Batal", null).show()
+        }
+        return true
     }
 
     @Deprecated("Deprecated in Java")
@@ -122,45 +168,50 @@ class MainActivity : AppCompatActivity() {
         if (web.canGoBack()) web.goBack() else super.onBackPressed()
     }
 
-    // ---------------- Akaun (disimpan encrypted dalam telefon) ----------------
+    // ---------------- Akaun ----------------
 
     private fun hasCreds() = !prefs.getString("u", "").isNullOrEmpty() && !prefs.getString("p", "").isNullOrEmpty()
+
+    private fun pwField(hint: String, v: String?) = EditText(this).apply {
+        this.hint = hint
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        setText(v)
+    }
 
     private fun showAccountDialog() {
         val pad = (16 * resources.displayMetrics.density).toInt()
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, 0) }
+        fun label(t: String) = TextView(this).apply { text = t; setPadding(0, pad / 2, 0, 0) }
         val u = EditText(this).apply { hint = "Username"; setText(prefs.getString("u", "")) }
-        val p = EditText(this).apply {
-            hint = "Password"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setText(prefs.getString("p", ""))
-        }
+        val p = pwField("Password", prefs.getString("p", ""))
         val d = EditText(this).apply { hint = "Domain (cth: KPM)"; setText(prefs.getString("d", "KPM")) }
         val bx = EditText(this).apply { hint = "Link folder Box"; setText(prefs.getString("box", DEFAULT_BOX)) }
-        val bp = EditText(this).apply {
-            hint = "Password link Box (jika ada)"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setText(prefs.getString("boxpw", ""))
-        }
-        box.addView(u); box.addView(p); box.addView(d); box.addView(bx); box.addView(bp)
+        val bp = pwField("Password link Box (jika ada)", prefs.getString("boxpw", ""))
+        val ak = pwField("Claude API key (sk-ant-…)", prefs.getString("apikey", ""))
+        val md = EditText(this).apply { hint = "Model"; setText(prefs.getString("model", DEFAULT_MODEL)) }
+        box.addView(label("Akaun ISD")); box.addView(u); box.addView(p); box.addView(d)
+        box.addView(label("Box FHSB")); box.addView(bx); box.addView(bp)
+        box.addView(label("Claude API")); box.addView(ak); box.addView(md)
         AlertDialog.Builder(this)
-            .setTitle("Akaun ISD")
-            .setView(box)
+            .setTitle("Tetapan")
+            .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("Simpan & Login") { _, _ ->
                 prefs.edit().putString("u", u.text.toString().trim())
                     .putString("p", p.text.toString())
                     .putString("d", d.text.toString().trim().ifEmpty { "KPM" })
                     .putString("box", bx.text.toString().trim().ifEmpty { DEFAULT_BOX })
-                    .putString("boxpw", bp.text.toString()).apply()
+                    .putString("boxpw", bp.text.toString())
+                    .putString("apikey", ak.text.toString().trim())
+                    .putString("model", md.text.toString().trim().ifEmpty { DEFAULT_MODEL }).apply()
                 loginTried = false
                 web.loadUrl(HOME)
             }
-            .setNeutralButton("Padam") { _, _ -> prefs.edit().clear().apply(); toast("Akaun dipadam") }
+            .setNeutralButton("Padam") { _, _ -> prefs.edit().clear().apply(); toast("Tetapan dipadam") }
             .setNegativeButton("Batal", null)
             .show()
     }
 
-    // ---------------- Auto login (A) ----------------
+    // ---------------- Auto login ----------------
 
     private fun q(s: String) = JSONObject.quote(s)
 
@@ -188,11 +239,24 @@ class MainActivity : AppCompatActivity() {
 })();"""
         web.evaluateJavascript(js) { r ->
             if (r?.contains("OK") == true) { loginTried = true; setStatus("Login automatik…") }
-            else if (r?.contains("NOFORM") == true) loginTried = true // sudah login
+            else if (r?.contains("NOFORM") == true) loginTried = true
         }
     }
 
-    // ---------------- Salin semua data jadual (B) ----------------
+    // ---------------- Skrip halaman ----------------
+
+    private val openPendingJs = """
+(function(){
+ function vis(e){return !!(e.offsetWidth||e.offsetHeight||e.getClientRects().length);}
+ var best=null,bestN=1e9;
+ document.querySelectorAll('a,span,div,li,td,p,label').forEach(function(e){
+  if(!vis(e)) return; var t=(e.innerText||'').replace(/\s+/g,' ').trim();
+  if(/^pending requests?\b/i.test(t) && t.length<40){ var n=e.querySelectorAll('*').length; if(n<bestN){best=e;bestN=n;} } });
+ if(!best) return 'NOTFOUND';
+ best.scrollIntoView({block:'center'});
+ best.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window}));
+ return 'CLICKED';
+})();"""
 
     private val scrapeJs = """
 (function(){
@@ -226,106 +290,235 @@ class MainActivity : AppCompatActivity() {
     private val nextJs = """
 (function(){
  function vis(e){return !!(e.offsetWidth||e.offsetHeight||e.getClientRects().length);}
- var els=document.querySelectorAll('[title],[aria-label],button,a,span,i,li,div');
- for(var i=0;i<els.length;i++){ var e=els[i]; if(!vis(e)) continue;
-  var lab=((e.getAttribute('title')||'')+' '+(e.getAttribute('aria-label')||'')+' '+(typeof e.className=='string'?e.className:'')).toLowerCase();
-  if(!/\bnext\b|next-page|nextpage|pagination-next|page-next/.test(lab)) continue;
-  if((e.innerText||'').length>20) continue;
-  if(e.disabled||e.getAttribute('aria-disabled')=='true'||/disabled/.test(lab)) return 'END';
-  e.click(); return 'CLICKED';
+ function cls(e){return (typeof e.className=='string')?e.className:((e.getAttribute&&e.getAttribute('class'))||'');}
+ function dis(e){return e.disabled||e.getAttribute('aria-disabled')=='true'||/disabled/i.test(cls(e))||(e.parentElement&&/disabled/i.test(cls(e.parentElement)));}
+ function clk(e){var t=e.querySelector&&(e.querySelector('button,a')||e.querySelector('i,span,svg'))||e;
+  t.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window}));}
+ var all=document.querySelectorAll('span,div,li,a,button,p');
+ for(var i=0;i<all.length;i++){ var e=all[i]; if(!vis(e)) continue;
+  var t=(e.innerText||'').replace(/\s+/g,' ').trim();
+  if(!/^\d+\s*-\s*\d+\s*of\s*\d+$/i.test(t)) continue;
+  var p=e;
+  for(var up=0;up<3&&p;up++){ var s=p.nextElementSibling,c=[];
+   while(s){ if(vis(s)) c.push(s); s=s.nextElementSibling; }
+   if(c.length){ var nx=c[c.length-1]; if(dis(nx)) return 'END'; clk(nx); return 'CLICKED'; }
+   p=p.parentElement; }
+ }
+ var els=document.querySelectorAll('[title],[aria-label],button,a,span,i,li');
+ for(var k=0;k<els.length;k++){ var x=els[k]; if(!vis(x)) continue;
+  var lab=((x.getAttribute('title')||'')+' '+(x.getAttribute('aria-label')||'')+' '+cls(x)).toLowerCase();
+  if(!/\bnext\b|next-?page|next-?btn|pagination-next|page-next/.test(lab)) continue;
+  if((x.innerText||'').length>20) continue;
+  if(dis(x)) return 'END'; clk(x); return 'CLICKED';
  }
  return 'NONE';
 })();"""
 
-    private fun startCopy() {
-        if (copying) return
-        copying = true; pageCount = 0; noNewCount = 0
+    private fun detailsJs(ids: List<String>) = """
+(async function(ids){
+ var ck=(document.cookie.match(/sdpcsrfcookie=([^;]+)/)||[])[1]||'';
+ var out={};
+ function nm(o){return (o&&(o.name||o.display_value))||'';}
+ async function one(id){ try{
+  var r=await fetch('/api/v3/requests/'+id,{credentials:'include',headers:{'Accept':'application/vnd.manageengine.sdp.v3+json','X-ZCSRF-TOKEN':'sdpcsrfparam='+ck,'X-Requested-With':'XMLHttpRequest'}});
+  if(!r.ok) return; var j=await r.json(); var q=j.request||{};
+  var d=(q.description||'').replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim().slice(0,600);
+  out[id]={subject:q.subject||'',site:nm(q.site),department:nm(q.department),group:nm(q.group),status:nm(q.status),
+   category:nm(q.category),requester:nm(q.requester),created:nm(q.created_time),due:nm(q.due_by_time),description:d};
+ }catch(e){} }
+ for(var i=0;i<ids.length;i+=5){ await Promise.all(ids.slice(i,i+5).map(one)); }
+ AnuarBridge.details(JSON.stringify(out));
+})(${JSONArray(ids)});"""
+
+    // ---------------- Proses salin ----------------
+
+    private fun startSync() {
+        if (syncing) return
+        if (!hasCreds()) { showAccountDialog(); return }
+        syncing = true; pageCount = 0; noNewCount = 0; openRetry = 0
         rows.clear(); headers = emptyList()
-        setStatus("Menyalin page 1…")
-        scrapeStep()
+        openPending()
+    }
+
+    private fun openPending() {
+        setStatus("Membuka Pending Requests…")
+        web.evaluateJavascript(openPendingJs) { r ->
+            when {
+                r?.contains("CLICKED") == true -> handler.postDelayed({ waitTable(0) }, 2500)
+                openRetry == 0 -> {
+                    openRetry++
+                    afterLoad = { handler.postDelayed({ openPending() }, 3500) }
+                    web.loadUrl(HOME_VIEW)
+                }
+                else -> waitTable(0)
+            }
+        }
     }
 
     private fun parseJs(raw: String?): JSONObject? = try {
-        if (raw == null || raw == "null") null
-        else JSONObject(JSONTokener(raw).nextValue() as String)
+        if (raw == null || raw == "null") null else JSONObject(JSONTokener(raw).nextValue() as String)
     } catch (e: Exception) { null }
 
-    private fun scrapeStep() {
+    private fun waitTable(n: Int) {
         web.evaluateJavascript(scrapeJs) { raw ->
             val o = parseJs(raw)
-            if (o == null) { finishCopy("Tiada jadual dijumpai. Buka senarai Overdue dulu."); return@evaluateJavascript }
-            val h = o.optJSONArray("h")
-            if (headers.isEmpty() && h != null && h.length() > 0) headers = (0 until h.length()).map { h.getString(it) }
-            val r = o.optJSONArray("r")
-            var added = 0
-            if (r != null) for (i in 0 until r.length()) {
-                val a = r.getJSONArray(i); val cells = (0 until a.length()).map { a.getString(it) }
-                if (cells.all { it.isBlank() }) continue
-                val key = rowKey(cells)
-                if (!rows.containsKey(key)) { rows[key] = cells; added++ }
+            val nr = o?.optJSONArray("r")?.length() ?: 0
+            val total = o?.optInt("total") ?: 0
+            when {
+                o != null && nr > 0 && (total > 0 || n >= 6) -> { absorb(o); continuePaging(o) }
+                n < 15 -> { setStatus("Menunggu senarai… (${n + 1})"); handler.postDelayed({ waitTable(n + 1) }, 1000) }
+                else -> fail("Senarai Pending Requests tak dijumpai")
             }
-            pageCount++
-            val end = o.optInt("end"); val total = o.optInt("total")
-            setStatus("Dapat ${rows.size}" + (if (total > 0) " / $total" else "") + " rekod…")
-            if (added == 0) noNewCount++ else noNewCount = 0
-
-            val more = total > 0 && end < total && rows.size < total
-            if (more && pageCount < MAX_PAGES && noNewCount < 2) {
-                web.evaluateJavascript(nextJs) { n ->
-                    if (n?.contains("CLICKED") == true) handler.postDelayed({ scrapeStep() }, 3000)
-                    else finishCopy(null)
-                }
-            } else finishCopy(null)
         }
+    }
+
+    private fun absorb(o: JSONObject) {
+        val h = o.optJSONArray("h")
+        if (headers.isEmpty() && h != null && h.length() > 0) headers = (0 until h.length()).map { h.getString(it) }
+        val r = o.optJSONArray("r")
+        var added = 0
+        if (r != null) for (i in 0 until r.length()) {
+            val a = r.getJSONArray(i); val cells = (0 until a.length()).map { a.getString(it) }
+            if (cells.all { it.isBlank() }) continue
+            val key = rowKey(cells)
+            if (!rows.containsKey(key)) { rows[key] = cells; added++ }
+        }
+        pageCount++
+        if (added == 0) noNewCount++ else noNewCount = 0
+    }
+
+    private fun continuePaging(o: JSONObject) {
+        val end = o.optInt("end"); val total = o.optInt("total")
+        setStatus("Salin ${rows.size}" + (if (total > 0) " / $total" else "") + " rekod…")
+        val more = total > 0 && end < total && rows.size < total
+        if (more && pageCount < MAX_PAGES && noNewCount < 2) {
+            web.evaluateJavascript(nextJs) { n ->
+                if (n?.contains("CLICKED") == true) handler.postDelayed({
+                    web.evaluateJavascript(scrapeJs) { raw ->
+                        val p = parseJs(raw)
+                        if (p == null) afterScrape() else { absorb(p); continuePaging(p) }
+                    }
+                }, 3000)
+                else afterScrape()
+            }
+        } else afterScrape()
     }
 
     private fun rowKey(c: List<String>): String {
         val idIdx = headers.indexOfFirst { it.trim().equals("ID", true) }
-        if (idIdx in c.indices && c[idIdx].isNotBlank()) return c[idIdx]
-        c.firstOrNull { Regex("^\\d{4,}$").matches(it) }?.let { return it }
+        if (idIdx in c.indices && c[idIdx].isNotBlank()) return c[idIdx].trim()
+        c.firstOrNull { Regex("^\\d{4,}$").matches(it.trim()) }?.let { return it.trim() }
         return c.joinToString("|")
     }
 
-    private fun finishCopy(err: String?) {
-        copying = false
-        if (err != null || rows.isEmpty()) { setStatus(err ?: "Tiada data"); toast(err ?: "Tiada data dijumpai"); return }
+    private fun fail(msg: String) { syncing = false; setStatus(msg); toast(msg) }
 
-        // Buang lajur kosong (ikon, checkbox)
+    private fun afterScrape() {
+        if (rows.isEmpty()) { fail("Tiada data dijumpai"); return }
         val width = maxOf(headers.size, rows.values.maxOf { it.size })
         val keep = (0 until width).filter { i -> rows.values.any { it.getOrNull(i)?.isNotBlank() == true } }
         val head = keep.map { headers.getOrNull(it)?.ifBlank { "Col${it + 1}" } ?: "Col${it + 1}" }
-        val data = rows.values.map { r -> keep.map { r.getOrNull(it) ?: "" } }
 
-        val tsv = (listOf(head) + data).joinToString("\n") { it.joinToString("\t") { c -> c.replace("\t", " ") } }
-        val csv = (listOf(head) + data).joinToString("\r\n") { it.joinToString(",") { c -> "\"" + c.replace("\"", "\"\"") + "\"" } }
+        val now = System.currentTimeMillis()
+        val store = Store.load(this)
+        val recs = store.getJSONObject("records")
+        val current = JSONArray()
+        val seen = HashSet<String>()
+        for ((key, r) in rows) {
+            if (!seen.add(key)) continue // elak duplicate
+            val cols = JSONObject()
+            keep.forEachIndexed { i, c -> cols.put(head[i], r.getOrNull(c) ?: "") }
+            val rec = recs.optJSONObject(key) ?: JSONObject().put("first", now)
+            rec.put("id", key).put("cols", cols).put("last", now)
+            recs.put(key, rec)
+            current.put(key)
+        }
+        store.put("current", current).put("lastSync", now).put("headers", JSONArray(head))
+        Store.save(this, store)
 
-        (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager)
-            .setPrimaryClip(ClipData.newPlainText("ISD Overdue", tsv))
-        val name = "ISD_Overdue_" + SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date()) + ".csv"
-        val bytes = ("\uFEFF" + csv).toByteArray(Charsets.UTF_8)
-        val local = saveCsv(name, bytes)
-        setStatus("Menghantar CSV ke Box…")
+        val need = seen.filter { recs.getJSONObject(it).optString("negeri").isEmpty() }
+        if (need.isEmpty()) finalizeSync(store) else fetchDetails(need) { det -> classify(store, need, det) }
+    }
 
+    private fun fetchDetails(ids: List<String>, cb: (String) -> Unit) {
+        setStatus("Ambil butiran ${ids.size} tiket baru…")
+        var done = false
+        val finish = { s: String -> runOnUiThread { if (!done) { done = true; onDetails = null; cb(s) } } }
+        onDetails = { s -> finish(s) }
+        web.evaluateJavascript(detailsJs(ids)) {}
+        handler.postDelayed({ finish("{}") }, 90_000)
+    }
+
+    private fun classify(store: JSONObject, ids: List<String>, detStr: String) {
+        val recs = store.getJSONObject("records")
+        val det = try { JSONObject(detStr) } catch (e: Exception) { JSONObject() }
+        ids.forEach { id -> det.optJSONObject(id)?.let { recs.getJSONObject(id).put("detail", it) } }
+        val key = prefs.getString("apikey", "") ?: ""
+        if (key.isBlank()) {
+            Store.save(this, store)
+            toast("Masukkan Claude API key dalam Akaun untuk asingkan ikut negeri")
+            finalizeSync(store); return
+        }
+        val model = prefs.getString("model", DEFAULT_MODEL)?.ifBlank { DEFAULT_MODEL } ?: DEFAULT_MODEL
+        setStatus("Claude mengasingkan ${ids.size} tiket ikut negeri…")
         Thread {
-            val box = uploadToBox(name, bytes)
+            val err = try {
+                val items = ids.map { id ->
+                    val r = recs.getJSONObject(id)
+                    JSONObject().put("id", id).put("lajur", r.getJSONObject("cols"))
+                        .put("butiran", r.optJSONObject("detail") ?: JSONObject())
+                }
+                val res = ClaudeClient.classify(key, model, items) { d, t -> setStatus("Claude: $d / $t tiket…") }
+                res.forEach { (id, o) ->
+                    recs.optJSONObject(id)?.apply {
+                        put("negeri", Store.normNegeri(o.optString("negeri")))
+                        put("sekolah", o.optString("sekolah"))
+                        put("daerah", o.optString("daerah"))
+                        put("isu", o.optString("isu"))
+                    }
+                }
+                null
+            } catch (e: Exception) { e.message ?: "ralat" }
             runOnUiThread {
-                setStatus("Siap: ${data.size} rekod" + if (box == "OK") " • Box ✔" else " • Box ✘")
-                AlertDialog.Builder(this)
-                    .setTitle("Siap ✔")
-                    .setMessage("${data.size} rekod disalin ke clipboard (boleh paste terus ke Excel).\n\n" +
-                            "Box: " + (if (box == "OK") "✔ $name dimuat naik" else "✘ gagal ($box)") + "\n" +
-                            "Telefon: " + (if (local) "Download/$name" else "gagal simpan"))
-                    .setPositiveButton("OK", null)
-                    .setNeutralButton("Kongsi") { _, _ ->
-                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"; putExtra(Intent.EXTRA_SUBJECT, "ISD Overdue"); putExtra(Intent.EXTRA_TEXT, tsv)
-                        }, "Kongsi data"))
-                    }.show()
+                Store.save(this, store)
+                if (err != null) toast("Claude API: $err")
+                finalizeSync(store)
             }
         }.start()
     }
 
-    // Muat naik ke link kongsi Box (Nextcloud/ownCloud public share, perlu "Allow upload")
+    private fun finalizeSync(store: JSONObject) {
+        val recs = store.getJSONObject("records")
+        val cur = store.getJSONArray("current")
+        val head = store.getJSONArray("headers").let { a -> (0 until a.length()).map { a.getString(it) } }
+        val outHead = listOf("ID", "Negeri", "Sekolah", "Daerah", "Isu") + head.filterNot { it.equals("ID", true) }
+        val data = (0 until cur.length()).map { i ->
+            val r = recs.getJSONObject(cur.getString(i)); val c = r.getJSONObject("cols")
+            listOf(r.optString("id"), r.optString("negeri"), r.optString("sekolah"), r.optString("daerah"), r.optString("isu")) +
+                head.filterNot { it.equals("ID", true) }.map { c.optString(it) }
+        }
+        val tsv = (listOf(outHead) + data).joinToString("\n") { it.joinToString("\t") { c -> c.replace("\t", " ") } }
+        val csv = (listOf(outHead) + data).joinToString("\r\n") { it.joinToString(",") { c -> "\"" + c.replace("\"", "\"\"") + "\"" } }
+        (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ISD Pending", tsv))
+
+        val name = "ISD_Pending_" + SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date()) + ".csv"
+        val bytes = ("﻿" + csv).toByteArray(Charsets.UTF_8)
+        saveCsv(name, bytes)
+        setStatus("Hantar CSV ke Box…")
+        Thread {
+            val box = uploadToBox(name, bytes)
+            runOnUiThread {
+                syncing = false
+                setStatus("Siap: ${data.size} tiket" + if (box == "OK") " • Box ✔" else " • Box ✘ ($box)")
+                openResults(if (box == "OK") "Box ✔ $name" else "Box ✘ $box")
+            }
+        }.start()
+    }
+
+    private fun openResults(note: String?) {
+        startActivity(Intent(this, ResultActivity::class.java).putExtra("note", note))
+    }
+
     private fun uploadToBox(name: String, bytes: ByteArray): String {
         val link = prefs.getString("box", DEFAULT_BOX)?.ifBlank { DEFAULT_BOX } ?: DEFAULT_BOX
         val uri = Uri.parse(link)

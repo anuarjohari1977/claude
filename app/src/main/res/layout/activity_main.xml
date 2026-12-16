@@ -43,10 +43,17 @@
             android:text="Salin Semua" />
 
         <Button
+            android:id="@+id/btnView"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Paparan" />
+
+        <Button
             android:id="@+id/btnAccount"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Akaun" />
+            android:text="Tetapan" />
     </LinearLayout>
 </LinearLayout>
