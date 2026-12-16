@@ -51,7 +51,7 @@ class LoginActivity : AppCompatActivity() {
         fun register(name: String, phone: String, agency: String, note: String, want: String, pin: String) {
             Thread {
                 val err = Auth.register(this@LoginActivity, name, phone, agency, note, want, pin)
-                js(if (err == null) "done('Permohonan dihantar. Akaun aktif selepas diluluskan oleh root.',true)" else "done(${JSONObject.quote(err)},false)")
+                js(if (err == null) "done('Permohonan dihantar. Peranan dan akses ditentukan oleh Root. Akaun aktif selepas diluluskan oleh Root.',true)" else "done(${JSONObject.quote(err)},false)")
             }.start()
         }
         @JavascriptInterface
@@ -113,18 +113,19 @@ input::placeholder{color:#5f8a79}
  <div id="R" class="hide">
   <label>Nama penuh</label><input id="rn" placeholder="Nama penuh">
   <label>No. telefon (untuk log masuk)</label><input id="rp" inputmode="tel" placeholder="01xxxxxxxx">
-  <label>Agensi / jabatan</label><input id="ra" placeholder="cth. JPN Perak / FHSB">
-  <label>Peranan dipohon</label>
+  <label>Pilihan</label>
   <select id="rw">
-   <option value="PERAK">Perak</option><option value="PUTRAJAYA">Putrajaya</option>
-   <option value="MELAKA">Melaka</option><option value="NSEMBILAN">Negeri Sembilan</option>
-   <option value="ADMIN_B">Admin-B (Zon)</option><option value="ADMIN_A">Admin-A</option>
+   <option value="">— pilih —</option>
+   <option value="PERAK">Zone 3 - Perak</option>
+   <option value="PUTRAJAYA">Zone 3 - Putrajaya</option>
+   <option value="MELAKA">Zone 5 - Melaka</option>
+   <option value="NSEMBILAN">Zone 5 - Negeri Sembilan</option>
+   <option value="ADMIN">Admin</option>
   </select>
-  <label>Catatan</label><input id="rc" placeholder="Jawatan / sebab memohon (pilihan)">
   <div class="row"><div><label>PIN (4-6 digit)</label><input id="r1" type="password" inputmode="numeric" maxlength="6" placeholder="••••"></div>
   <div><label>Ulang PIN</label><input id="r2" type="password" inputmode="numeric" maxlength="6" placeholder="••••"></div></div>
   <div class="btn" id="bR" onclick="doReg()">Hantar permohonan</div>
-  <div class="note">Akaun aktif selepas diluluskan oleh root. PIN disimpan dalam bentuk cincang (tidak boleh dibaca sesiapa).</div>
+  <div class="note">Peranan dan akses ditentukan oleh Root. Akaun aktif selepas diluluskan oleh Root. PIN disimpan dalam bentuk cincang (tidak boleh dibaca sesiapa).</div>
  </div>
 
  <div id="S" class="hide">
@@ -153,8 +154,9 @@ function tab(t){['L','R','B','S'].forEach(x=>document.getElementById(x).classNam
 function msg(s,ok){const m=document.getElementById('msg');m.textContent=s;m.className=ok?'ok':'err'}
 function busy(b){['bL','bR'].forEach(i=>document.getElementById(i).classList.toggle('dis',b))}
 function doLogin(){busy(true);msg('Menyemak…',true);Android.login(v('lp'),v('lpin'))}
-function doReg(){ if(v('r1')!=v('r2')){msg('PIN tidak sama',false);return}
- busy(true);msg('Menghantar…',true);Android.register(v('rn'),v('rp'),v('ra'),v('rc'),v('rw'),v('r1'))}
+function doReg(){ if(!v('rw')){msg('Pilih zon / Admin',false);return} if(v('r1')!=v('r2')){msg('PIN tidak sama',false);return}
+ const sel=document.getElementById('rw'); const lbl=sel.options[sel.selectedIndex].text;
+ busy(true);msg('Menghantar…',true);Android.register(v('rn'),v('rp'),lbl,'',v('rw'),v('r1'))}
 function doRoot(){ if(v('s1')!=v('s2')){msg('PIN tidak sama',false);return} msg('Mencipta…',true);Android.setupRoot(v('sn'),v('sp'),v('s1'))}
 Android.checkRoot();
 function done(s,ok){busy(false);msg(s,ok); if(ok&&document.getElementById('R').className!='hide'){tab('L');msg(s,true)}}

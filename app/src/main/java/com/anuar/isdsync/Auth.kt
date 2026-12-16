@@ -93,8 +93,15 @@ object Auth {
         val p = norm(phone)
         if (p.isEmpty() || pin.isEmpty()) return "Isi no. telefon dan PIN"
         val (doc, _, online) = Cloud.getJson(c, Cloud.USERS)
-        if (!online && doc == null) return "Tiada sambungan ke Box. Semak internet / tetapan sambungan."
-        val u = doc?.optJSONObject("users")?.optJSONObject(p) ?: return "No. telefon belum didaftarkan"
+        if (!online && doc == null) return "Tiada sambungan ke Box (${Cloud.lastError}). Semak internet / Sambungan Box."
+        val users = doc?.optJSONObject("users")
+        val hasRoot = users?.keys()?.asSequence()?.any { users?.optJSONObject(it)?.optString("role") == "ROOT" } ?: false
+        val u = users?.optJSONObject(p)
+        if (u == null) {
+            // Kali pertama: belum ada Root di Box → log masuk pertama menjadi Master Root
+            if (online && !hasRoot) return setupRoot(c, "Master Root", p, pin)
+            return "No. telefon belum didaftarkan"
+        }
         if (sha(u.optString("salt") + ":" + pin) != u.optString("hash")) return "PIN salah"
         if (!u.optBoolean("active")) return "Akaun belum diaktifkan oleh root"
         saveSession(c, u); return null
@@ -141,6 +148,21 @@ object Auth {
                 val salt = newSalt()
                 u.put("salt", salt).put("hash", sha("$salt:$new"))
             }
+            err
+        } catch (e: Exception) { e.message }
+    }
+
+    /** Tukar nama paparan sendiri. */
+    fun rename(c: Context, name: String): String? {
+        val s = session(c) ?: return "Tiada sesi"
+        if (name.isBlank()) return "Nama kosong"
+        var err: String? = null
+        return try {
+            val d = Cloud.mutate(c, Cloud.USERS) { d ->
+                val u = d.optJSONObject("users")?.optJSONObject(s.optString("phone")) ?: run { err = "Pengguna tiada"; return@mutate }
+                u.put("name", name.trim())
+            }
+            if (err == null) d.optJSONObject("users")?.optJSONObject(s.optString("phone"))?.let { saveSession(c, it) }
             err
         } catch (e: Exception) { e.message }
     }

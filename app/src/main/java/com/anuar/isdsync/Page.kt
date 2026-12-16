@@ -120,6 +120,9 @@ td.OPEN{color:#ff6b6b;font-weight:bold}td.CLOSE{color:#6ee68a;font-weight:bold}
 <div class="modal" id="modal" onclick="if(event.target.id=='modal')closeModal()"><div class="mbox" id="mbox"></div></div>
 <div class="modal" id="pinM" onclick="if(event.target.id=='pinM')closeM('pinM')"><div class="mbox">
  <div class="mid" id="pinName"></div><div class="us" id="pinRole"></div>
+ <div class="lbl">NAMA PAPARAN</div>
+ <input class="in" id="pn" placeholder="Nama penuh">
+ <div class="btns"><div class="btn b2" onclick="Android.rename(gv('pn'));closeM('pinM')">Simpan nama</div></div>
  <div class="lbl">TUKAR PIN</div>
  <input class="in" id="p0" type="password" inputmode="numeric" placeholder="PIN lama">
  <input class="in" id="p1" type="password" inputmode="numeric" placeholder="PIN baharu (4-6 digit)">
@@ -144,7 +147,7 @@ function closeM(id){el(id).style.display='none'}
 function init(d,m,u,n){
  DATA=d; META=m; USERS=u; NOTICES=n;
  el('me').textContent=META.name+' • '+META.roleName;
- el('pinName').textContent=META.name; el('pinRole').textContent=META.roleName+' • '+META.phone;
+ el('pinName').textContent=META.name; el('pn').value=META.name||''; el('pinRole').textContent=META.roleName+' • '+META.phone;
  el('scope').textContent='Skop: '+META.scope+' • Kemas kini ISD: '+META.last+(META.note?' • '+META.note:'');
  el('offline').innerHTML=META.online===false?'<div class="off">⚠ Tiada sambungan ke Box — memaparkan data simpanan terakhir.</div>':'';
  el('adm').innerHTML=META.admin?'<span class="hb" onclick="Android.isd()">🌐 Skrin ISD</span><span class="hb rs" onclick="Android.resync()">⟳ Salin Semula</span>':'<span class="hb" onclick="Android.reload()">⟳ Muat semula</span>';
@@ -298,13 +301,13 @@ function users(){
  const dist={}; DATA.forEach(d=>{if(d.daerah){dist[st(d)]=dist[st(d)]||new Set();dist[st(d)].add(d.daerah)}});
  function card(u){
   const ph=esc(u.phone), isR=u.role=='ROOT';
-  const roleSel='<select id="r_'+ph+'" '+(META.root&&!isR?'':'disabled')+'>'+['','ADMIN_A','ADMIN_B','PERAK','PUTRAJAYA','MELAKA','NSEMBILAN'].concat(isR?['ROOT']:[]).map(k=>'<option value="'+k+'"'+(u.role==k?' selected':'')+'>'+(k?R[k]:'— pilih peranan —')+'</option>').join('')+'</select>';
+  const roleSel='<select id="r_'+ph+'" '+(META.root&&!isR?'':'disabled')+'>'+['','ADMIN_A','ADMIN_B','PERAK','PUTRAJAYA','MELAKA','NSEMBILAN'].concat(isR?['ROOT']:[]).map(k=>'<option value="'+k+'"'+((u.role||(u.want!='ADMIN'?u.want:''))==k?' selected':'')+'>'+(k?R[k]:'— pilih peranan —')+'</option>').join('')+'</select>';
   const zoneSel='<select id="z_'+ph+'" '+(META.root&&!isR?'':'disabled')+'><option value="">Zon (Admin-B)</option><option value="3"'+(u.zone=='3'?' selected':'')+'>Zon 3 — Perak, Putrajaya</option><option value="5"'+(u.zone=='5'?' selected':'')+'>Zon 5 — Melaka, N. Sembilan</option></select>';
   const ds=(u.districts||[]).join(', ');
   const stName={PERAK:'Perak',PUTRAJAYA:'Putrajaya',MELAKA:'Melaka',NSEMBILAN:'Negeri Sembilan'}[u.role];
   const sug=stName&&dist[stName]?'<div class="us" style="margin-top:6px">Daerah dalam data: '+[...dist[stName]].map(x=>'<span class="tg u" onclick="addD(\''+ph+'\',\''+esc(x).replace(/&#39;/g,'')+'\')">+ '+esc(x)+'</span>').join(' ')+'</div>':'';
   return '<div class="usr'+(u.active?'':' pend')+'"><div class="row"><span class="nm">'+esc(u.name)+'</span>'+(u.active?'<span class="ws CLOSE"><i></i>AKTIF</span>':'<span class="ws OPEN"><i></i>MENUNGGU</span>')+'</div>'+
-   '<div class="sm">📱 '+ph+' • '+esc(u.agency||'')+(u.want?' • mohon: '+esc(R[u.want]||u.want):'')+(u.note?' • '+esc(u.note):'')+'</div>'+
+   '<div class="sm">📱 '+ph+' • '+esc(u.agency||'')+(u.want?' • pilihan: '+esc(u.want=='ADMIN'?'Admin':(R[u.want]||u.want)):'')+(u.note?' • '+esc(u.note):'')+'</div>'+
    (isR?'<div class="sm">👑 Root</div>':'<div class="grid2">'+roleSel+zoneSel+'</div>'+
    '<input class="in" id="d_'+ph+'" placeholder="Daerah yang dibenarkan (pisah dengan koma, kosong = semua)" value="'+esc(ds)+'">'+sug+
    '<div class="btns">'+(META.root?(u.active?'<div class="btn b3" onclick="ua(\''+ph+'\',false)">Nyahaktif</div>':'<div class="btn b4" onclick="ua(\''+ph+'\',true)">✔ Aktifkan</div>')+

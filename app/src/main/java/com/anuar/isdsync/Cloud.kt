@@ -22,6 +22,7 @@ object Cloud {
     class Res(val code: Int, val body: ByteArray?, val etag: String?)
     class Conflict : Exception("data sedang dikemas kini pengguna lain, cuba lagi")
 
+    @Volatile var lastError = ""
     @Volatile private var mode = 0 // 0 = public.php/webdav, 1 = public.php/dav/files
 
     private fun endpoints(c: Context, name: String): List<Pair<String, String?>> {
@@ -88,9 +89,10 @@ object Cloud {
                     cacheFile(c, name).writeText(txt)
                     Triple(if (txt.isBlank()) null else JSONObject(txt), r.etag, true)
                 }
-                else -> throw Exception("HTTP ${r.code}")
+                else -> throw Exception(if (r.code == 401 || r.code == 403) "Box tolak akses HTTP ${r.code} - semak kebenaran folder kongsi" else "HTTP ${r.code}")
             }
         } catch (e: Exception) {
+            lastError = e.message ?: "ralat"
             val f = cacheFile(c, name)
             Triple(if (f.exists()) try { JSONObject(f.readText()) } catch (_: Exception) { null } else null, null, false)
         }

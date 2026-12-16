@@ -233,6 +233,9 @@ class ResultActivity : AppCompatActivity() {
         @JavascriptInterface fun changePin(old: String, new: String) {
             Thread { val e = Auth.changePin(this@ResultActivity, old, new); toast(e ?: "PIN ditukar") }.start()
         }
+        @JavascriptInterface fun rename(name: String) {
+            Thread { val e = Auth.rename(this@ResultActivity, name); toast(e ?: "Nama dikemas kini"); if (e == null) loadAll() }.start()
+        }
         @JavascriptInterface fun pick(kind: String) {
             runOnUiThread {
                 try { when (kind) { "camera" -> startCamera(); "scan" -> startScan(); else -> gallery.launch("image/*") } }
