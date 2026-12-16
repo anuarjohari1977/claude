@@ -248,6 +248,8 @@ class MainActivity : AppCompatActivity() {
     private val openPendingJs = """
 (function(){
  function vis(e){return !!(e.offsetWidth||e.offsetHeight||e.getClientRects().length);}
+ var bt=document.body.innerText||'';
+ if(/my pending requests/i.test(bt) && /\d+\s*-\s*\d+\s*of\s*\d+/i.test(bt)) return 'OPEN';
  var best=null,bestN=1e9;
  document.querySelectorAll('a,span,div,li,td,p,label').forEach(function(e){
   if(!vis(e)) return; var t=(e.innerText||'').replace(/\s+/g,' ').trim();
@@ -258,60 +260,91 @@ class MainActivity : AppCompatActivity() {
  return 'CLICKED';
 })();"""
 
-    private val scrapeJs = """
-(function(){
- function vis(e){return !!(e.offsetWidth||e.offsetHeight||e.getClientRects().length);}
+    // Fungsi asas: cari juga dalam iframe (same-origin)
+    private val PRE = """
+ function vis(e){try{return !!(e.offsetWidth||e.offsetHeight||e.getClientRects().length);}catch(x){return false;}}
+ function cls(e){return (typeof e.className=='string')?e.className:((e.getAttribute&&e.getAttribute('class'))||'');}
+ function dis(e){return e.disabled||e.getAttribute('aria-disabled')=='true'||/disabled/i.test(cls(e))||(e.parentElement&&/disabled/i.test(cls(e.parentElement)));}
+ function clk(e){var t=e.querySelector&&(e.querySelector('button,a')||e.querySelector('i,span,svg'))||e;
+  t.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));}
  function txt(e){var c=(e.textContent||'').replace(/\s+/g,' ').trim();var t=(e.getAttribute&&e.getAttribute('title'))||'';
   if(t && (c=='' || /(\.\.\.|…)$/.test(c) || t.length>c.length)) return t.replace(/\s+/g,' ').trim(); return c;}
- var best=null,bestN=0;
- document.querySelectorAll('table').forEach(function(t){ if(!vis(t)) return;
+ function docs(){var out=[document],i=0;while(i<out.length){var d=out[i++];
+  try{d.querySelectorAll('iframe,frame').forEach(function(f){try{if(f.contentDocument)out.push(f.contentDocument);}catch(x){}});}catch(x){}}
+  return out;}
+ function leaf(e){return !e.children.length || (e.children.length==1 && !e.children[0].children.length);}
+"""
+
+    private val scrapeJs = """
+(function(){ try{
+$PRE
+ var D=docs(), h=[], rows=[], diag=[];
+ // Cara 1: <table>
+ var best=null,bestN=0,bestDoc=null;
+ D.forEach(function(d){ d.querySelectorAll('table').forEach(function(t){ if(!vis(t)) return;
   var n=0; t.querySelectorAll('tr').forEach(function(r){ if(r.querySelector('td')) n++; });
-  if(n>bestN){best=t;bestN=n;} });
- var h=[],rows=[];
+  if(n>bestN){best=t;bestN=n;bestDoc=d;} }); });
  if(best){
   best.querySelectorAll('tr').forEach(function(r){ var tds=r.querySelectorAll('td'); if(!tds.length) return;
    var a=[]; tds.forEach(function(td){a.push(txt(td));}); rows.push(a); });
   var cols=rows.length?rows[0].length:0, th=best.querySelectorAll('th');
   if(!th.length || Math.abs(th.length-cols)>1){
-   var cand=null; document.querySelectorAll('table').forEach(function(t){ var x=t.querySelectorAll('th');
+   var cand=null; bestDoc.querySelectorAll('table').forEach(function(t){ var x=t.querySelectorAll('th');
     if(vis(t) && x.length && Math.abs(x.length-cols)<=1 && (!cand||x.length>cand.length)) cand=x; });
    if(cand) th=cand;
   }
   th.forEach(function(x){h.push(txt(x));});
- } else {
-  document.querySelectorAll('[role=row]').forEach(function(r){ var c=r.querySelectorAll('[role=gridcell],[role=cell]');
-   if(c.length){var a=[];c.forEach(function(x){a.push(txt(x));});rows.push(a);}
-   else {var hh=r.querySelectorAll('[role=columnheader]'); if(hh.length&&!h.length) hh.forEach(function(x){h.push(txt(x));});} });
  }
- var m=(document.body.innerText||'').match(/(\d+)\s*-\s*(\d+)\s*of\s*(\d+)/i);
- return JSON.stringify({h:h,r:rows,end:m?parseInt(m[2]):0,total:m?parseInt(m[3]):0});
+ // Cara 2: grid berasaskan div — cari sel ID (nombor 5-8 digit) dan naik ke baris
+ if(!rows.length){
+  D.forEach(function(d){
+   var seenRow=new Set();
+   d.querySelectorAll('a,span,div,td,p').forEach(function(e){
+    if(!vis(e)||!leaf(e)) return; var t=(e.textContent||'').trim(); if(!/^\d{5,8}$/.test(t)) return;
+    var r=e.closest('tr,[role=row]');
+    if(!r){ r=e; var up=0; while(r.parentElement && up<8){ r=r.parentElement; up++; if(r.children.length>=4) break; } }
+    if(!r||seenRow.has(r)||r.children.length<3) return; seenRow.add(r);
+    var a=[]; Array.prototype.forEach.call(r.children,function(c){a.push(txt(c));}); rows.push(a);
+    if(!h.length){
+     var p=r.parentElement, hdr=null;
+     d.querySelectorAll('th,[role=columnheader],div,span').forEach(function(x){
+      if(hdr||!vis(x)||!leaf(x)) return; if(!/^subject$/i.test((x.textContent||'').trim())) return;
+      var y=x; for(var k=0;k<8&&y.parentElement;k++){ y=y.parentElement; if(y.children.length>=4 && /requester/i.test(y.textContent||'')){hdr=y;break;} } });
+     if(hdr) Array.prototype.forEach.call(hdr.children,function(c){h.push(txt(c));});
+    }
+   });
+  });
+ }
+ var bodyTxt=D.map(function(d){return d.body?d.body.innerText:''}).join('\n');
+ var m=bodyTxt.match(/(\d+)\s*-\s*(\d+)\s*of\s*(\d+)/i);
+ D.forEach(function(d,i){ diag.push('doc'+i+': table='+d.querySelectorAll('table').length+' td='+d.querySelectorAll('td').length+' iframe='+d.querySelectorAll('iframe').length+' row='+d.querySelectorAll('[role=row]').length); });
+ return JSON.stringify({h:h,r:rows,end:m?parseInt(m[2]):0,total:m?parseInt(m[3]):0,diag:diag.join(' | ')});
+ }catch(err){ return JSON.stringify({h:[],r:[],end:0,total:0,diag:'JS error: '+err.message}); }
 })();"""
 
     private val nextJs = """
-(function(){
- function vis(e){return !!(e.offsetWidth||e.offsetHeight||e.getClientRects().length);}
- function cls(e){return (typeof e.className=='string')?e.className:((e.getAttribute&&e.getAttribute('class'))||'');}
- function dis(e){return e.disabled||e.getAttribute('aria-disabled')=='true'||/disabled/i.test(cls(e))||(e.parentElement&&/disabled/i.test(cls(e.parentElement)));}
- function clk(e){var t=e.querySelector&&(e.querySelector('button,a')||e.querySelector('i,span,svg'))||e;
-  t.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window}));}
- var all=document.querySelectorAll('span,div,li,a,button,p');
- for(var i=0;i<all.length;i++){ var e=all[i]; if(!vis(e)) continue;
-  var t=(e.innerText||'').replace(/\s+/g,' ').trim();
-  if(!/^\d+\s*-\s*\d+\s*of\s*\d+$/i.test(t)) continue;
-  var p=e;
-  for(var up=0;up<3&&p;up++){ var s=p.nextElementSibling,c=[];
-   while(s){ if(vis(s)) c.push(s); s=s.nextElementSibling; }
-   if(c.length){ var nx=c[c.length-1]; if(dis(nx)) return 'END'; clk(nx); return 'CLICKED'; }
-   p=p.parentElement; }
- }
- var els=document.querySelectorAll('[title],[aria-label],button,a,span,i,li');
- for(var k=0;k<els.length;k++){ var x=els[k]; if(!vis(x)) continue;
-  var lab=((x.getAttribute('title')||'')+' '+(x.getAttribute('aria-label')||'')+' '+cls(x)).toLowerCase();
-  if(!/\bnext\b|next-?page|next-?btn|pagination-next|page-next/.test(lab)) continue;
-  if((x.innerText||'').length>20) continue;
-  if(dis(x)) return 'END'; clk(x); return 'CLICKED';
- }
+(function(){ try{
+$PRE
+ var D=docs();
+ for(var di=0;di<D.length;di++){ var all=D[di].querySelectorAll('span,div,li,a,button,p');
+  for(var i=0;i<all.length;i++){ var e=all[i]; if(!vis(e)) continue;
+   var t=(e.innerText||'').replace(/\s+/g,' ').trim();
+   if(!/^\d+\s*-\s*\d+\s*of\s*\d+$/i.test(t)) continue;
+   var p=e;
+   for(var up=0;up<3&&p;up++){ var s=p.nextElementSibling,c=[];
+    while(s){ if(vis(s)) c.push(s); s=s.nextElementSibling; }
+    if(c.length){ var nx=c[c.length-1]; if(dis(nx)) return 'END'; clk(nx); return 'CLICKED'; }
+    p=p.parentElement; }
+  } }
+ for(var dj=0;dj<D.length;dj++){ var els=D[dj].querySelectorAll('[title],[aria-label],button,a,span,i,li');
+  for(var k=0;k<els.length;k++){ var x=els[k]; if(!vis(x)) continue;
+   var lab=((x.getAttribute('title')||'')+' '+(x.getAttribute('aria-label')||'')+' '+cls(x)).toLowerCase();
+   if(!/\bnext\b|next-?page|next-?btn|pagination-next|page-next/.test(lab)) continue;
+   if((x.innerText||'').length>20) continue;
+   if(dis(x)) return 'END'; clk(x); return 'CLICKED';
+  } }
  return 'NONE';
+ }catch(err){ return 'ERR '+err.message; }
 })();"""
 
     private fun detailsJs(ids: List<String>) = """
@@ -345,6 +378,7 @@ class MainActivity : AppCompatActivity() {
         web.evaluateJavascript(openPendingJs) { r ->
             when {
                 r?.contains("CLICKED") == true -> handler.postDelayed({ waitTable(0) }, 2500)
+                r?.contains("OPEN") == true -> waitTable(0)
                 openRetry == 0 -> {
                     openRetry++
                     afterLoad = { handler.postDelayed({ openPending() }, 3500) }
@@ -367,7 +401,7 @@ class MainActivity : AppCompatActivity() {
             when {
                 o != null && nr > 0 && (total > 0 || n >= 6) -> { absorb(o); continuePaging(o) }
                 n < 15 -> { setStatus("Menunggu senarai… (${n + 1})"); handler.postDelayed({ waitTable(n + 1) }, 1000) }
-                else -> fail("Senarai Pending Requests tak dijumpai")
+                else -> fail("Senarai tak dijumpai. [${o?.optString("diag") ?: "tiada respons JS"}]")
             }
         }
     }
