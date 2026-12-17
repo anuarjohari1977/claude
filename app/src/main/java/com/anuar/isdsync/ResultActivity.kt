@@ -181,8 +181,7 @@ class ResultActivity : AppCompatActivity() {
             tickets = t ?: if (Auth.isRootOrA(sess)) Dataset.ticketsDoc(Store.load(this)) else JSONObject()
             updates = Cloud.getJson(this, Cloud.UPDATES).first ?: JSONObject()
             val users = if (Auth.isRootOrA(sess)) Auth.listUsers(this) else JSONArray()
-            val notices = try { Notices.mine(this) } catch (_: Exception) { JSONArray() }
-            Notices.markSeen(this)
+            val notices = try { Notices.list(this) } catch (_: Exception) { JSONArray() }
             val m = meta().put("online", online)
             js("init(${safe(buildData())},${safe(m)},${safe(users)},${safe(notices)})")
         }.start()
@@ -347,10 +346,22 @@ class ResultActivity : AppCompatActivity() {
                 js("onUsers(${safe(Auth.listUsers(this@ResultActivity))},${JSONObject.quote(e ?: "Disimpan")})")
             }.start()
         }
+        @JavascriptInterface fun delNotice(id: String) {
+            Thread {
+                val e = Notices.delete(this@ResultActivity, id)
+                js("onNotices(${safe(Notices.list(this@ResultActivity))},${JSONObject.quote(e ?: "Notifikasi dipadam")})")
+            }.start()
+        }
+        @JavascriptInterface fun ackNotices(idsJson: String) {
+            Thread {
+                val a = try { JSONArray(idsJson) } catch (_: Exception) { JSONArray() }
+                Notices.mark(this@ResultActivity, (0 until a.length()).map { a.getString(it) }, read = true)
+            }.start()
+        }
         @JavascriptInterface fun sendNotice(title: String, msg: String, target: String) {
             Thread {
                 val e = Notices.send(this@ResultActivity, title, msg, target)
-                js("onNotices(${safe(Notices.mine(this@ResultActivity))},${JSONObject.quote(e ?: "Notifikasi dihantar")})")
+                js("onNotices(${safe(Notices.list(this@ResultActivity))},${JSONObject.quote(e ?: "Notifikasi dihantar")})")
             }.start()
         }
         @JavascriptInterface fun pdf(spec: String, mode: String) {
@@ -377,8 +388,19 @@ class ResultActivity : AppCompatActivity() {
         web.evaluateJavascript("goBack()") { r -> if (r != "true") finish() }
     }
 
+    private val pollH = android.os.Handler(android.os.Looper.getMainLooper())
+    private val poll = object : Runnable {
+        override fun run() {
+            Thread { try { val l = Notices.list(this@ResultActivity); js("onNoticePoll(${safe(l)})") } catch (_: Exception) { } }.start()
+            pollH.postDelayed(this, 60_000)
+        }
+    }
+
+    override fun onPause() { super.onPause(); pollH.removeCallbacks(poll) }
+
     override fun onResume() {
         super.onResume()
+        pollH.removeCallbacks(poll); pollH.postDelayed(poll, 60_000)
         Updater.check(this, manual = false)
     }
 
@@ -402,5 +424,22 @@ class ResultActivity : AppCompatActivity() {
         web.loadDataWithBaseURL("https://local.app/", Page.HTML, "text/html", "UTF-8", null)
         if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 5)
         Updater.announceIfUpdated(this)
+        askBattery()
+    }
+
+    /** Minta dikecualikan dari penjimatan bateri supaya notifikasi diterima walaupun app ditutup. */
+    private fun askBattery() {
+        val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        val sp = getSharedPreferences("app", MODE_PRIVATE)
+        if (pm.isIgnoringBatteryOptimizations(packageName) || sp.getBoolean("askedBattery", false)) return
+        sp.edit().putBoolean("askedBattery", true).apply()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Terima notifikasi di latar belakang")
+            .setMessage("Benarkan ANUAR ISD berjalan di latar belakang (tanpa had bateri) supaya notifikasi diterima walaupun app tidak dibuka.")
+            .setPositiveButton("Benarkan") { _, _ ->
+                try { startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:$packageName"))) }
+                catch (_: Exception) { startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+            }
+            .setNegativeButton("Nanti", null).show()
     }
 }

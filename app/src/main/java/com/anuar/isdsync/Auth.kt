@@ -80,7 +80,7 @@ object Auth {
                 if (us.keys().asSequence().any { us.optJSONObject(it)?.optString("role") == "ROOT" }) { err = "Root sudah wujud"; return@mutate }
                 val salt = newSalt()
                 us.put(p, JSONObject().put("phone", p).put("name", name.trim()).put("agency", "FHSB")
-                    .put("role", "ROOT").put("active", true).put("salt", salt).put("hash", sha("$salt:$pin"))
+                    .put("role", "ROOT").put("master", true).put("active", true).put("salt", salt).put("hash", sha("$salt:$pin"))
                     .put("created", System.currentTimeMillis()))
             }
             if (err == null) saveSession(c, d.getJSONObject("users").getJSONObject(p))
@@ -167,6 +167,16 @@ object Auth {
         } catch (e: Exception) { e.message }
     }
 
+    /** Master Root: ditanda "master", atau Root yang paling awal didaftarkan. */
+    fun masterPhone(us: JSONObject): String? {
+        var best: String? = null; var t = Long.MAX_VALUE
+        us.keys().forEach { k -> val u = us.optJSONObject(k) ?: return@forEach
+            if (u.optString("role") != "ROOT") return@forEach
+            if (u.optBoolean("master")) return k
+            if (u.optLong("created", Long.MAX_VALUE) < t) { t = u.optLong("created", Long.MAX_VALUE); best = k } }
+        return best
+    }
+
     /** Tindakan pengurusan pengguna (root: semua; Admin-A: daerah sahaja). */
     fun userAction(c: Context, a: JSONObject): String? {
         val me = session(c)
@@ -177,7 +187,8 @@ object Auth {
             Cloud.mutate(c, Cloud.USERS) { d ->
                 val us = d.optJSONObject("users") ?: JSONObject().also { d.put("users", it) }
                 val u = us.optJSONObject(target) ?: run { err = "Pengguna tiada"; return@mutate }
-                if (u.optString("role") == "ROOT" && a.optString("op") != "districts") { err = "Root tidak boleh diubah"; return@mutate }
+                if (target == masterPhone(us) && a.optString("op") != "districts") { err = "Master Root tidak boleh diubah"; return@mutate }
+                if (u.optString("role") == "ROOT" && !isRoot(me)) { err = "Hanya Root boleh ubah akaun Root"; return@mutate }
                 when (a.optString("op")) {
                     "districts" -> u.put("districts", a.optJSONArray("districts") ?: JSONArray())
                     "save" -> {
@@ -205,8 +216,10 @@ object Auth {
     fun listUsers(c: Context): JSONArray {
         val out = JSONArray()
         val us = Cloud.getJson(c, Cloud.USERS).first?.optJSONObject("users") ?: return out
+        val master = masterPhone(us)
         us.keys().forEach { k ->
-            val u = JSONObject(us.getJSONObject(k).toString()); u.remove("hash"); u.remove("salt"); out.put(u)
+            val u = JSONObject(us.getJSONObject(k).toString()); u.remove("hash"); u.remove("salt")
+            u.put("master", k == master); out.put(u)
         }
         return out
     }

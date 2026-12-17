@@ -157,6 +157,14 @@ body.light #topbtn,body.light #topBtn{background:#2f6f8f}
 .mrow{cursor:pointer}.mdot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px}
 .leaflet-popup-content{font-size:13px;line-height:1.45;color:#222}
 .leaflet-popup-content .pb2{display:inline-block;margin-top:6px;background:#1a73c8;color:#fff;padding:6px 10px;border-radius:8px;font-weight:bold}
+.ntc.new{border-left-color:#ff9f1c;box-shadow:0 0 0 1px #ff9f1c55}
+.dlv{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.dl{font-size:11.5px;padding:4px 8px;border-radius:10px;background:#1a2a44;color:#cfe1f7}
+.dl.r{background:#0f3317;color:#6ee68a}.dl.v{background:#13304a;color:#7cc4ff}.dl.p{background:#3a2e0a;color:#ffd166}
+.dd summary{font-size:12px;color:#38e1ff;margin-top:8px}
+.dlb{padding:6px 10px;font-size:12px;background:#3a1212!important;border-color:#6b2020!important;color:#ff8a8a!important}
+body.light .dl{background:#efe6d4;color:#5a4630}body.light .dl.r{background:#e3f4e7;color:#2e7d4f}body.light .dl.v{background:#e2eff7;color:#2f6f8f}body.light .dl.p{background:#fbf0d3;color:#8a6510}
+body.light .dd summary{color:#2f6f8f}body.light .dlb{background:#fbe5e2!important;border-color:#e8a29b!important;color:#b3261e!important}
 .thm{padding:7px 11px;border-radius:16px;font-size:14px;background:#13233d;border:1px solid #2a5080}
 body.light .thm{background:#fffdf7;border-color:#dcc9a6}
 body.light .sec h3{color:#2f6f8f}
@@ -185,6 +193,11 @@ body.light .stat b,body.light .stat small,body.light td.CLOSE,body.light td.OPEN
 
 <div id="topbtn" onclick="toMenu()">⬆ Menu</div>
 <div class="modal" id="modal" onclick="if(event.target.id=='modal')closeModal()"><div class="mbox" id="mbox"></div></div>
+<div class="modal" id="npM"><div class="mbox">
+ <div class="mid">🔔 Notifikasi baharu</div>
+ <div id="npBody" style="margin-top:10px"></div>
+ <div class="btns"><div class="btn b1" onclick="npOk();show('n')">Lihat semua</div><div class="btn b2" onclick="npOk()">OK, faham</div></div>
+</div></div>
 <div class="modal" id="pinM" onclick="if(event.target.id=='pinM')closeM('pinM')"><div class="mbox">
  <div class="mid" id="pinName"></div><div class="us" id="pinRole"></div>
  <div class="lbl">NAMA PAPARAN</div>
@@ -234,10 +247,10 @@ function init(d,m,u,n){
  let nav='<div class="nv" data-v="t">🎫 Tiket</div>';
  if(META.admin) nav+='<div class="nv" data-v="a">📊 Analisis</div><div class="nv" data-v="u">👥 Pengguna'+(USERS.filter(x=>!x.active).length?'<span class="badge">'+USERS.filter(x=>!x.active).length+'</span>':'')+'</div>';
  if(META.root) nav+='<div class="nv" data-v="m">🗺️ Peta</div>';
- nav+='<div class="nv" data-v="n">🔔 Notifikasi'+(NOTICES.length?'<span class="badge">'+NOTICES.length+'</span>':'')+'</div>';
+ nav+='<div class="nv" data-v="n">🔔 Notifikasi'+(unread().length?'<span class="badge">'+unread().length+'</span>':'')+'</div>';
  el('nav').innerHTML=nav;
  document.querySelectorAll('.nv').forEach(x=>x.onclick=()=>show(x.dataset.v));
- if(META.tab=='notice'){META.tab='';show('n')} else show(view);
+ if(META.tab=='notice'){META.tab='';show('n')} else { show(view); setTimeout(noticePopup,600) }
 }
 function show(v){view=v;document.querySelectorAll('.nv').forEach(x=>x.classList.toggle('on',x.dataset.v==v));
  ['t','a','u','n','m'].forEach(x=>el('v_'+x).classList.toggle('on',x==v));
@@ -334,7 +347,7 @@ function onSaved(id,u,data){
 }
 function onSaveErr(m){saving=false; if(el('svb')){el('svb').classList.remove('dis'); el('svb').textContent='SIMPAN UPDATE';} Android.msg('Gagal simpan: '+m)}
 function closeModal(){
- for(const id of ['pinM']) if(el(id).style.display=='block'){closeM(id);return true}
+ for(const id of ['npM','pinM']) if(el(id).style.display=='block'){closeM(id);return true}
  const m=el('modal'); if(m.style.display=='block'){ pending.forEach(p=>Android.discard(p.name)); pending=[]; m.style.display='none'; return true} return false}
 el('q').oninput=render;
 
@@ -386,25 +399,26 @@ function users(){
  const R=META.roles, pend=USERS.filter(u=>!u.active), act=USERS.filter(u=>u.active);
  const dist={}; DATA.forEach(d=>{if(d.daerah){dist[st(d)]=dist[st(d)]||new Set();dist[st(d)].add(d.daerah)}});
  function card(u){
-  const ph=esc(u.phone), isR=u.role=='ROOT';
-  const roleSel='<select id="r_'+ph+'" '+(META.root&&!isR?'':'disabled')+'>'+['','ADMIN_A','ADMIN_B','PERAK','PUTRAJAYA','MELAKA','NSEMBILAN'].concat(isR?['ROOT']:[]).map(k=>'<option value="'+k+'"'+((u.role||(u.want!='ADMIN'?u.want:''))==k?' selected':'')+'>'+(k?R[k]:'— pilih peranan —')+'</option>').join('')+'</select>';
-  const zoneSel='<select id="z_'+ph+'" '+(META.root&&!isR?'':'disabled')+'><option value="">Zon (Admin-B)</option><option value="3"'+(u.zone=='3'?' selected':'')+'>Zon 3 — Perak, Putrajaya</option><option value="5"'+(u.zone=='5'?' selected':'')+'>Zon 5 — Melaka, N. Sembilan</option></select>';
+  const ph=esc(u.phone), isR=!!u.master, curRole=(u.role||(u.want!='ADMIN'?u.want:''));
+  const roleSel='<select id="r_'+ph+'" onchange="zv(\''+ph+'\')" '+(META.root&&!isR?'':'disabled')+'>'+['','ROOT','ADMIN_A','ADMIN_B','PERAK','PUTRAJAYA','MELAKA','NSEMBILAN'].map(k=>'<option value="'+k+'"'+((u.role||(u.want!='ADMIN'?u.want:''))==k?' selected':'')+'>'+(k?R[k]:'— pilih peranan —')+'</option>').join('')+'</select>';
+  const zoneSel='<select id="z_'+ph+'" style="'+(curRole=='ADMIN_B'?'':'display:none')+'" '+(META.root&&!isR?'':'disabled')+'><option value="">Zon (Admin-B)</option><option value="3"'+(u.zone=='3'?' selected':'')+'>Zon 3 — Perak, Putrajaya</option><option value="5"'+(u.zone=='5'?' selected':'')+'>Zon 5 — Melaka, N. Sembilan</option></select>';
   const ds=(u.districts||[]).join(', ');
   const stName={PERAK:'Perak',PUTRAJAYA:'Putrajaya',MELAKA:'Melaka',NSEMBILAN:'Negeri Sembilan'}[u.role];
   const sug=stName&&dist[stName]?'<div class="us" style="margin-top:6px">Daerah dalam data: '+[...dist[stName]].map(x=>'<span class="tg u" onclick="addD(\''+ph+'\',\''+esc(x).replace(/&#39;/g,'')+'\')">+ '+esc(x)+'</span>').join(' ')+'</div>':'';
   return '<div class="usr'+(u.active?'':' pend')+'"><div class="row"><span class="nm">'+esc(u.name)+'</span>'+(u.active?'<span class="ws CLOSE"><i></i>AKTIF</span>':'<span class="ws OPEN"><i></i>MENUNGGU</span>')+'</div>'+
    '<div class="sm">📱 '+ph+' • '+esc(u.agency||'')+(u.want?' • pilihan: '+esc(u.want=='ADMIN'?'Admin':(R[u.want]||u.want)):'')+(u.note?' • '+esc(u.note):'')+'</div>'+
-   (isR?'<div class="sm">👑 Root</div>':'<div class="grid2">'+roleSel+zoneSel+'</div>'+
+   (isR?'<div class="sm">👑 Master Root (tidak boleh diubah)</div>':(u.role=='ROOT'?'<div class="sm">👑 Root</div>':'')+'<div class="grid2">'+roleSel+zoneSel+'</div>'+
    '<input class="in" id="d_'+ph+'" placeholder="Daerah yang dibenarkan (pisah dengan koma, kosong = semua)" value="'+esc(ds)+'">'+sug+
    '<div class="btns">'+(META.root?(u.active?'<div class="btn b3" onclick="ua(\''+ph+'\',false)">Nyahaktif</div>':'<div class="btn b4" onclick="ua(\''+ph+'\',true)">✔ Aktifkan</div>')+
      '<div class="btn b2" onclick="ua(\''+ph+'\','+(u.active?'true':'false')+')">Simpan</div>':'<div class="btn b2" onclick="ud(\''+ph+'\')">Simpan daerah</div>')+'</div>'+
    (META.root?'<div class="grid2"><input class="in" id="pp_'+ph+'" type="password" inputmode="numeric" placeholder="PIN baharu (reset)"><div class="btn b1" style="margin-top:12px" onclick="rp(\''+ph+'\')">Set PIN</div></div><div class="btns"><div class="btn b1" onclick="del(\''+ph+'\')">Padam pengguna</div></div>':''))+'</div>';
  }
- let h='<div class="sec"><h3>Kebenaran</h3><div class="us">Root: semua fungsi • Admin-A: edit, analisis, notifikasi, tetapkan daerah • Admin-B: edit &amp; update zon sendiri • Pengguna negeri: lihat &amp; update negeri sendiri (daerah ditetapkan)</div>'+(META.root?'':'<div class="us" style="margin-top:6px">Hanya Root boleh aktifkan pengguna dan tukar peranan.</div>')+'</div>';
+ let h='<div class="sec"><h3>Kebenaran</h3><div class="us">Root (boleh lebih daripada seorang): semua fungsi • Admin-A: edit, analisis, notifikasi, tetapkan daerah • Admin-B: edit &amp; update zon sendiri • Pengguna negeri: lihat &amp; update negeri sendiri (daerah ditetapkan)</div>'+(META.root?'':'<div class="us" style="margin-top:6px">Hanya Root boleh aktifkan pengguna dan tukar peranan.</div>')+'</div>';
  h+='<div class="sec"><h3>Menunggu kelulusan ('+pend.length+')</h3>'+(pend.length?'':'<div class="us">Tiada permohonan baharu.</div>')+'</div>'+pend.map(card).join('');
  h+='<div class="sec"><h3>Pengguna aktif ('+act.length+')</h3></div>'+act.map(card).join('');
  el('v_u').innerHTML=back()+h;
 }
+function zv(ph){const r=el('r_'+ph).value, z=el('z_'+ph); z.style.display=r=='ADMIN_B'?'':'none'; if(r!='ADMIN_B') z.value=''}
 function dlist(ph){return gv('d_'+ph).split(',').map(x=>x.trim()).filter(Boolean)}
 function addD(ph,x){const e=el('d_'+ph); const a=dlist(ph); if(a.indexOf(x)<0)a.push(x); e.value=a.join(', ')}
 function ua(ph,active){const role=el('r_'+ph).value; if(active&&!role){Android.msg('Pilih peranan dulu');return}
@@ -417,15 +431,40 @@ function del(ph){if(delPh==ph){Android.userAction(JSON.stringify({op:'delete',ph
 function onUsers(u,m){USERS=u;Android.msg(m);users()}
 
 // ---------------- NOTIFIKASI ----------------
+function unread(){return NOTICES.filter(n=>!n.mine&&!n.meRead)}
+function badgeN(){const b=document.querySelector('.nv[data-v="n"]'); if(!b)return; const c=unread().length;
+ b.innerHTML='🔔 Notifikasi'+(c?'<span class="badge">'+c+'</span>':'')}
+function names(a){return a&&a.length?esc(a.join(', ')):'-'}
 function notices(){
  let h='';
  if(META.admin) h+='<div class="sec"><h3>Hantar notifikasi</h3><select id="nt">'+Object.keys(META.targets).map(k=>'<option value="'+k+'">'+esc(META.targets[k])+'</option>').join('')+'</select>'+
   '<input class="in" id="nh" placeholder="Tajuk"><textarea id="nm" placeholder="Mesej…"></textarea>'+
   '<div class="sv" onclick="Android.sendNotice(gv(\'nh\'),gv(\'nm\'),el(\'nt\').value)">HANTAR</div></div>';
- h+=NOTICES.length?NOTICES.map(n=>'<div class="ntc"><b>'+esc(n.title)+'</b><div class="un">'+esc(n.msg)+'</div><div class="sm">'+esc(n.fromName)+' • '+new Date(n.time).toLocaleString('en-GB')+' • kepada: '+esc(META.targets[n.target]||n.target)+'</div></div>').join(''):'<div class="empty">Tiada notifikasi.</div>';
+ h+=NOTICES.length?NOTICES.map(n=>{
+  let st='';
+  if(n.tot!=null){ const r=(n.readBy||[]).length, v=(n.recvBy||[]).length, p=(n.pendBy||[]).length;
+   st='<div class="dlv"><span class="dl r">✅ Dibaca '+r+'</span><span class="dl v">📥 Diterima '+v+'</span><span class="dl p">⏳ Belum '+p+'</span><span class="dl t">📨 Penerima '+n.tot+'</span></div>'+
+     '<details class="dd"><summary>Lihat penerima</summary><div class="sm">✅ Dibaca: '+names(n.readBy)+'</div><div class="sm">📥 Diterima (belum dibaca): '+names(n.recvBy)+'</div><div class="sm">⏳ Belum diterima: '+names(n.pendBy)+'</div></details>'; }
+  return '<div class="ntc'+(!n.mine&&!n.meRead?' new':'')+'"><div class="row"><b>'+esc(n.title)+(!n.mine&&!n.meRead?' <span class="tg o">BAHARU</span>':'')+'</b>'+
+   (n.canDel?'<span class="hb dlb" onclick="delN(\''+esc(n.id)+'\')">🗑 Padam</span>':'')+'</div>'+
+   '<div class="un">'+esc(n.msg)+'</div><div class="sm">'+esc(n.fromName)+' • '+new Date(n.time).toLocaleString('en-GB')+' • kepada: '+esc(META.targets[n.target]||n.target)+'</div>'+st+'</div>'}).join('')
+  :'<div class="empty">Tiada notifikasi.</div>';
  el('v_n').innerHTML=back()+h;
+ const u=unread(); if(u.length){ Android.ackNotices(JSON.stringify(u.map(n=>n.id))); u.forEach(n=>n.meRead=true); setTimeout(badgeN,50) }
 }
-function onNotices(n,m){NOTICES=n;Android.msg(m);notices()}
+let delId=null;
+function delN(id){ if(delId==id){Android.delNotice(id);delId=null} else {delId=id;Android.msg('Tekan Padam sekali lagi untuk sahkan')} }
+function onNotices(n,m){NOTICES=n;Android.msg(m);notices();badgeN()}
+let popped={};
+function noticePopup(){
+ const u=unread().filter(n=>!popped[n.id]); if(!u.length||view=='n') return;
+ u.forEach(n=>popped[n.id]=1);
+ el('npBody').innerHTML=u.map(n=>'<div class="ntc new"><b>'+esc(n.title)+'</b><div class="un">'+esc(n.msg)+'</div><div class="sm">'+esc(n.fromName)+' • '+new Date(n.time).toLocaleString('en-GB')+'</div></div>').join('');
+ el('npM').dataset.ids=JSON.stringify(u.map(n=>n.id)); openM('npM');
+}
+function npOk(){ const ids=JSON.parse(el('npM').dataset.ids||'[]'); Android.ackNotices(JSON.stringify(ids));
+ NOTICES.forEach(n=>{if(ids.indexOf(n.id)>=0)n.meRead=true}); closeM('npM'); badgeN(); if(view=='n')notices() }
+function onNoticePoll(n){ NOTICES=n; badgeN(); if(view=='n'){notices()} else noticePopup() }
 
 // ---------------- PETA (Root sahaja) ----------------
 let MAP=null, MLAYER=null, MTILE=null, GEO={}, mapNeg='Semua', mapDae='Semua', geoBusy=false, partT=null;
