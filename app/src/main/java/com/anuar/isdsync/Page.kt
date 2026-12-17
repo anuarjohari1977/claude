@@ -155,6 +155,8 @@ body.light .empty,body.light .load{color:#8a7558}
 body.light #topbtn,body.light #topBtn{background:#2f6f8f}
 .thm{padding:7px 11px;border-radius:16px;font-size:14px;background:#13233d;border:1px solid #2a5080}
 body.light .thm{background:#fffdf7;border-color:#dcc9a6}
+body.light .sec h3{color:#2f6f8f}
+body.light .stat b,body.light .stat small,body.light td.CLOSE,body.light td.OPEN{filter:brightness(.72) saturate(1.3)}
 </style></head><body>
 <header>
  <div class="hrow"><h1>ANUAR ISD</h1><span class="thm" id="thm" onclick="toggleTheme()">☀️</span><span class="me" id="me" onclick="openM('pinM')"></span></div>
