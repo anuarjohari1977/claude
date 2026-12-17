@@ -105,9 +105,59 @@ td.OPEN{color:#ff6b6b;font-weight:bold}td.CLOSE{color:#6ee68a;font-weight:bold}
 .late.done{border-color:#2ecc55;background:#0f2a17;color:#6ee68a}
 #topbtn{position:fixed;right:16px;bottom:20px;z-index:8;background:#1a73c8;color:#fff;border-radius:26px;padding:12px 16px;font-weight:bold;font-size:14px;box-shadow:0 4px 16px rgba(0,0,0,.5);display:none}
 .backbar{padding:12px 12px 0}
+
+/* ===== Tema cerah: krim lembut ===== */
+body.light{background:#f8f3e8;color:#3b3226}
+body.light header{background:linear-gradient(135deg,#fffaf0,#f3ead8);border-bottom:1px solid #e3d5b8}
+body.light h1{color:#5a4630}
+body.light .scope,body.light .sub{color:#8a7558}
+body.light .me,body.light .hb{background:#fffdf7;border-color:#dcc9a6;color:#5a4630}
+body.light .hb.on{background:#2f6f8f;border-color:#2f6f8f;color:#fff}
+body.light .hb.ov.on{background:#c94c4c;border-color:#c94c4c}
+body.light .hb.rs{background:#e8f4ec;border-color:#8cc5a0;color:#2e7d4f}
+body.light .nv{color:#8a7558}body.light .nv.on{color:#3b3226;border-bottom-color:#c98a2c}
+body.light .stat,body.light .card,body.light .sec,body.light .usr,body.light .ntc,body.light .mbox{background:#fffdf8;border-color:#e8dcc4;box-shadow:0 1px 4px rgba(120,90,40,.08)}
+body.light .stat span{color:#8a7558}
+body.light .tabs{background:#f8f3e8}
+body.light .tab{border-color:#dcc9a6;color:#6d5a40;background:#fffdf7}
+body.light .tab.on{background:#2f6f8f;border-color:#2f6f8f;color:#fff}
+body.light .tab.r.on{background:#c94c4c;border-color:#c94c4c}body.light .tab.g.on{background:#3d8b57;border-color:#3d8b57}
+body.light #q,body.light .in,body.light select,body.light textarea{background:#fffdf8;border-color:#dcc9a6;color:#3b3226}
+body.light .id,body.light .mid{color:#2f6f8f}
+body.light .isu{color:#5a4a36}body.light .meta,body.light .us,body.light .sm,body.light .k{color:#8a7558}
+body.light .kv{border-bottom-color:#efe4cf}
+body.light .modal{background:rgba(90,70,40,.35)}
+body.light .mbox{box-shadow:0 6px 30px rgba(120,90,40,.25)}
+body.light .b1{background:#efe6d4;color:#5a4630}body.light .b2{background:#2f6f8f}
+body.light .up{background:#fffaf0;border-color:#e0c48a}
+body.light .uph,body.light .lbl{border-color:#efe4cf}
+body.light .upt{background:#f2c35b;color:#4a3410}
+body.light .lbl,body.light .ud{color:#b07a1f}
+body.light .none,body.light .stro{border-color:#dcc9a6;color:#8a7558}
+body.light .ui{background:#fffdf8;border-color:#e8dcc4}
+body.light .dt,body.light .pb{border-color:#7fb3c4;color:#2f6f8f}
+body.light .dt input{color:#2f6f8f;color-scheme:light}
+body.light .sb{border-color:#dcc9a6;color:#8a7558}
+body.light .sb.OPEN.on{background:#fbe5e2;border-color:#d9534f;color:#b3261e}
+body.light .sb.CLOSE.on{background:#e3f4e7;border-color:#3d8b57;color:#2e7d4f}
+body.light .sv{background:#2f8fa8;color:#fff}
+body.light .ws.OPEN{background:#fbe5e2;color:#b3261e}body.light .ws.CLOSE{background:#e3f4e7;color:#2e7d4f}
+body.light .tg.o{background:#fbe5e2;color:#b3261e}body.light .tg.u{background:#fbf0d3;color:#8a6510}
+body.light th{background:#e9dcc3;color:#3b3226}
+body.light td{border-bottom-color:#efe4cf}body.light tr:nth-child(even) td{background:#fbf6ec}
+body.light .bar2{background:#efe6d4}
+body.light .late.over,body.light .late.L{background:#fbe5e2;color:#b3261e;border-color:#e8a29b}
+body.light .late.soon,body.light .late.D{background:#fbf0d3;color:#8a6510;border-color:#e6c875}
+body.light .late.done,body.light .late.C{background:#e3f4e7;color:#2e7d4f;border-color:#9fd1ad}
+body.light .usr.pend{border-color:#e0b04a}body.light .ntc{border-left-color:#2f8fa8}
+body.light .off{background:#fbf0d3;color:#8a6510}
+body.light .empty,body.light .load{color:#8a7558}
+body.light #topbtn,body.light #topBtn{background:#2f6f8f}
+.thm{padding:7px 11px;border-radius:16px;font-size:14px;background:#13233d;border:1px solid #2a5080}
+body.light .thm{background:#fffdf7;border-color:#dcc9a6}
 </style></head><body>
 <header>
- <div class="hrow"><h1>ANUAR ISD</h1><span class="me" id="me" onclick="openM('pinM')"></span></div>
+ <div class="hrow"><h1>ANUAR ISD</h1><span class="thm" id="thm" onclick="toggleTheme()">☀️</span><span class="me" id="me" onclick="openM('pinM')"></span></div>
  <div class="scope" id="scope"></div>
  <div class="hrow" id="adm" style="margin-top:8px"></div>
  <div class="nav" id="nav"></div>
@@ -152,6 +202,8 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;',
 function st(d){return ALLST.indexOf(d.negeri)>=0?d.negeri:'Lain-lain'}
 function wsb(s){return '<span class="ws '+s+'"><i></i>'+(s=='CLOSE'?'CLOSE':'OPEN')+'</span>'}
 function openM(id){el(id).style.display='block'}
+function applyTheme(t){document.body.classList.toggle('light',t=='light'); el('thm').textContent=t=='light'?'🌙':'☀️'; el('thm').title=t=='light'?'Tema gelap':'Tema cerah'}
+function toggleTheme(){const t=document.body.classList.contains('light')?'dark':'light'; applyTheme(t); Android.setTheme(t)}
 function goBack(){ if(closeModal()) return true; if(view!='t'){show('t');return true} if(window.scrollY>200){toMenu();return true} return false }
 function toMenu(){ if(el('modal').style.display=='block'){closeModal()} window.scrollTo({top:0,behavior:'smooth'}) }
 window.addEventListener('scroll',()=>{el('topbtn').style.display=window.scrollY>250?'block':'none'});
@@ -166,7 +218,7 @@ function lateBox(d){const n=lateDays(d); if(n==null) return '';
 function closeM(id){el(id).style.display='none'}
 
 function init(d,m,u,n){
- DATA=d; META=m; USERS=u; NOTICES=n;
+ DATA=d; META=m; USERS=u; NOTICES=n; applyTheme(META.theme||'dark');
  el('me').textContent=META.name+' • '+META.roleName;
  el('pinName').textContent=META.name; el('pn').value=META.name||''; el('pinRole').textContent=META.roleName+' • '+META.phone;
  el('scope').textContent='Skop: '+META.scope+' • Kemas kini ISD: '+META.last+(META.note?' • '+META.note:'');

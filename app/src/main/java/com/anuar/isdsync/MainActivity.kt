@@ -139,8 +139,16 @@ class MainActivity : AppCompatActivity() {
         if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 5)
     }
 
+    private fun applyTheme() {
+        val light = Theme.get(this) == "light"
+        findViewById<android.view.ViewGroup>(android.R.id.content)?.getChildAt(0)
+            ?.setBackgroundColor(if (light) 0xFFF8F3E8.toInt() else 0xFF1E2430.toInt())
+        if (::status.isInitialized) status.setTextColor(if (light) 0xFF2F6F8F.toInt() else 0xFF9FD3FF.toInt())
+    }
+
     override fun onResume() {
         super.onResume()
+        applyTheme()
         Updater.check(this, manual = false)
     }
 
@@ -161,6 +169,7 @@ class MainActivity : AppCompatActivity() {
         menu.add(0, 4, 0, "Auto-update").setCheckable(true).setChecked(Updater.autoOn(this))
         menu.add(0, 3, 1, "Simpan semula dataset CSV")
         menu.add(0, 2, 2, "Padam data simpanan")
+        menu.add(0, 10, 3, "Tema: gelap / cerah (krim)")
         menu.add(0, 9, 3, "Log keluar")
         return true
     }
@@ -168,6 +177,8 @@ class MainActivity : AppCompatActivity() {
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
             9 -> { Auth.logout(this); startActivity(Intent(this, LoginActivity::class.java)); finish() }
+            10 -> { Theme.set(this, if (Theme.get(this) == "light") "dark" else "light"); applyTheme()
+                    toast("Tema " + if (Theme.get(this) == "light") "cerah (krim)" else "gelap") }
             1 -> Updater.check(this, manual = true)
             4 -> { val on = !Updater.autoOn(this); Updater.setAuto(this, on); item.isChecked = on
                    toast("Auto-update " + if (on) "HIDUP" else "MATI") }

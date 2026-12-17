@@ -168,6 +168,7 @@ class ResultActivity : AppCompatActivity() {
             .put("roles", mapJson(Auth.ROLES))
             .put("targets", mapJson(Notices.TARGETS))
             .put("tab", intent.getStringExtra("tab") ?: "")
+            .put("theme", Theme.get(this))
     }
 
     private fun mapJson(m: Map<String, String>) = JSONObject().apply { m.forEach { (k, v) -> put(k, v) } }
@@ -212,6 +213,7 @@ class ResultActivity : AppCompatActivity() {
         }
         @JavascriptInterface fun back() { runOnUiThread { finish() } }
         @JavascriptInterface fun msg(s: String) { toast(s) }
+        @JavascriptInterface fun setTheme(t: String) { Theme.set(this@ResultActivity, t) }
         @JavascriptInterface fun reload() { loadAll() }
         @JavascriptInterface fun resync() {
             if (!Auth.isRootOrA(sess)) return
@@ -342,12 +344,15 @@ class ResultActivity : AppCompatActivity() {
         if (sess == null) { goLogin(); return }
         supportActionBar?.hide()
         web = WebView(this)
+        web.setBackgroundColor(if (Theme.get(this) == "light") 0xFFF8F3E8.toInt() else 0xFF0B1220.toInt())
         setContentView(web)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
         web.addJavascriptInterface(Bridge(), "Android")
         web.webViewClient = object : android.webkit.WebViewClient() {
-            override fun onPageFinished(view: WebView?, url: String?) { loadAll() }
+            override fun onPageFinished(view: WebView?, url: String?) {
+                view?.evaluateJavascript("applyTheme('${Theme.get(this@ResultActivity)}')", null); loadAll()
+            }
         }
         web.loadDataWithBaseURL("https://local.app/", Page.HTML, "text/html", "UTF-8", null)
         if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 5)

@@ -66,6 +66,10 @@ class LoginActivity : AppCompatActivity() {
             Thread { if (Auth.hasRoot(this@LoginActivity) == false) js("tab('S')") }.start()
         }
         @JavascriptInterface
+        fun theme(): String = Theme.get(this@LoginActivity)
+        @JavascriptInterface
+        fun setTheme(t: String) = Theme.set(this@LoginActivity, t)
+        @JavascriptInterface
         fun boxLink(): String = Prefs.get(this@LoginActivity).getString("box", Prefs.DEFAULT_BOX) ?: Prefs.DEFAULT_BOX
         @JavascriptInterface
         fun saveBox(link: String, pw: String) {
@@ -98,6 +102,12 @@ input::placeholder{color:#5f8a79}
 .err{color:#ff8a80}.ok{color:#7ff0c4}
 .lnk{color:#6fcfa8;font-size:13px;text-align:center;margin-top:16px}
 .hide{display:none}
+body.light{background:radial-gradient(circle at 20% 0%,#fffaf0 0%,#f6efe1 55%,#efe5d2 100%);color:#3b3226}
+body.light .card{background:#fffdf8;border-color:#e3d5b8;box-shadow:0 20px 50px rgba(120,90,40,.15)}
+body.light h1{color:#3b3226}body.light .sub,body.light label,body.light .note{color:#8a7558}
+body.light .seg{background:#f3ead8;border-color:#e3d5b8}body.light .seg div{color:#8a7558}body.light .seg .on{background:#2e9d6e;color:#fff}
+body.light input,body.light select{background:#fffaf0;border-color:#dcc9a6;color:#3b3226}body.light input::placeholder{color:#b3a184}
+body.light .btn{background:#2e9d6e}body.light .lnk{color:#2e7d5a}body.light .ok{color:#2e7d4f}body.light .err{color:#c0392b}
 </style></head><body>
 <div class="card">
  <h1>ANUAR ISD</h1>
@@ -144,9 +154,11 @@ input::placeholder{color:#5f8a79}
  </div>
 
  <div id="msg"></div>
- <div class="lnk" onclick="tab('B')">⚙ Sambungan Box • v__VER__</div>
+ <div class="lnk"><span onclick="tab('B')">⚙ Sambungan Box</span> • <span id="thm" onclick="tgl()"></span> • v__VER__</div>
 </div>
 <script>
+function thm(t){document.body.classList.toggle('light',t=='light');document.getElementById('thm').textContent=t=='light'?'🌙 Tema gelap':'☀️ Tema cerah'}
+function tgl(){const t=document.body.classList.contains('light')?'dark':'light';thm(t);Android.setTheme(t)}
 function v(id){return document.getElementById(id).value.trim()}
 function tab(t){['L','R','B','S'].forEach(x=>document.getElementById(x).className=(x==t?'':'hide'));
  document.getElementById('tL').className=t=='L'?'on':''; document.getElementById('tR').className=t=='R'?'on':'';
@@ -158,7 +170,7 @@ function doReg(){ if(!v('rw')){msg('Pilih zon / Admin',false);return} if(v('r1')
  const sel=document.getElementById('rw'); const lbl=sel.options[sel.selectedIndex].text;
  busy(true);msg('Menghantar…',true);Android.register(v('rn'),v('rp'),lbl,'',v('rw'),v('r1'))}
 function doRoot(){ if(v('s1')!=v('s2')){msg('PIN tidak sama',false);return} msg('Mencipta…',true);Android.setupRoot(v('sn'),v('sp'),v('s1'))}
-Android.checkRoot();
+Android.checkRoot(); thm(Android.theme());
 function done(s,ok){busy(false);msg(s,ok); if(ok&&document.getElementById('R').className!='hide'){tab('L');msg(s,true)}}
 </script></body></html>"""
     }
