@@ -53,6 +53,7 @@ object Cloud {
                 conn.setRequestProperty("Cache-Control", "no-cache")
                 if (cred != null) conn.setRequestProperty("Authorization",
                     "Basic " + Base64.encodeToString(cred.toByteArray(), Base64.NO_WRAP))
+                conn.setRequestProperty("Accept-Encoding", "identity") // elak ETag "-gzip" dari pelayan
                 headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
                 if (body != null) {
                     conn.doOutput = true
@@ -61,7 +62,7 @@ object Cloud {
                 }
                 val code = conn.responseCode
                 val data = try { (if (code < 400) conn.inputStream else conn.errorStream)?.use { it.readBytes() } } catch (_: Exception) { null }
-                val res = Res(code, data, conn.getHeaderField("ETag"))
+                val res = Res(code, data, normEtag(conn.getHeaderField("ETag")))
                 conn.disconnect()
                 // 401/405 pada endpoint pertama → cuba endpoint kedua
                 if (code == 401 || code == 405 || (code == 404 && method != "GET" && idx == 0)) { lastRes = res; return@forEachIndexed }
@@ -75,6 +76,15 @@ object Cloud {
         }
         lastRes?.let { return it }
         throw last ?: Exception("Box tak dapat dihubungi")
+    }
+
+    /** Buang awalan W/ dan akhiran mampatan (-gzip, -br) yang ditambah oleh pelayan web. */
+    private fun normEtag(e: String?): String? {
+        if (e.isNullOrBlank()) return null
+        var t = e.trim().removePrefix("W/")
+        t = t.replace(Regex("-(gzip|br|deflate)\"?$"), "\"").replace(Regex(";gzip\"?$"), "\"")
+        if (!t.startsWith("\"")) t = "\"" + t.trim('"') + "\""
+        return t
     }
 
     private fun cacheFile(c: Context, name: String) = File(File(c.filesDir, "cloud").apply { mkdirs() }, name)
@@ -112,13 +122,15 @@ object Cloud {
 
     /** Ubah fail JSON dengan selamat (If-Match), cuba semula jika bertembung. */
     fun mutate(c: Context, name: String, f: (JSONObject) -> Unit): JSONObject {
-        repeat(5) {
+        repeat(5) { attempt ->
             val (o, etag, online) = getJson(c, name)
             if (!online) throw Exception("tiada sambungan ke Box")
             val obj = o ?: JSONObject()
             f(obj)
             val bytes = obj.toString().toByteArray(Charsets.UTF_8)
-            val code = putBytes(c, name, bytes, "application/json", etag, create = (o == null))
+            // Jika pelayan tidak menyokong If-Match dengan betul, cubaan akhir tulis terus (data dibaca semula sejurus sebelum ini)
+            val useLock = attempt < 3
+            val code = putBytes(c, name, bytes, "application/json", if (useLock) etag else null, create = useLock && (o == null))
             if (code in 200..299) { cacheFile(c, name).writeText(obj.toString()); return obj }
             if (code != 412) throw Exception("Box HTTP $code")
             Thread.sleep(400L + (Math.random() * 600).toLong())
