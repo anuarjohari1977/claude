@@ -18,6 +18,7 @@ object Cloud {
     const val TICKETS = "ISD_DB_tickets.json"
     const val UPDATES = "ISD_DB_updates.json"
     const val NOTICES = "ISD_DB_notices.json"
+    const val GEO = "ISD_DB_geo.json"
 
     class Res(val code: Int, val body: ByteArray?, val etag: String?)
     class Conflict : Exception("data sedang dikemas kini pengguna lain, cuba lagi")

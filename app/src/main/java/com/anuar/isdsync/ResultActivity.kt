@@ -213,6 +213,49 @@ class ResultActivity : AppCompatActivity() {
         }
         @JavascriptInterface fun back() { runOnUiThread { finish() } }
         @JavascriptInterface fun msg(s: String) { toast(s) }
+        /** Cari koordinat sekolah / daerah (OpenStreetMap Nominatim), cache dalam Box. Root sahaja. */
+        @JavascriptInterface fun geo(json: String) {
+            if (!Auth.isRoot(sess)) return
+            Thread {
+                val items = try { JSONArray(json) } catch (_: Exception) { JSONArray() }
+                val (doc, _, online) = Cloud.getJson(this@ResultActivity, Cloud.GEO)
+                val cache = doc ?: JSONObject(); val added = JSONObject(); val out = JSONObject()
+                fun look(q: String): JSONObject? {
+                    val key = q.lowercase().trim()
+                    if (cache.has(key)) return cache.optJSONObject(key)?.takeIf { it.has("lat") }
+                    var res: JSONObject? = null
+                    try {
+                        val url = java.net.URL("https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=my&q=" +
+                            java.net.URLEncoder.encode("$q, Malaysia", "UTF-8"))
+                        val c = url.openConnection() as java.net.HttpURLConnection
+                        c.setRequestProperty("User-Agent", "ANUAR-ISD/${BuildConfig.VERSION_NAME} (FHSB internal)")
+                        c.connectTimeout = 15000; c.readTimeout = 20000
+                        val a = JSONArray(c.inputStream.bufferedReader().readText())
+                        if (a.length() > 0) res = JSONObject().put("lat", a.getJSONObject(0).getString("lat").toDouble())
+                            .put("lng", a.getJSONObject(0).getString("lon").toDouble())
+                    } catch (_: Exception) { }
+                    val v = res ?: JSONObject().put("none", true)
+                    cache.put(key, v); added.put(key, v)
+                    Thread.sleep(1100) // had kadar Nominatim: 1 permintaan sesaat
+                    return res
+                }
+                for (i in 0 until items.length()) {
+                    val it = items.getJSONObject(i); val qs = it.optJSONArray("q") ?: JSONArray()
+                    // tahap: 0 = sekolah, 1 = daerah, 2 = negeri
+                    val lv = it.optJSONArray("lv") ?: JSONArray()
+                    for (k in 0 until qs.length()) {
+                        val r = look(qs.getString(k)) ?: continue
+                        out.put(it.getString("id"), JSONObject().put("lat", r.getDouble("lat")).put("lng", r.getDouble("lng")).put("lvl", lv.optInt(k, 2)))
+                        break
+                    }
+                    js("geoProgress(${i + 1},${items.length()})")
+                }
+                js("geoDone(${safe(out)})")
+                if (added.length() > 0 && online) try {
+                    Cloud.mutate(this@ResultActivity, Cloud.GEO) { d -> added.keys().forEach { k -> d.put(k, added.get(k)) } }
+                } catch (_: Exception) { }
+            }.start()
+        }
         @JavascriptInterface fun setTheme(t: String) { Theme.set(this@ResultActivity, t) }
         @JavascriptInterface fun reload() { loadAll() }
         @JavascriptInterface fun resync() {

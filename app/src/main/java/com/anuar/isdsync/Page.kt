@@ -153,6 +153,10 @@ body.light .usr.pend{border-color:#e0b04a}body.light .ntc{border-left-color:#2f8
 body.light .off{background:#fbf0d3;color:#8a6510}
 body.light .empty,body.light .load{color:#8a7558}
 body.light #topbtn,body.light #topBtn{background:#2f6f8f}
+#map{height:58vh;margin:10px 12px;border-radius:14px;overflow:hidden;border:1px solid #1c3557;background:#0f182a}
+.mrow{cursor:pointer}.mdot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px}
+.leaflet-popup-content{font-size:13px;line-height:1.45;color:#222}
+.leaflet-popup-content .pb2{display:inline-block;margin-top:6px;background:#1a73c8;color:#fff;padding:6px 10px;border-radius:8px;font-weight:bold}
 .thm{padding:7px 11px;border-radius:16px;font-size:14px;background:#13233d;border:1px solid #2a5080}
 body.light .thm{background:#fffdf7;border-color:#dcc9a6}
 body.light .sec h3{color:#2f6f8f}
@@ -177,6 +181,7 @@ body.light .stat b,body.light .stat small,body.light td.CLOSE,body.light td.OPEN
 <div class="view" id="v_a"></div>
 <div class="view" id="v_u"></div>
 <div class="view" id="v_n"></div>
+<div class="view" id="v_m"></div>
 
 <div id="topbtn" onclick="toMenu()">⬆ Menu</div>
 <div class="modal" id="modal" onclick="if(event.target.id=='modal')closeModal()"><div class="mbox" id="mbox"></div></div>
@@ -228,13 +233,15 @@ function init(d,m,u,n){
  el('adm').innerHTML=META.admin?'<span class="hb" onclick="Android.isd()">🌐 Skrin ISD</span><span class="hb rs" onclick="Android.resync()">⟳ Salin Semula</span>':'<span class="hb" onclick="Android.reload()">⟳ Muat semula</span>';
  let nav='<div class="nv" data-v="t">🎫 Tiket</div>';
  if(META.admin) nav+='<div class="nv" data-v="a">📊 Analisis</div><div class="nv" data-v="u">👥 Pengguna'+(USERS.filter(x=>!x.active).length?'<span class="badge">'+USERS.filter(x=>!x.active).length+'</span>':'')+'</div>';
+ if(META.root) nav+='<div class="nv" data-v="m">🗺️ Peta</div>';
  nav+='<div class="nv" data-v="n">🔔 Notifikasi'+(NOTICES.length?'<span class="badge">'+NOTICES.length+'</span>':'')+'</div>';
  el('nav').innerHTML=nav;
  document.querySelectorAll('.nv').forEach(x=>x.onclick=()=>show(x.dataset.v));
  if(META.tab=='notice'){META.tab='';show('n')} else show(view);
 }
 function show(v){view=v;document.querySelectorAll('.nv').forEach(x=>x.classList.toggle('on',x.dataset.v==v));
- ['t','a','u','n'].forEach(x=>el('v_'+x).classList.toggle('on',x==v));
+ ['t','a','u','n','m'].forEach(x=>el('v_'+x).classList.toggle('on',x==v));
+ if(v=='m'){ if(META.root) mapView(); }
  if(v=='t')render(); if(v=='a')analysis(); if(v=='u')users(); if(v=='n')notices(); window.scrollTo(0,0)}
 
 // ---------------- TIKET ----------------
@@ -419,5 +426,61 @@ function notices(){
  el('v_n').innerHTML=back()+h;
 }
 function onNotices(n,m){NOTICES=n;Android.msg(m);notices()}
+
+// ---------------- PETA (Root sahaja) ----------------
+let MAP=null, MLAYER=null, MTILE=null, GEO={}, mapNeg='Semua', mapDae='Semua', geoBusy=false;
+function loadLeaflet(cb){ if(window.L){cb();return}
+ const c=document.createElement('link'); c.rel='stylesheet'; c.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'; document.head.appendChild(c);
+ const s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'; s.onload=cb;
+ s.onerror=()=>{el('mstat').textContent='Peta tidak dapat dimuat (tiada internet).'}; document.head.appendChild(s);}
+function mapData(){return DATA.filter(d=>(mapNeg=='Semua'||st(d)==mapNeg)&&(mapDae=='Semua'||(d.daerah||'(tiada)')==mapDae))}
+function mapView(){
+ const S=ALLST.filter(s=>DATA.some(d=>st(d)==s));
+ const daes=[...new Set(DATA.filter(d=>mapNeg=='Semua'||st(d)==mapNeg).map(d=>d.daerah||'(tiada)'))].sort();
+ let h=back()+'<div class="tabs" style="position:static">'+['Semua'].concat(S).map(s=>'<div class="tab'+(s==mapNeg?' on':'')+'" onclick="mapNeg=\''+s+'\';mapDae=\'Semua\';mapView()">'+s+' ('+DATA.filter(d=>s=='Semua'||st(d)==s).length+')</div>').join('')+'</div>'+
+  '<div style="padding:0 12px"><select id="mdae" onchange="mapDae=this.value;drawMap();mapTable()"><option value="Semua">Semua daerah</option>'+daes.map(x=>'<option'+(x==mapDae?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select></div>'+
+  '<div class="us" id="mstat" style="padding:8px 12px 0"></div><div id="map"></div>'+
+  '<div class="us" style="padding:0 12px"><span class="mdot" style="background:#ff3b3b"></span>OPEN &nbsp; <span class="mdot" style="background:#2ecc55"></span>CLOSE &nbsp; Bulatan putus-putus = lokasi anggaran (pusat daerah/negeri)</div>'+
+  '<div id="mtable"></div>';
+ el('v_m').innerHTML=h; MAP=null;
+ loadLeaflet(()=>{ initMap(); requestGeo(); });
+}
+function initMap(){
+ MAP=L.map('map',{zoomControl:true}).setView([3.6,101.6],7);
+ const light=document.body.classList.contains('light');
+ MTILE=L.tileLayer('https://{s}.basemaps.cartocdn.com/'+(light?'rastertiles/voyager':'dark_all')+'/{z}/{x}/{y}{r}.png',
+  {maxZoom:19,subdomains:'abcd',attribution:'&copy; OpenStreetMap &copy; CARTO'}).addTo(MAP);
+ MLAYER=L.layerGroup().addTo(MAP); setTimeout(()=>MAP.invalidateSize(),200); drawMap(); mapTable();
+}
+function requestGeo(){
+ const need=DATA.filter(d=>!GEO[d.id]).map(d=>{const sub=col(d.cols,'SUBJECT'), n=st(d)=='Lain-lain'?'':st(d);
+  const q=[],lv=[]; if(d.sekolah){q.push([d.sekolah,d.daerah,n].filter(Boolean).join(', '));lv.push(0)}
+  if(d.daerah){q.push([d.daerah,n].filter(Boolean).join(', '));lv.push(1)} if(n){q.push(n);lv.push(2)} return {id:d.id,q:q,lv:lv}}).filter(x=>x.q.length);
+ if(!need.length){el('mstat').textContent=mapData().length+' tiket dipaparkan';return}
+ if(geoBusy) return; geoBusy=true; el('mstat').textContent='Mencari lokasi '+need.length+' tiket…';
+ Android.geo(JSON.stringify(need));
+}
+function geoProgress(a,b){const e=el('mstat'); if(e) e.textContent='Mencari lokasi sekolah… '+a+' / '+b+' (kali pertama sahaja, disimpan dalam Box)'}
+function geoDone(m){geoBusy=false; Object.assign(GEO,m); if(MAP){drawMap();mapTable()}}
+function jit(id,k){let h=0;for(const c of id)h=(h*31+c.charCodeAt(0))%997;return ((h%100)/100-0.5)*k}
+function drawMap(){ if(!MAP) return; MLAYER.clearLayers(); const pts=[];
+ const L1=mapData(); let shown=0;
+ L1.forEach(d=>{const g=GEO[d.id]; if(!g) return; shown++;
+  const k=g.lvl==0?0:(g.lvl==1?0.04:0.25), lat=g.lat+jit(d.id,k), lng=g.lng+jit(d.id+'x',k), c=d.ws=='CLOSE'?'#2ecc55':'#ff3b3b';
+  const m=L.circleMarker([lat,lng],{radius:g.lvl==0?9:8,color:'#fff',weight:g.lvl==0?2:1.5,dashArray:g.lvl==0?null:'3',fillColor:c,fillOpacity:.9});
+  const n=lateDays(d);
+  m.bindPopup('<b>#'+esc(d.id)+'</b> '+(d.ws=='CLOSE'?'🟢 CLOSE':'🔴 OPEN')+'<br>'+esc(d.sekolah||col(d.cols,'SUBJECT'))+'<br>📍 '+esc((d.daerah||'-')+', '+st(d))+
+   (d.ws!='CLOSE'&&n!=null&&n>0?'<br>⏱ '+n+' hari lewat':'')+(g.lvl>0?'<br><i>Lokasi anggaran ('+(g.lvl==1?'pusat daerah':'pusat negeri')+')</i>':'')+
+   '<br><span class="pb2" onclick="showModal(\''+esc(d.id)+'\')">Butiran tiket</span>');
+  m.addTo(MLAYER); pts.push([lat,lng]); });
+ if(pts.length) MAP.fitBounds(pts,{padding:[30,30],maxZoom:13});
+ const e=el('mstat'); if(e&&!geoBusy) e.textContent=shown+' / '+L1.length+' tiket dipaparkan pada peta';
+}
+function mapTable(){
+ const G={}; mapData().forEach(d=>{const k=st(d)+'|'+(d.daerah||'(tiada)'); G[k]=G[k]||{t:0,o:0,c:0,l:0}; G[k].t++; if(d.ws=='CLOSE')G[k].c++; else G[k].o++; if(GEO[d.id]&&GEO[d.id].lvl==0)G[k].l++});
+ const rows=Object.keys(G).sort((a,b)=>G[b].o-G[a].o);
+ el('mtable').innerHTML='<div class="sec"><h3>Ringkasan Negeri / Daerah</h3><table><tr><th>Negeri</th><th>Daerah</th><th>Jumlah</th><th>OPEN</th><th>CLOSE</th><th>Lokasi tepat</th></tr>'+
+  rows.map(k=>{const [n,dd]=k.split('|'),g=G[k];return '<tr class="mrow" onclick="mapNeg=\''+n+'\';mapDae=\''+esc(dd).replace(/&#39;/g,'')+'\';mapView()"><td>'+esc(n)+'</td><td>'+esc(dd)+'</td><td>'+g.t+'</td><td class="OPEN">'+g.o+'</td><td class="CLOSE">'+g.c+'</td><td>'+g.l+'</td></tr>'}).join('')+'</table><div class="us" style="margin-top:6px">Tekan baris untuk zum ke daerah.</div></div>';
+}
 </script></body></html>"""
 }
