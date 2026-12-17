@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Logo segi tiga TestLAB -->
+    <path android:fillColor="#F2B544"
+        android:pathData="M54,30 L78,72 Q79.5,75 76,75 L32,75 Q28.5,75 30,72 Z" />
+    <path android:fillColor="#0F1216"
+        android:pathData="M48,64 L60,64 L60,68 L48,68 Z" />
+</vector>

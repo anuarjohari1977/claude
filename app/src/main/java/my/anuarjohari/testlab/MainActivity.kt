@@ -1,0 +1,595 @@
+package my.anuarjohari.testlab
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.DownloadManager
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
+import android.text.InputType
+import android.view.Gravity
+import android.view.Menu
+import android.view.MenuItem
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.webkit.CookieManager
+import android.webkit.HttpAuthHandler
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebStorage
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
+import android.widget.Toolbar
+import kotlin.concurrent.thread
+
+/**
+ * AnuarJohari_TestLAB untuk Android.
+ * Membuka portal TestLAB dalam WebView, dengan sokongan muat naik fail, muat turun laporan,
+ * log masuk pelayan pratonton (HTTP Basic), tetingkap pratonton dalam app, dan kemas kini dari GitHub.
+ */
+class MainActivity : Activity() {
+
+    private lateinit var prefs: SharedPreferences
+    private lateinit var web: WebView
+    private lateinit var toolbar: Toolbar
+    private lateinit var progress: ProgressBar
+    private lateinit var content: FrameLayout
+    private lateinit var errorView: LinearLayout
+    private lateinit var errorText: TextView
+    private var popup: WebView? = null
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingDownload: (() -> Unit)? = null
+    private val authTried = HashMap<String, Int>()
+    private val main = Handler(Looper.getMainLooper())
+
+    private val portalUrl: String
+        get() = prefs.getString(KEY_URL, null)?.takeIf { it.isNotBlank() } ?: BuildConfig.DEFAULT_URL
+
+    // ------------------------------------------------------------------ kitaran hidup
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = getSharedPreferences("testlab", Context.MODE_PRIVATE)
+        buildLayout()
+        if (savedInstanceState != null) web.restoreState(savedInstanceState)
+        else web.loadUrl(portalUrl)
+        if (prefs.getBoolean(KEY_AUTO_UPDATE, true)) checkUpdate(silent = true)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        web.saveState(outState)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        CookieManager.getInstance().flush()
+        web.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        web.onResume()
+    }
+
+    override fun onDestroy() {
+        popup?.destroy()
+        web.destroy()
+        super.onDestroy()
+    }
+
+    // ------------------------------------------------------------------ susun atur
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun buildLayout() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(getColor(R.color.bg))
+        }
+        toolbar = Toolbar(this).apply {
+            setBackgroundColor(getColor(R.color.panel))
+            setTitleTextColor(getColor(R.color.text))
+            setSubtitleTextColor(getColor(R.color.muted))
+            minimumHeight = dp(48)
+        }
+        setActionBar(toolbar)
+        title = "AnuarJohari_TestLAB"
+        toolbar.subtitle = Uri.parse(portalUrl).host
+        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progressTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.accent))
+            visibility = View.GONE
+        }
+        content = FrameLayout(this)
+        web = newWebView(isPopup = false)
+        content.addView(web, FrameLayout.LayoutParams(-1, -1))
+        errorView = buildErrorView()
+        content.addView(errorView, FrameLayout.LayoutParams(-1, -1))
+
+        root.addView(toolbar, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(progress, LinearLayout.LayoutParams(-1, dp(3)))
+        root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
+
+        // Android 15 memaparkan app hingga ke tepi skrin: elak bar status, bar navigasi dan papan kekunci.
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            if (Build.VERSION.SDK_INT >= 30) {
+                val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime() or WindowInsets.Type.displayCutout())
+                v.setPadding(b.left, b.top, b.right, b.bottom)
+                WindowInsets.CONSUMED
+            } else {
+                @Suppress("DEPRECATION")
+                v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+                @Suppress("DEPRECATION")
+                insets.consumeSystemWindowInsets()
+            }
+        }
+    }
+
+    private fun buildErrorView(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        setPadding(dp(28), dp(28), dp(28), dp(28))
+        setBackgroundColor(getColor(R.color.bg))
+        visibility = View.GONE
+        addView(TextView(context).apply {
+            text = "▲"
+            textSize = 44f
+            setTextColor(getColor(R.color.accent))
+            gravity = Gravity.CENTER
+        })
+        errorText = TextView(context).apply {
+            textSize = 15f
+            setTextColor(getColor(R.color.text))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(20))
+        }
+        addView(errorText)
+        addView(Button(context).apply {
+            text = "Cuba lagi"
+            setOnClickListener { errorView.visibility = View.GONE; web.reload() }
+        })
+        addView(Button(context).apply {
+            text = "Tetapan portal"
+            setOnClickListener { showSettings() }
+        })
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun newWebView(isPopup: Boolean): WebView = WebView(this).apply {
+        setBackgroundColor(getColor(R.color.bg))
+        settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            loadWithOverviewMode = true
+            useWideViewPort = true
+            builtInZoomControls = true
+            displayZoomControls = false
+            setSupportZoom(true)
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = true
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            mediaPlaybackRequiresUserGesture = false
+            userAgentString = "$userAgentString TestLABApp/${BuildConfig.VERSION_NAME}"
+        }
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+        webViewClient = Client(isPopup)
+        webChromeClient = Chrome()
+        setDownloadListener { url, ua, disposition, mime, _ -> download(url, ua, disposition, mime) }
+    }
+
+    // ------------------------------------------------------------------ butang kembali
+    @Deprecated("Masih dipanggil kerana app tidak mendaftar OnBackInvokedCallback")
+    override fun onBackPressed() {
+        handleBack()
+    }
+
+    private fun handleBack() {
+        val p = popup
+        when {
+            p != null && p.canGoBack() -> p.goBack()
+            p != null -> closePopup()
+            web.canGoBack() -> web.goBack()
+            else -> finish()
+        }
+    }
+
+    // ------------------------------------------------------------------ menu
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menu.add(0, M_RELOAD, 0, "Muat semula")
+        menu.add(0, M_HOME, 1, "Laman utama portal")
+        menu.add(0, M_BROWSER, 2, "Buka dalam pelayar")
+        menu.add(0, M_SETTINGS, 3, "Tetapan portal")
+        menu.add(0, M_CLEAR, 4, "Log keluar & kosongkan sesi")
+        menu.add(0, M_UPDATE, 5, "Semak kemas kini")
+        menu.add(0, M_ABOUT, 6, "Tentang app")
+        return true
+    }
+
+    override fun onPrepareOptionsMenu(menu: Menu): Boolean {
+        menu.findItem(M_CLOSE_POPUP)?.let { menu.removeItem(M_CLOSE_POPUP) }
+        if (popup != null) menu.add(0, M_CLOSE_POPUP, -1, "Tutup tetingkap").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        when (item.itemId) {
+            M_RELOAD -> (popup ?: web).reload()
+            M_HOME -> { closePopup(); web.loadUrl(portalUrl) }
+            M_BROWSER -> openExternal((popup ?: web).url ?: portalUrl)
+            M_SETTINGS -> showSettings()
+            M_CLEAR -> confirmClear()
+            M_UPDATE -> checkUpdate(silent = false)
+            M_ABOUT -> showAbout()
+            M_CLOSE_POPUP -> closePopup()
+            else -> return super.onOptionsItemSelected(item)
+        }
+        return true
+    }
+
+    // ------------------------------------------------------------------ tetapan
+    private fun showSettings() {
+        val pad = dp(20)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, dp(8), pad, 0) }
+        box.addView(TextView(this).apply {
+            text = "Alamat portal TestLAB (contoh: https://testlab.kamk4u.link atau http://192.168.1.10:8080)"
+            setTextColor(getColor(R.color.muted))
+        })
+        val input = EditText(this).apply {
+            setText(portalUrl)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setSingleLine()
+        }
+        box.addView(input)
+        val auto = CheckBox(this).apply {
+            text = "Semak kemas kini app secara automatik"
+            isChecked = prefs.getBoolean(KEY_AUTO_UPDATE, true)
+        }
+        box.addView(auto)
+        AlertDialog.Builder(this)
+            .setTitle("Tetapan portal")
+            .setView(box)
+            .setPositiveButton("Simpan") { _, _ ->
+                var url = input.text.toString().trim().trimEnd('/')
+                if (url.isNotEmpty() && !url.startsWith("http://") && !url.startsWith("https://")) url = "https://$url"
+                if (url.isEmpty() || Uri.parse(url).host.isNullOrBlank()) {
+                    toast("Alamat tidak sah"); return@setPositiveButton
+                }
+                prefs.edit().putString(KEY_URL, url).putBoolean(KEY_AUTO_UPDATE, auto.isChecked).apply()
+                toolbar.subtitle = Uri.parse(url).host
+                errorView.visibility = View.GONE
+                closePopup()
+                web.loadUrl(url)
+            }
+            .setNeutralButton("Lalai") { _, _ ->
+                prefs.edit().remove(KEY_URL).apply()
+                toolbar.subtitle = Uri.parse(portalUrl).host
+                web.loadUrl(portalUrl)
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun confirmClear() {
+        AlertDialog.Builder(this)
+            .setTitle("Log keluar & kosongkan sesi?")
+            .setMessage("Kuki, data tapak dan kata laluan pratonton yang disimpan dalam app ini akan dipadam. Anda perlu log masuk semula.")
+            .setPositiveButton("Kosongkan") { _, _ ->
+                CookieManager.getInstance().removeAllCookies(null)
+                CookieManager.getInstance().flush()
+                WebStorage.getInstance().deleteAllData()
+                web.clearCache(true)
+                prefs.edit().apply { prefs.all.keys.filter { it.startsWith("auth:") }.forEach { remove(it) } }.apply()
+                authTried.clear()
+                closePopup()
+                web.loadUrl(portalUrl)
+                toast("Sesi dikosongkan")
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun showAbout() {
+        AlertDialog.Builder(this)
+            .setTitle("AnuarJohari_TestLAB")
+            .setMessage(
+                "Versi ${BuildConfig.VERSION_NAME} (binaan ${BuildConfig.VERSION_CODE})\n\n" +
+                    "Platform pengujian HTML, PHP, Python, MySQL dan PostgreSQL sebelum kod dinaikkan ke server production.\n\n" +
+                    "Portal: $portalUrl"
+            )
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
+    // ------------------------------------------------------------------ tetingkap pratonton (window.open)
+    private fun openPopup(): WebView {
+        closePopup()
+        val p = newWebView(isPopup = true)
+        content.addView(p, FrameLayout.LayoutParams(-1, -1))
+        popup = p
+        toolbar.title = "Pratonton"
+        invalidateOptionsMenu()
+        return p
+    }
+
+    private fun closePopup() {
+        val p = popup ?: return
+        popup = null
+        content.removeView(p)
+        p.destroy()
+        toolbar.title = "AnuarJohari_TestLAB"
+        toolbar.subtitle = Uri.parse(web.url ?: portalUrl).host
+        invalidateOptionsMenu()
+    }
+
+    // ------------------------------------------------------------------ pautan
+    /** Hos portal (sebarang port, termasuk pratonton :8081) kekal dalam app; selebihnya dibuka di pelayar. */
+    private fun isInternal(uri: Uri): Boolean {
+        val scheme = uri.scheme ?: return false
+        if (scheme != "http" && scheme != "https") return false
+        val host = uri.host ?: return false
+        val portal = Uri.parse(portalUrl).host ?: return false
+        return host.equals(portal, ignoreCase = true)
+    }
+
+    private fun openExternal(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: ActivityNotFoundException) {
+            toast("Tiada app untuk membuka pautan ini")
+        }
+    }
+
+    private inner class Client(private val isPopup: Boolean) : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val uri = request.url
+            if (isInternal(uri)) return false
+            openExternal(uri.toString())
+            if (isPopup && view.url.isNullOrEmpty()) main.post { closePopup() }
+            return true
+        }
+
+        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            if (!isPopup) errorView.visibility = View.GONE
+        }
+
+        override fun onPageFinished(view: WebView, url: String?) {
+            CookieManager.getInstance().flush()
+            if (isPopup) {
+                toolbar.title = view.title?.takeIf { it.isNotBlank() } ?: "Pratonton"
+                toolbar.subtitle = url?.let { Uri.parse(it).host + (Uri.parse(it).port.takeIf { p -> p > 0 }?.let { p -> ":$p" } ?: "") }
+            } else {
+                toolbar.subtitle = url?.let { Uri.parse(it).host }
+                authTried.clear()
+            }
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (!request.isForMainFrame || isPopup) return
+            errorText.text = "Portal tidak dapat dibuka.\n\n${error.description}\n\n$portalUrl\n\n" +
+                "Semak sambungan internet, atau pastikan alamat portal betul."
+            errorView.visibility = View.VISIBLE
+        }
+
+        override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String) {
+            val key = "auth:$host"
+            val tries = authTried[host] ?: 0
+            val saved = prefs.getString(key, null)?.split("\n", limit = 2)
+            if (saved != null && saved.size == 2 && tries == 0) {
+                authTried[host] = 1
+                handler.proceed(saved[0], saved[1])
+                return
+            }
+            authTried[host] = tries + 1
+            askAuth(host, realm, handler, failed = tries > 0)
+        }
+    }
+
+    private fun askAuth(host: String, realm: String, handler: HttpAuthHandler, failed: Boolean) {
+        val pad = dp(20)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, dp(8), pad, 0) }
+        box.addView(TextView(this).apply {
+            text = (if (failed) "Nama pengguna atau kata laluan salah.\n\n" else "") +
+                "$host meminta log masuk ($realm). Gunakan nama pengguna dan kata laluan portal."
+            setTextColor(getColor(R.color.muted))
+        })
+        val user = EditText(this).apply { hint = "Nama pengguna"; setText("admin"); setSingleLine() }
+        val pass = EditText(this).apply {
+            hint = "Kata laluan"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine()
+        }
+        val remember = CheckBox(this).apply { text = "Ingat dalam app ini"; isChecked = true }
+        box.addView(user); box.addView(pass); box.addView(remember)
+        AlertDialog.Builder(this)
+            .setTitle("Log masuk pratonton")
+            .setView(box)
+            .setCancelable(false)
+            .setPositiveButton("Log masuk") { _, _ ->
+                val u = user.text.toString(); val p = pass.text.toString()
+                if (remember.isChecked) prefs.edit().putString("auth:$host", "$u\n$p").apply()
+                handler.proceed(u, p)
+            }
+            .setNegativeButton("Batal") { _, _ -> handler.cancel() }
+            .show()
+    }
+
+    private inner class Chrome : WebChromeClient() {
+        override fun onProgressChanged(view: WebView, newProgress: Int) {
+            progress.progress = newProgress
+            progress.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+        }
+
+        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+            val p = openPopup()
+            (resultMsg.obj as WebView.WebViewTransport).webView = p
+            resultMsg.sendToTarget()
+            return true
+        }
+
+        override fun onCloseWindow(window: WebView) {
+            if (window == popup) closePopup()
+        }
+
+        override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean {
+            fileCallback?.onReceiveValue(null)
+            fileCallback = callback
+            val pick = Intent(Intent.ACTION_GET_CONTENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE)
+            }
+            return try {
+                startActivityForResult(Intent.createChooser(pick, "Pilih fail untuk dimuat naik"), REQ_FILE)
+                true
+            } catch (e: ActivityNotFoundException) {
+                fileCallback = null
+                toast("Tiada app pengurus fail")
+                false
+            }
+        }
+    }
+
+    @Deprecated("Activity asas tidak mempunyai Activity Result API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != REQ_FILE) return super.onActivityResult(requestCode, resultCode, data)
+        val cb = fileCallback ?: return
+        fileCallback = null
+        if (resultCode != RESULT_OK || data == null) { cb.onReceiveValue(null); return }
+        val uris = ArrayList<Uri>()
+        data.clipData?.let { c -> for (i in 0 until c.itemCount) uris.add(c.getItemAt(i).uri) }
+        if (uris.isEmpty()) data.data?.let { uris.add(it) }
+        cb.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
+    }
+
+    // ------------------------------------------------------------------ muat turun
+    private fun download(url: String, ua: String?, disposition: String?, mime: String?) {
+        if (!url.startsWith("http")) { toast("Muat turun jenis ini tidak disokong"); return }
+        val run = {
+            try {
+                val name = URLUtil.guessFileName(url, disposition, mime)
+                val req = DownloadManager.Request(Uri.parse(url)).apply {
+                    CookieManager.getInstance().getCookie(url)?.let { addRequestHeader("Cookie", it) }
+                    ua?.let { addRequestHeader("User-Agent", it) }
+                    authHeader(Uri.parse(url).host)?.let { addRequestHeader("Authorization", it) }
+                    setTitle(name)
+                    setDescription("TestLAB")
+                    setMimeType(mime)
+                    setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+                }
+                (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+                toast("Memuat turun $name ke folder Downloads")
+            } catch (e: Exception) {
+                toast("Muat turun gagal: ${e.message}")
+            }
+        }
+        if (Build.VERSION.SDK_INT < 29 &&
+            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingDownload = run
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), REQ_STORAGE)
+        } else run()
+    }
+
+    private fun authHeader(host: String?): String? {
+        val saved = prefs.getString("auth:$host", null)?.split("\n", limit = 2) ?: return null
+        if (saved.size != 2) return null
+        val raw = "${saved[0]}:${saved[1]}".toByteArray()
+        return "Basic " + android.util.Base64.encodeToString(raw, android.util.Base64.NO_WRAP)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode == REQ_STORAGE) {
+            val job = pendingDownload
+            pendingDownload = null
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) job?.invoke()
+            else toast("Kebenaran storan diperlukan untuk menyimpan muat turun")
+        } else super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    // ------------------------------------------------------------------ kemas kini app
+    private fun checkUpdate(silent: Boolean) {
+        if (!silent) toast("Menyemak kemas kini…")
+        thread {
+            val r = try { Updater.latest() } catch (e: Exception) {
+                if (!silent) main.post { toast("Semakan gagal: ${e.message}") }
+                return@thread
+            }
+            main.post {
+                if (isFinishing) return@post
+                if (r == null || r.build <= BuildConfig.VERSION_CODE) {
+                    if (!silent) toast("App sudah versi terkini (binaan ${BuildConfig.VERSION_CODE})")
+                    return@post
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("Kemas kini tersedia")
+                    .setMessage("Binaan ${r.build} tersedia (anda guna binaan ${BuildConfig.VERSION_CODE}). Muat turun dan pasang sekarang?")
+                    .setPositiveButton("Kemas kini") { _, _ -> installUpdate(r) }
+                    .setNegativeButton("Kemudian", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun installUpdate(r: Updater.Release) {
+        if (!Updater.canInstall(this)) {
+            toast("Benarkan TestLAB memasang app, kemudian tekan Semak kemas kini semula")
+            Updater.askPermission(this)
+            return
+        }
+        toast("Memuat turun binaan ${r.build}…")
+        thread {
+            try {
+                val f = Updater.download(this, r)
+                main.post { Updater.install(this, f) }
+            } catch (e: Exception) {
+                main.post { toast("Muat turun kemas kini gagal: ${e.message}") }
+            }
+        }
+    }
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+
+    companion object {
+        private const val KEY_URL = "portal_url"
+        private const val KEY_AUTO_UPDATE = "auto_update"
+        private const val REQ_FILE = 41
+        private const val REQ_STORAGE = 42
+        private const val M_RELOAD = 1
+        private const val M_HOME = 2
+        private const val M_BROWSER = 3
+        private const val M_SETTINGS = 4
+        private const val M_CLEAR = 5
+        private const val M_UPDATE = 6
+        private const val M_ABOUT = 7
+        private const val M_CLOSE_POPUP = 8
+    }
+}

@@ -1,0 +1,7 @@
+<resources>
+    <color name="bg">#FF0F1216</color>
+    <color name="panel">#FF161A20</color>
+    <color name="accent">#FFF2B544</color>
+    <color name="text">#FFDFE4EA</color>
+    <color name="muted">#FF8B95A3</color>
+</resources>
