@@ -223,24 +223,32 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------------------ menu
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menu.add(0, M_RELOAD, 0, "Muat semula")
-        menu.add(0, M_HOME, 1, "Laman utama portal")
-        menu.add(0, M_BROWSER, 2, "Buka dalam pelayar")
-        menu.add(0, M_SETTINGS, 3, "Tetapan portal")
-        menu.add(0, M_CLEAR, 4, "Log keluar & kosongkan sesi")
-        menu.add(0, M_UPDATE, 5, "Semak kemas kini")
-        menu.add(0, M_ABOUT, 6, "Tentang app")
+        // Nilai 'order' mesti positif; nilai negatif menyebabkan IllegalArgumentException dalam Menu Android.
+        menu.add(0, M_MAYA, 1, "✦ Maya").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        menu.add(0, M_SYNC, 2, "Segerak storan (Box)")
+        menu.add(0, M_STORAGE, 3, "Tetapan storan & Box")
+        menu.add(0, M_RELOAD, 4, "Muat semula")
+        menu.add(0, M_HOME, 5, "Laman utama portal")
+        menu.add(0, M_BROWSER, 6, "Buka dalam pelayar")
+        menu.add(0, M_SETTINGS, 7, "Tetapan portal")
+        menu.add(0, M_CLEAR, 8, "Log keluar & kosongkan sesi")
+        menu.add(0, M_UPDATE, 9, "Semak kemas kini")
+        menu.add(0, M_ABOUT, 10, "Tentang app")
         return true
     }
 
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
-        menu.findItem(M_CLOSE_POPUP)?.let { menu.removeItem(M_CLOSE_POPUP) }
-        if (popup != null) menu.add(0, M_CLOSE_POPUP, -1, "Tutup tetingkap").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        menu.removeItem(M_CLOSE_POPUP)
+        menu.findItem(M_MAYA)?.isVisible = popup == null
+        if (popup != null) menu.add(0, M_CLOSE_POPUP, 0, "Tutup tetingkap").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         return true
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
+            M_MAYA -> portalAction("mayaBtn", "Maya")
+            M_SYNC -> portalAction("syncBtn", "Segerak")
+            M_STORAGE -> portalAction("tabs .tab[data-view=settings]", "Tetapan")
             M_RELOAD -> (popup ?: web).reload()
             M_HOME -> { closePopup(); web.loadUrl(portalUrl) }
             M_BROWSER -> openExternal((popup ?: web).url ?: portalUrl)
@@ -252,6 +260,28 @@ class MainActivity : Activity() {
             else -> return super.onOptionsItemSelected(item)
         }
         return true
+    }
+
+    // ------------------------------------------------------------------ pintasan portal (Maya, Box)
+    /** Tekan butang dalam portal (dengan id/pemilih CSS). Jika tiada, server belum dinaik taraf. */
+    private fun portalAction(selector: String, label: String) {
+        closePopup()
+        val sel = "#$selector"
+        val js = "(function(){var b=document.querySelector(${org.json.JSONObject.quote(sel)});" +
+            "if(!b)return 'none';if(b.disabled)return 'busy';b.click();return 'ok';})()"
+        web.evaluateJavascript(js) { r ->
+            when (r?.trim('"')) {
+                "ok" -> Unit
+                "busy" -> toast("$label sedang berjalan…")
+                else -> AlertDialog.Builder(this)
+                    .setTitle("$label belum tersedia")
+                    .setMessage("Portal di ${Uri.parse(portalUrl).host} belum mempunyai ciri ini, atau anda belum log masuk.\n\n" +
+                        "Ciri Box dan AI Maya memerlukan server TestLAB dinaik taraf (AnuarJohari_TestLAB.zip terkini, " +
+                        "kemudian docker compose up -d --build).")
+                    .setPositiveButton("OK", null)
+                    .show()
+            }
+        }
     }
 
     // ------------------------------------------------------------------ tetapan
@@ -321,7 +351,8 @@ class MainActivity : Activity() {
             .setTitle("AnuarJohari_TestLAB")
             .setMessage(
                 "Versi ${BuildConfig.VERSION_NAME} (binaan ${BuildConfig.VERSION_CODE})\n\n" +
-                    "Platform pengujian HTML, PHP, Python, MySQL dan PostgreSQL sebelum kod dinaikkan ke server production.\n\n" +
+                    "Platform pengujian HTML, PHP, Python, MySQL dan PostgreSQL sebelum kod dinaikkan ke server production. " +
+                    "Storan Box FHSB dan pembantu AI Maya (Claude).\n\n" +
                     "Portal: $portalUrl"
             )
             .setPositiveButton("OK", null)
@@ -591,5 +622,8 @@ class MainActivity : Activity() {
         private const val M_UPDATE = 6
         private const val M_ABOUT = 7
         private const val M_CLOSE_POPUP = 8
+        private const val M_MAYA = 9
+        private const val M_SYNC = 10
+        private const val M_STORAGE = 11
     }
 }

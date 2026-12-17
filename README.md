@@ -14,6 +14,7 @@ Ambil `TestLAB.apk` terkini di halaman **Releases** (tag `testlab-build-N`).
 - **Pratonton Web** dibuka dalam tetingkap dalam app; log masuk pelayan pratonton boleh diingati.
 - Pautan luar (Google Drive dan lain-lain) dibuka dalam pelayar telefon.
 - **Kemas kini automatik**: app menyemak release `testlab-build-N` terkini dan menawarkan untuk memasangnya.
+- **✦ Maya** di bar atas membuka pembantu AI Maya (Claude) dalam portal. Menu ⋮ juga ada **Segerak storan (Box)** dan **Tetapan storan & Box** (perlukan server TestLAB versi Box/Maya).
 - Menu ⋮: Muat semula, Laman utama, Buka dalam pelayar, Log keluar & kosongkan sesi, Semak kemas kini.
 
 ## Pemasangan
