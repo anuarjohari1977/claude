@@ -428,7 +428,11 @@ function notices(){
 function onNotices(n,m){NOTICES=n;Android.msg(m);notices()}
 
 // ---------------- PETA (Root sahaja) ----------------
-let MAP=null, MLAYER=null, MTILE=null, GEO={}, mapNeg='Semua', mapDae='Semua', geoBusy=false;
+let MAP=null, MLAYER=null, MTILE=null, GEO={}, mapNeg='Semua', mapDae='Semua', geoBusy=false, partT=null;
+const SBOX={'Semua':[[1.2,99.6],[6.8,104.6]],'Perak':[[3.65,100.3],[5.95,101.75]],'Putrajaya':[[2.87,101.64],[3.0,101.74]],
+ 'Melaka':[[2.05,101.95],[2.55,102.65]],'Negeri Sembilan':[[2.4,101.7],[3.25,102.6]],'Lain-lain':[[1.2,99.6],[6.8,104.6]]};
+function fitState(){ if(MAP&&mapDae=='Semua'&&SBOX[mapNeg]) MAP.fitBounds(SBOX[mapNeg],{padding:[10,10]}) }
+function geoPart(id,g){ GEO[id]=g; clearTimeout(partT); partT=setTimeout(()=>{ if(MAP){drawMap(true);mapTable()} },400) }
 function loadLeaflet(cb){ if(window.L){cb();return}
  const c=document.createElement('link'); c.rel='stylesheet'; c.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'; document.head.appendChild(c);
  const s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'; s.onload=cb;
@@ -455,7 +459,7 @@ function initMap(){
  MTILE=L.tileLayer(esri,{maxZoom:light?19:16,attribution:'Tiles &copy; Esri'}).addTo(MAP);
  MTILE.on('tileerror',()=>{ if(switched||++errs<4) return; switched=true; MAP.removeLayer(MTILE);
   MTILE=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(MAP); });
- MLAYER=L.layerGroup().addTo(MAP); setTimeout(()=>MAP.invalidateSize(),200); drawMap(); mapTable();
+ MLAYER=L.layerGroup().addTo(MAP); setTimeout(()=>{MAP.invalidateSize();fitState();drawMap();},200); mapTable();
 }
 function requestGeo(){
  const need=DATA.filter(d=>!GEO[d.id]).map(d=>{const sub=col(d.cols,'SUBJECT'), n=st(d)=='Lain-lain'?'':st(d);
@@ -466,9 +470,9 @@ function requestGeo(){
  Android.geo(JSON.stringify(need));
 }
 function geoProgress(a,b){const e=el('mstat'); if(e) e.textContent='Mencari lokasi sekolah… '+a+' / '+b+' (kali pertama sahaja, disimpan dalam Box)'}
-function geoDone(m){geoBusy=false; Object.assign(GEO,m); if(MAP){drawMap();mapTable()}}
+function geoDone(m){geoBusy=false; Object.assign(GEO,m); if(MAP){drawMap(true);mapTable()}}
 function jit(id,k){let h=0;for(const c of id)h=(h*31+c.charCodeAt(0))%997;return ((h%100)/100-0.5)*k}
-function drawMap(){ if(!MAP) return; MLAYER.clearLayers(); const pts=[];
+function drawMap(keep){ if(!MAP) return; MLAYER.clearLayers(); const pts=[];
  const L1=mapData(); let shown=0;
  L1.forEach(d=>{const g=GEO[d.id]; if(!g) return; shown++;
   const k=g.lvl==0?0:(g.lvl==1?0.04:0.25), lat=g.lat+jit(d.id,k), lng=g.lng+jit(d.id+'x',k), c=d.ws=='CLOSE'?'#2ecc55':'#ff3b3b';
@@ -478,7 +482,7 @@ function drawMap(){ if(!MAP) return; MLAYER.clearLayers(); const pts=[];
    (d.ws!='CLOSE'&&n!=null&&n>0?'<br>⏱ '+n+' hari lewat':'')+(g.lvl>0?'<br><i>Lokasi anggaran ('+(g.lvl==1?'pusat daerah':'pusat negeri')+')</i>':'')+
    '<br><span class="pb2" onclick="showModal(\''+esc(d.id)+'\')">Butiran tiket</span>');
   m.addTo(MLAYER); pts.push([lat,lng]); });
- if(pts.length) MAP.fitBounds(pts,{padding:[30,30],maxZoom:13});
+ if(!keep){ if(mapDae!='Semua'&&pts.length) MAP.fitBounds(pts,{padding:[30,30],maxZoom:13}); else fitState(); }
  const e=el('mstat'); if(e&&!geoBusy) e.textContent=shown+' / '+L1.length+' tiket dipaparkan pada peta';
 }
 function mapTable(){

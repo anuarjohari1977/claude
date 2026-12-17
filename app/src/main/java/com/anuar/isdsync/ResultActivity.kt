@@ -245,7 +245,9 @@ class ResultActivity : AppCompatActivity() {
                     val lv = it.optJSONArray("lv") ?: JSONArray()
                     for (k in 0 until qs.length()) {
                         val r = look(qs.getString(k)) ?: continue
-                        out.put(it.getString("id"), JSONObject().put("lat", r.getDouble("lat")).put("lng", r.getDouble("lng")).put("lvl", lv.optInt(k, 2)))
+                        val g = JSONObject().put("lat", r.getDouble("lat")).put("lng", r.getDouble("lng")).put("lvl", lv.optInt(k, 2))
+                        out.put(it.getString("id"), g)
+                        js("geoPart(${JSONObject.quote(it.getString("id"))},$g)")
                         break
                     }
                     js("geoProgress(${i + 1},${items.length()})")
