@@ -448,8 +448,13 @@ function mapView(){
 function initMap(){
  MAP=L.map('map',{zoomControl:true}).setView([3.6,101.6],7);
  const light=document.body.classList.contains('light');
- MTILE=L.tileLayer('https://{s}.basemaps.cartocdn.com/'+(light?'rastertiles/voyager':'dark_all')+'/{z}/{x}/{y}{r}.png',
-  {maxZoom:19,subdomains:'abcd',attribution:'&copy; OpenStreetMap &copy; CARTO'}).addTo(MAP);
+ // Peta tanpa API key: Esri (utama), OpenStreetMap (sandaran jika Esri gagal)
+ const esri=light?'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'
+                 :'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
+ let errs=0, switched=false;
+ MTILE=L.tileLayer(esri,{maxZoom:light?19:16,attribution:'Tiles &copy; Esri'}).addTo(MAP);
+ MTILE.on('tileerror',()=>{ if(switched||++errs<4) return; switched=true; MAP.removeLayer(MTILE);
+  MTILE=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(MAP); });
  MLAYER=L.layerGroup().addTo(MAP); setTimeout(()=>MAP.invalidateSize(),200); drawMap(); mapTable();
 }
 function requestGeo(){
