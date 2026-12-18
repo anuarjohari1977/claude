@@ -51,6 +51,7 @@ object BgSync {
             val lists = HashMap<String, JSONObject>()
             var det = JSONObject()
             var reqCache: JSONObject? = null
+            var attTmp: JSONObject? = null
             val ctx = c.applicationContext
             val prefs = Prefs.get(ctx)
 
@@ -81,10 +82,17 @@ object BgSync {
                             val nd = det.optJSONObject(id) ?: return@mapNotNull null
                             recs.optJSONObject(id)?.optJSONObject("detail")?.let { od -> if (od.optBoolean("reqDom") && !ReqDom.complete(nd)) nd.put("req", od.optJSONArray("req")).put("reqDom", true) }
                             id to nd }.take(15)
-                        ReqDom(w, main).run(items, cache, {}) { reqCache = cache; finishAll() }
+                        ReqDom(w, main).run(items, cache, {}) {
+                            reqCache = cache
+                            val tmp = JSONObject()
+                            items.forEach { (id, nd) -> tmp.put(id, JSONObject().put("detail", nd).put("isdImg", recs.optJSONObject(id)?.optJSONArray("isdImg") ?: JSONArray())) }
+                            AttPass(ctx, w, main).run(tmp, tmp.keys().asSequence().toList(), {}, 20) { attTmp = tmp; finishAll() }
+                        }
                     }
                 }
                 @JavascriptInterface fun prog(d: Int, t: Int) {}
+                @JavascriptInterface fun att(k: String, d: String, m: String) { AttPass.current?.onAtt(k, d, m) }
+                @JavascriptInterface fun attDone() { AttPass.current?.onDone() }
             }
             nextList = {
                 if (li < names.size) {
@@ -173,6 +181,7 @@ object BgSync {
             // ---- 3) butiran & negeri ----
             val need = mutableListOf<String>()
             needIds.forEach { id -> det.optJSONObject(id)?.let { recs.optJSONObject(id)?.put("detail", it)?.put("detAt", now) } }
+            attTmp?.let { t -> t.keys().forEach { id -> t.optJSONObject(id)?.optJSONArray("isdImg")?.let { a -> recs.optJSONObject(id)?.put("isdImg", a) } } }
             union.forEach { id -> val rec = recs.optJSONObject(id) ?: return@forEach
                 if (rec.optString("negeri").isEmpty() && !Derive.fromDetail(rec)) need += id else Derive.fromDetail(rec) }
             val key = prefs.getString("apikey", "") ?: ""

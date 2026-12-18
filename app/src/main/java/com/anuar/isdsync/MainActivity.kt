@@ -77,6 +77,10 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun list(json: String) { onList?.invoke(json) }
         @JavascriptInterface
+        fun att(k: String, d: String, m: String) { AttPass.current?.onAtt(k, d, m) }
+        @JavascriptInterface
+        fun attDone() { AttPass.current?.onDone() }
+        @JavascriptInterface
         fun prog(d: Int, t: Int) { setStatus("Ambil butiran penuh ISD: $d / $t tiket…") }
     }
 
@@ -633,8 +637,10 @@ $PRE
             val cache = store.optJSONObject("reqCache") ?: JSONObject().also { store.put("reqCache", it) }
             val items = all.mapNotNull { id -> recs2.optJSONObject(id)?.optJSONObject("detail")?.let { id to it } }
             ReqDom(web, handler).run(items, cache, { setStatus(it) }) {
-                Store.save(this, store)
-                classify(store, need, all)
+                AttPass(this, web, handler).run(recs2, all, { setStatus(it) }, 60) {
+                    Store.save(this, store)
+                    classify(store, need, all)
+                }
             }
         }
     }

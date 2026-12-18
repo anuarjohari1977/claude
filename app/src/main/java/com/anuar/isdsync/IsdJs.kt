@@ -55,7 +55,7 @@ object IsdJs {
  var LU=labels(await api('/api/v3/users/_metainfo')); var LR=labels(await api('/api/v3/requesters/_metainfo'));
  for(var k in LR) if(!LU[k]) LU[k]=LR[k];
  function udf(o,L){ var a=[]; if(!o) return a; for(var k in o){ var v=nm(o[k]); a.push([L[k]||k.replace(/^udf_[a-z]+_/,'Medan '),v||'-']); } return a; }
- function att(list){ return (list||[]).map(function(x){return {n:x.name||'',s:nm(x.size),u:x.content_url||''}}); }
+ function att(list){ return (list||[]).map(function(x){return {n:x.name||x.file_name||'',s:nm(x.size),u:x.content_url||x.download_url||'',i:String(x.id||'')}}); }
  var ucache={};
  async function user(q){ var rq=q.requester||{}, id=rq.id; var u={}, got=0;
   if(id){ if(ucache[id]) return ucache[id];
@@ -162,4 +162,19 @@ object IsdJs {
  return JSON.stringify({ok:false});
  }catch(e){ return JSON.stringify({ok:false,err:e.message}); }
 })();"""
+
+    /** Muat turun lampiran (sesi ISD yang sama) → base64 → AnuarBridge.att(kunci, dataUrl, mime). */
+    fun attFetch(items: JSONArray) = """
+(async function(L){
+ var ck=(document.cookie.match(/sdpcsrfcookie=([^;]+)/)||[])[1]||'';
+ for(var i=0;i<L.length;i++){ var it=L[i]; try{
+  var u=String(it.u||'').replace(/^https?:\/\/[^\/]+/,''); if(u&&u.charAt(0)!='/') u='/'+u;
+  var r=await fetch(u,{credentials:'include',headers:{'X-ZCSRF-TOKEN':'sdpcsrfparam='+ck,'X-Requested-With':'XMLHttpRequest'}});
+  if(!r.ok){ AnuarBridge.att(it.k,'','HTTP '+r.status); continue; }
+  var b=await r.blob(); if(b.size>10e6){ AnuarBridge.att(it.k,'','besar'); continue; }
+  var d=await new Promise(function(res){ var fr=new FileReader(); fr.onload=function(){res(fr.result)}; fr.onerror=function(){res('')}; fr.readAsDataURL(b); });
+  AnuarBridge.att(it.k,d,b.type||'');
+ }catch(e){ AnuarBridge.att(it.k,'','ralat'); } }
+ AnuarBridge.attDone();
+})(${items});"""
 }

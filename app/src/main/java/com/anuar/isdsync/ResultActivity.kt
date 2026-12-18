@@ -173,6 +173,7 @@ class ResultActivity : AppCompatActivity() {
                 .put("o", id in over || (r.optJSONObject("detail")?.optLong("dueMs") ?: 0L).let { it > 0 && it < System.currentTimeMillis() })
                 .put("ws", last?.optString("status")?.ifBlank { "OPEN" } ?: "OPEN")
                 .put("unread", r.optBoolean("unread")).put("first", r.optLong("first")).put("ackAt", r.optLong("ackAt"))
+                .put("isdImg", r.optJSONArray("isdImg") ?: JSONArray())
                 .put("rMs", r.optLong("rMs").takeIf { it > 0 } ?: (r.optJSONObject("detail")?.optLong("respMs") ?: 0L))
                 .put("cMs", r.optLong("cMs"))
                 .put("ups", mini))
@@ -333,6 +334,26 @@ class ResultActivity : AppCompatActivity() {
                 val out = JSONObject()
                 for (i in 0 until names.length()) { val n = names.getString(i); imageFile(n)?.let { out.put(n, thumbOf(it)) } }
                 js("setThumbs(${safe(out)})")
+            }.start()
+        }
+        /** Gambar lampiran ISD (dari cache / Box) → lakaran kecil untuk paparan. */
+        @JavascriptInterface fun isdImgs(id: String) {
+            Thread {
+                val names = rec(id)?.optJSONArray("isdImg") ?: JSONArray()
+                val out = JSONArray()
+                for (i in 0 until names.length()) {
+                    val n = names.getString(i)
+                    val b = isdImgBytes(n) ?: continue
+                    out.put(JSONObject().put("n", n).put("t", n.substringAfter("__")).put("src", scaled(b, 420, 70)))
+                }
+                runOnUiThread { web.evaluateJavascript("setIsdImgs(${JSONObject.quote(id)},$out)", null) }
+            }.start()
+        }
+        @JavascriptInterface fun isdImgFull(name: String) {
+            Thread {
+                val b = isdImgBytes(name)
+                val src = if (b != null) scaled(b, 1800, 85) else ""
+                runOnUiThread { web.evaluateJavascript("showIsdImg(${JSONObject.quote(src)},${JSONObject.quote(name.substringAfter("__"))})", null) }
             }.start()
         }
         @JavascriptInterface fun viewImage(name: String) {
@@ -539,5 +560,25 @@ class ResultActivity : AppCompatActivity() {
                 catch (_: Exception) { startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
             }
             .setNegativeButton("Nanti", null).show()
+    }
+
+    private fun isdImgBytes(n: String): ByteArray? {
+        if (!n.startsWith("ISD_") || n.contains("/")) return null
+        val f = java.io.File(AttPass.cacheDir(this), n)
+        if (f.exists() && f.length() > 0) return f.readBytes()
+        val b = Cloud.getAtt(this, n) ?: return null
+        try { f.writeBytes(b) } catch (_: Exception) {}
+        return b
+    }
+
+    private fun scaled(b: ByteArray, max: Int, q: Int): String {
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size, o)
+        var ss = 1; while (maxOf(o.outWidth, o.outHeight) / ss > max * 2) ss *= 2
+        val bm = android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = ss }) ?: return ""
+        val k = max.toFloat() / maxOf(bm.width, bm.height)
+        val sb = if (k < 1f) android.graphics.Bitmap.createScaledBitmap(bm, (bm.width * k).toInt().coerceAtLeast(1), (bm.height * k).toInt().coerceAtLeast(1), true) else bm
+        val out = java.io.ByteArrayOutputStream(); sb.compress(android.graphics.Bitmap.CompressFormat.JPEG, q, out)
+        return "data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
     }
 }

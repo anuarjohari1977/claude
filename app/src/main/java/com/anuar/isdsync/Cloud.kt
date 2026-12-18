@@ -26,14 +26,14 @@ object Cloud {
     @Volatile var lastError = ""
     @Volatile private var mode = 0 // 0 = public.php/webdav, 1 = public.php/dav/files
 
-    private fun endpoints(c: Context, name: String): List<Pair<String, String?>> {
+    private fun endpoints(c: Context, name: String, linkOverride: String? = null): List<Pair<String, String?>> {
         val prefs = Prefs.get(c)
-        val link = prefs.getString("box", Prefs.DEFAULT_BOX)?.ifBlank { Prefs.DEFAULT_BOX } ?: Prefs.DEFAULT_BOX
+        val link = linkOverride ?: (prefs.getString("box", Prefs.DEFAULT_BOX)?.ifBlank { Prefs.DEFAULT_BOX } ?: Prefs.DEFAULT_BOX)
         val uri = Uri.parse(link)
         val seg = uri.pathSegments
         val token = seg.getOrNull(seg.indexOf("s") + 1) ?: throw Exception("link Box tak sah")
         val base = "${uri.scheme}://${uri.host}" + (if (uri.port > 0) ":${uri.port}" else "")
-        val pw = prefs.getString("boxpw", "") ?: ""
+        val pw = if (linkOverride != null) "" else (prefs.getString("boxpw", "") ?: "")
         val file = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
         val a = "$base/public.php/webdav/$file" to "$token:$pw"
         val b = "$base/public.php/dav/files/$token/$file" to (if (pw.isNotEmpty()) "anonymous:$pw" else null)
@@ -41,10 +41,10 @@ object Cloud {
     }
 
     fun req(c: Context, method: String, name: String, body: ByteArray? = null,
-            mime: String = "application/octet-stream", headers: Map<String, String> = emptyMap()): Res {
+            mime: String = "application/octet-stream", headers: Map<String, String> = emptyMap(), link: String? = null): Res {
         var last: Exception? = null
         var lastRes: Res? = null
-        endpoints(c, name).forEachIndexed { idx, (url, cred) ->
+        endpoints(c, name, link).forEachIndexed { idx, (url, cred) ->
             try {
                 val conn = URL(url).openConnection() as HttpURLConnection
                 conn.requestMethod = method
@@ -115,6 +115,11 @@ object Cloud {
         else if (create) h["If-None-Match"] = "*"
         return req(c, "PUT", name, bytes, mime, h).code
     }
+
+    /** Folder Box khas untuk gambar lampiran ISD. */
+    const val ATT_LINK = "https://box.fhsbatwork.com.my/s/LqrLE55DA833NSA"
+    fun putAtt(c: Context, name: String, bytes: ByteArray, mime: String): Int = try { req(c, "PUT", name, bytes, mime, link = ATT_LINK).code } catch (_: Exception) { -1 }
+    fun getAtt(c: Context, name: String): ByteArray? = try { val r = req(c, "GET", name, link = ATT_LINK); if (r.code in 200..299) r.body else null } catch (_: Exception) { null }
 
     fun getBytes(c: Context, name: String): ByteArray? = try {
         val r = req(c, "GET", name); if (r.code in 200..299) r.body else null
