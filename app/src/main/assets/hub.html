@@ -286,7 +286,18 @@ body.glass .modal{z-index:30}
 
 /* ===== Notes/Update: borang (kiri) + laporan (kanan) ===== */
 .upgrid{display:grid;grid-template-columns:1fr;gap:16px}
-@media(min-width:700px){.upgrid{grid-template-columns:1fr 1.15fr;align-items:start}}
+@media(min-width:700px){.upgrid{grid-template-columns:minmax(260px,1fr) 1.7fr;align-items:start}}
+.rep{min-height:420px}
+@media(min-width:700px){.rep{min-height:620px;padding:22px 22px}.rep h4{font-size:24px!important}.rep .rm{font-size:14px!important}.rep .th img{width:96px;height:96px}}
+.rep.full{position:fixed;inset:0;z-index:60;border-radius:0;overflow:auto;padding:22px 26px 60px;min-height:0;animation:pop .4s cubic-bezier(.2,.8,.2,1)}
+.rep.full h5{font-size:15px}.rep.full h4{font-size:30px!important}.rep.full .rm{font-size:16px!important}.rep.full .th img{width:150px;height:150px}
+.rep .rclose{display:none}
+.rep.full .rbtn span:first-child{display:none}
+body.repfull .mbox,body.repfull .modal,body.repfull .up{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;animation:none!important;transform:none!important;filter:none!important}
+.rep.full .rclose{display:block;position:sticky;top:-22px;margin:-22px -26px 14px;padding:14px 20px;background:#2b2620;color:#fbf8f1;text-align:center;font:bold 15px sans-serif;z-index:2}
+.fchip{display:inline-flex;align-items:center;gap:6px;margin:6px 6px 0 0;padding:7px 11px;border-radius:10px;background:#e8dfcf;color:#2b2620;font:600 12px sans-serif;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.th .fc{display:flex;align-items:center;gap:6px;padding:8px 26px 8px 10px;border-radius:10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);font-size:12px;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pk2{display:flex;gap:10px;margin-top:12px}
 .upcol .lbl:first-child{margin-top:0;border-top:0;padding-top:0}
 .rep{background:#fbf8f1;color:#2b2620;border-radius:12px;padding:16px 14px;box-shadow:0 6px 24px rgba(0,0,0,.35);font-family:Georgia,'Times New Roman',serif}
 .rep h5{margin:0;font-size:13px;letter-spacing:2px;color:#7a6a52;font-family:sans-serif}
@@ -379,7 +390,7 @@ function applyTheme(t){THEME=t; document.body.classList.toggle('light',t=='light
  const sw=document.querySelector('.sb-sw .sw'); if(sw) sw.classList.toggle('on',t=='glass'); setTimeout(moveInd,30)}
 function toggleTheme(){const t={dark:'light',light:'glass',glass:'dark'}[THEME]||'dark'; applyTheme(t); Android.setTheme(t)}
 function setGlass(on){const t=on?'glass':'dark'; applyTheme(t); Android.setTheme(t)}
-function goBack(){ if(closeModal()) return true; if(view!='t'){show('t');return true} if(window.scrollY>200){toMenu();return true} return false }
+function goBack(){ const r=el('rep'); if(r&&r.classList.contains('full')){repFull(false);return true} if(closeModal()) return true; if(view!='t'){show('t');return true} if(window.scrollY>200){toMenu();return true} return false }
 function toMenu(){ if(el('modal').style.display=='block'){closeModal()} window.scrollTo({top:0,behavior:'smooth'}) }
 window.addEventListener('scroll',()=>{el('topbtn').style.display=window.scrollY>250?'block':'none'});
 function back(){return '<div class="backbar"><span class="hb" onclick="show(\'t\')">← Kembali ke Tiket</span> <span class="hb" onclick="toMenu()">⬆ Menu atas</span></div>'}
@@ -468,13 +479,14 @@ function showModal(id){
       :'<div class="stro">Status kerja semasa: '+wsb(d.ws)+'<div class="us" style="margin-top:6px">🔒 Status OPEN / CLOSE hanya boleh ditukar oleh Root dan Admin-A. Update anda akan disimpan dengan status semasa.</div></div>')+
     '<textarea id="unote" placeholder="Tulis notes / update tugasan…"></textarea>'+
     '<div class="pk"><div class="pb" onclick="Android.pick(\'camera\')">📷 Ambil Gambar</div><div class="pb" onclick="Android.pick(\'scan\')">📄 Scan Dokumen</div></div>'+
-    '<div class="gl" onclick="Android.pick(\'gallery\')">🖼️ Pilih dari galeri</div>'+
+    '<div class="pk2"><div class="pb" onclick="Android.pick(\'gallery\')">🖼️ Pilih dari galeri</div><div class="pb" onclick="Android.pick(\'file\')">📎 Muat naik fail</div></div>'+
+    '<div class="us" style="margin-top:6px">Fail: PDF, Word, Excel, dll. (maks 25 MB setiap fail)</div>'+
     '<div class="th" id="uthumbs"></div>'+
     '<div class="sv" id="svb" onclick="saveUp()">SIMPAN UPDATE</div></div>'+
-    '<div class="upcol"><div class="rep" id="rep"><h5>LAPORAN KEMAS KINI TIKET</h5><h4>#'+esc(d.id)+'</h4>'+
+    '<div class="upcol"><div class="rep" id="rep"><div class="rclose" onclick="repFull(false)">✕ Tutup paparan penuh</div><h5>LAPORAN KEMAS KINI TIKET</h5><h4>#'+esc(d.id)+'</h4>'+
      '<table class="rm"><tr><td>Sekolah / Pejabat</td><td>'+esc(d.sekolah||col(c,'SUBJECT'))+'</td></tr><tr><td>Daerah / Negeri</td><td>'+esc((d.daerah||'-')+', '+s)+'</td></tr>'+
      '<tr><td>Isu</td><td>'+esc(d.isu||t.description||'-')+'</td></tr><tr><td>Due By</td><td>'+esc(col(c,'DUE')||'-')+'</td></tr><tr><td>Status kerja</td><td id="rws">'+(d.ws=='CLOSE'?'CLOSE':'OPEN')+'</td></tr></table>'+
-     '<div class="rbtn"><span onclick="repPdf(\'share\')">↗ Kongsi PDF</span><span class="alt" onclick="repPdf(\'save\')">⬇ Simpan PDF</span></div>'+
+     '<div class="rbtn"><span onclick="repFull(true)">⤢ Paparan penuh</span><span onclick="repPdf(\'share\')">↗ Kongsi PDF</span><span class="alt" onclick="repPdf(\'save\')">⬇ Simpan PDF</span></div>'+
      '<div id="ulist"></div></div></div></div></div></div>';
  el('mbox').innerHTML=h; el('modal').style.display='block'; el('modal').scrollTop=0;
  setSt(newSt); showUpdates(JSON.parse(Android.getUpdates(id)));
@@ -484,12 +496,13 @@ let UPS=[], delKey=null;
 function showUpdates(u){
  UPS=u; el('ucount').textContent=u.length?u.length+' update':'';
  const need=[];
- el('ulist').innerHTML=u.length?u.map((x,i)=>{x.images.forEach(n=>need.push(n));
+ el('ulist').innerHTML=u.length?u.map((x,i)=>{const IM=x.images.filter(isImg), FL=x.images.filter(n=>!isImg(n)); IM.forEach(n=>need.push(n));
   return '<div class="re"><div class="no">'+(u.length-i)+'</div><div class="bd">'+
    '<div class="t1"><span>'+esc(fmt(x.date))+'</span><span class="st '+x.status+'">'+x.status+'</span></div>'+
-   '<div class="t2">Oleh '+esc(x.n)+' • disimpan '+esc(x.saved)+(x.edited?' • disunting '+esc(x.edited):'')+(x.images.length?' • '+x.images.length+' gambar':'')+'</div>'+
+   '<div class="t2">Oleh '+esc(x.n)+' • disimpan '+esc(x.saved)+(x.edited?' • disunting '+esc(x.edited):'')+(IM.length?' • '+IM.length+' gambar':'')+(FL.length?' • '+FL.length+' fail':'')+'</div>'+
    (x.note?'<div class="tx">'+esc(x.note.length>180?x.note.slice(0,180)+'…':x.note)+'</div>':'')+
-   (x.images.length?'<div class="th">'+x.images.slice(0,4).map(n=>'<div><img data-n="'+esc(n)+'" src="'+(THUMBS[n]||'')+'" onclick="Android.viewImage(\''+esc(n)+'\')"></div>').join('')+'</div>':'')+
+   (IM.length?'<div class="th">'+IM.slice(0,6).map(n=>'<div><img data-n="'+esc(n)+'" src="'+(THUMBS[n]||'')+'" onclick="Android.viewImage(\''+esc(n)+'\')"></div>').join('')+'</div>':'')+
+   (FL.length?'<div>'+FL.map(n=>'<span class="fchip" onclick="Android.viewImage(\''+esc(n)+'\')">'+fIco(n)+' '+esc(fLabel(n))+'</span>').join('')+'</div>':'')+
    '<div class="act"><span onclick="papar('+i+')">👁 Papar</span>'+(x.canDel?'<span onclick="papar('+i+');editUp('+i+')">✏ Edit</span><span class="del" id="del'+i+'" onclick="padam('+i+')">🗑 Padam</span>':'')+'</div>'+
    '</div></div>'}).join('')
   :'<div class="none">Belum ada update untuk tiket ini.</div>';
@@ -500,10 +513,11 @@ function papar(i){const x=UPS[i]; if(!x) return;
  let h='<div class="mtop"><span class="mid">Update #'+(UPS.length-i)+'</span>'+wsb(x.status)+'</div>'+
   kv('Tiket','#'+curId)+kv('Tarikh',fmt(x.date))+kv('Oleh',x.n)+kv('Disimpan',x.saved)+
   '<div class="lbl">CATATAN</div><div class="un">'+(x.note?esc(x.note):'<i class="us">(tiada catatan)</i>')+'</div>'+
-  (x.images.length?'<div class="lbl">GAMBAR ('+x.images.length+')</div><div class="big">'+x.images.map(n=>'<img data-n="'+esc(n)+'" src="'+(THUMBS[n]||'')+'" onclick="Android.viewImage(\''+esc(n)+'\')">').join('')+'</div><div class="us">Tekan gambar untuk saiz penuh.</div>':'')+
+  (x.images.filter(n=>!isImg(n)).length?'<div class="lbl">FAIL ('+x.images.filter(n=>!isImg(n)).length+')</div><div>'+x.images.filter(n=>!isImg(n)).map(n=>'<span class="fchip" onclick="Android.viewImage(\''+esc(n)+'\')">'+fIco(n)+' '+esc(fLabel(n))+'</span>').join('')+'</div>':'')+
+  (x.images.filter(isImg).length?'<div class="lbl">GAMBAR ('+x.images.filter(isImg).length+')</div><div class="big">'+x.images.filter(isImg).map(n=>'<img data-n="'+esc(n)+'" src="'+(THUMBS[n]||'')+'" onclick="Android.viewImage(\''+esc(n)+'\')">').join('')+'</div><div class="us">Tekan gambar untuk saiz penuh.</div>':'')+
   '<div class="btns"><div class="btn b1" onclick="closeM(\'upv\')">← Tutup</div>'+(x.canDel?'<div class="btn b2" onclick="editUp('+i+')">✏ Edit</div><div class="btn b3" id="pdel" onclick="padam('+i+',true)">🗑 Padam</div>':'')+'</div>';
  el('upvb').innerHTML=h; openM('upv'); el('upv').scrollTop=0;
- const miss=x.images.filter(n=>!THUMBS[n]); if(miss.length) Android.loadThumbs(JSON.stringify(miss));
+ const miss=x.images.filter(n=>isImg(n)&&!THUMBS[n]); if(miss.length) Android.loadThumbs(JSON.stringify(miss));
 }
 let edSt='OPEN';
 function editUp(i){const x=UPS[i]; if(!x) return; edSt=x.status;
@@ -525,13 +539,18 @@ function repPdf(mode){const d=DATA.find(x=>x.id==curId); if(!d) return; const c=
  const spec={file:'ISD_Laporan_'+d.id,title:'Laporan Kemas Kini Tiket #'+d.id, sub:'Dijana '+new Date().toLocaleString('en-GB')+' oleh '+META.name+' • ANUAR ISD',
   sections:[{title:'Butiran tiket',head:['Perkara','Maklumat'],rows:[['Sekolah / Pejabat',d.sekolah||col(c,'SUBJECT')],['Daerah / Negeri',(d.daerah||'-')+', '+st(d)],['Isu',d.isu||t.description||'-'],
    ['Pemohon',col(c,'REQUESTER')],['Due By',col(c,'DUE')],['Status ISD',col(c,'STATUS')],['Status kerja',d.ws]]},
-   {title:'Sejarah kemas kini ('+UPS.length+')',head:['No','Tarikh','Status','Oleh','Disimpan','Catatan','Gambar'],
-    rows:UPS.map((x,i)=>[UPS.length-i,fmt(x.date),x.status,x.n,x.saved,x.note||'',x.images.length])}]};
+   {title:'Sejarah kemas kini ('+UPS.length+')',head:['No','Tarikh','Status','Oleh','Disimpan','Catatan','Lampiran'],
+    rows:UPS.map((x,i)=>[UPS.length-i,fmt(x.date),x.status,x.n,x.saved,x.note||'',(x.images.filter(isImg).length?x.images.filter(isImg).length+' gambar ':'')+x.images.filter(n=>!isImg(n)).map(fLabel).join(', ')])}]};
  Android.reportPdf(JSON.stringify(spec),mode)}
 function setThumbs(m){Object.assign(THUMBS,m);document.querySelectorAll('img[data-n]').forEach(i=>{if(m[i.dataset.n])i.src=m[i.dataset.n]})}
 function onPicked(o){ pending.push(o); drawPending(); }
+function isImg(n){return /\.(jpe?g|png|webp|gif)$/i.test(n||'')}
+function fLabel(n){return (n||'').indexOf('__')>=0?n.split('__').slice(1).join('__'):n}
+function fIco(n){const e=(n.split('.').pop()||'').toLowerCase();return e=='pdf'?'📕':/docx?/.test(e)?'📘':/xlsx?|csv/.test(e)?'📗':/pptx?/.test(e)?'📙':'📎'}
+function repFull(on){const r=el('rep'); if(!r) return; document.body.classList.toggle('repfull',on); r.classList.toggle('full',on); if(on) r.scrollTop=0}
 function drawPending(){const e=el('uthumbs'); if(!e) return;
- e.innerHTML=pending.map((p,i)=>'<div><img src="'+p.thumb+'"><span onclick="rmPic('+i+')">×</span></div>').join('')}
+ e.innerHTML=pending.map((p,i)=>p.file?'<div class="fc">'+fIco(p.label)+' '+esc(p.label)+'<span onclick="rmPic('+i+')">×</span></div>'
+  :'<div><img src="'+p.thumb+'"><span onclick="rmPic('+i+')">×</span></div>').join('')}
 function rmPic(i){ Android.discard(pending[i].name); pending.splice(i,1); drawPending(); }
 let saving=false;
 function saveUp(){
@@ -548,7 +567,7 @@ function onSaved(id,u,data,msg){
  if(curId==id) showUpdates(u); ANIM=false; render(); Android.msg(msg||'Update disimpan');
 }
 function onSaveErr(m){saving=false; if(el('svb')){el('svb').classList.remove('dis'); el('svb').textContent='SIMPAN UPDATE';} Android.msg('Gagal simpan: '+m)}
-function closeModal(){
+function closeModal(){ document.body.classList.remove('repfull');
  for(const id of ['upv','npM','pinM']) if(el(id).style.display=='block'){closeM(id);return true}
  const m=el('modal'); if(m.style.display=='block'){ pending.forEach(p=>Android.discard(p.name)); pending=[]; m.style.display='none'; return true} return false}
 el('q').oninput=()=>{ANIM=false;render()};

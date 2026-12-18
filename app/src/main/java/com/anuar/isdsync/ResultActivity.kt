@@ -42,6 +42,36 @@ class ResultActivity : AppCompatActivity() {
     private val gallery = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         uris.forEach { u -> addImage({ contentResolver.openInputStream(u)!! }) }
     }
+    private val filePicker = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        uris.forEach { u -> addFile(u) }
+    }
+
+    /** Salin fail (PDF, Word, Excel, dll.) ke folder update sebagai lampiran baharu. */
+    private fun addFile(u: android.net.Uri) {
+        Thread {
+            try {
+                var name = "fail"; var size = -1L
+                contentResolver.query(u, null, null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val ni = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME); if (ni >= 0) name = c.getString(ni) ?: name
+                        val si = c.getColumnIndex(android.provider.OpenableColumns.SIZE); if (si >= 0) size = c.getLong(si)
+                    }
+                }
+                if (size > 25L * 1024 * 1024) throw Exception("$name melebihi 25 MB")
+                val safe = name.replace(Regex("[^A-Za-z0-9._ -]"), "_").replace(' ', '_').take(80)
+                val f = File(dir, "DOC_${stamp()}__$safe")
+                contentResolver.openInputStream(u)!!.use { inp -> f.outputStream().use { inp.copyTo(it) } }
+                js("onPicked(" + JSONObject().put("name", f.name).put("file", true).put("label", safe).put("thumb", "") + ")")
+            } catch (e: Exception) { toast("Fail: ${e.message}") }
+        }.start()
+    }
+
+    private fun mimeOf(n: String): String {
+        val ext = n.substringAfterLast('.', "").lowercase()
+        return android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: when (ext) {
+            "jpg", "jpeg" -> "image/jpeg"; "png" -> "image/png"; "pdf" -> "application/pdf"; else -> "application/octet-stream" }
+    }
+
     private val scanLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         if (res.resultCode == RESULT_OK) {
             GmsDocumentScanningResult.fromActivityResultIntent(res.data)?.pages?.forEach { p ->
@@ -287,11 +317,11 @@ class ResultActivity : AppCompatActivity() {
         }
         @JavascriptInterface fun pick(kind: String) {
             runOnUiThread {
-                try { when (kind) { "camera" -> startCamera(); "scan" -> startScan(); else -> gallery.launch("image/*") } }
+                try { when (kind) { "camera" -> startCamera(); "scan" -> startScan(); "file" -> filePicker.launch("*/*"); else -> gallery.launch("image/*") } }
                 catch (e: Exception) { toast("Tak dapat buka: ${e.message}") }
             }
         }
-        @JavascriptInterface fun discard(name: String) { File(dir, name).takeIf { it.name.startsWith("IMG_") }?.delete() }
+        @JavascriptInterface fun discard(name: String) { File(dir, name).takeIf { it.name.startsWith("IMG_") || it.name.startsWith("DOC_") }?.delete() }
         @JavascriptInterface fun getUpdates(id: String): String = updatesJson(id).toString()
         @JavascriptInterface fun loadThumbs(namesJson: String) {
             Thread {
@@ -303,10 +333,11 @@ class ResultActivity : AppCompatActivity() {
         }
         @JavascriptInterface fun viewImage(name: String) {
             Thread {
-                val f = imageFile(name) ?: run { toast("Gambar tak dapat dimuat"); return@Thread }
+                val f = imageFile(name) ?: run { toast("Fail tak dapat dimuat"); return@Thread }
                 runOnUiThread {
                     val uri = FileProvider.getUriForFile(this@ResultActivity, "$packageName.files", f)
-                    startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "image/jpeg").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                    try { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mimeOf(f.name)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
+                    catch (e: Exception) { toast("Tiada app untuk membuka fail ini") }
                 }
             }.start()
         }
@@ -322,10 +353,11 @@ class ResultActivity : AppCompatActivity() {
                     val names = JSONArray()
                     for (i in 0 until picked.length()) {
                         val src = File(dir, picked.getString(i)); if (!src.exists()) continue
-                        val nm = "UPD_${id}_${stamp()}_$i.jpg"
+                        val isDoc = src.name.startsWith("DOC_")
+                        val nm = if (isDoc) "UPD_${id}_${stamp()}_${i}__" + src.name.substringAfter("__") else "UPD_${id}_${stamp()}_$i.jpg"
                         val dst = File(dir, nm); src.renameTo(dst)
-                        val r = Box.upload(this@ResultActivity, nm, dst.readBytes(), "image/jpeg")
-                        if (r != "OK") throw Exception("Gambar gagal dihantar ke Box ($r)")
+                        val r = Box.upload(this@ResultActivity, nm, dst.readBytes(), mimeOf(nm))
+                        if (r != "OK") throw Exception((if (isDoc) "Fail" else "Gambar") + " gagal dihantar ke Box ($r)")
                         names.put(nm)
                     }
                     val entry = JSONObject().put("u", s.optString("phone")).put("n", s.optString("name"))
