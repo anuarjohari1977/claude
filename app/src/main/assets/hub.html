@@ -1,5 +1,11 @@
 <!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" id="vp" content="width=device-width,initial-scale=1">
+<script>
+/* Telefon: guna susun atur tablet yang sama (lebar 760px, dikecilkan muat skrin; boleh zoom dua jari) */
+(function(){ try{ var w=Math.min(screen.width,screen.height);
+  if(w<700) document.getElementById('vp').setAttribute('content','width=760,user-scalable=yes,minimum-scale=0.25,maximum-scale=4');
+}catch(e){} })();
+</script>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#0b1220;color:#e6edf7;font-family:sans-serif}

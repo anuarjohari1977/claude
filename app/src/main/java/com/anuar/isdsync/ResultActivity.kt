@@ -536,6 +536,13 @@ class ResultActivity : AppCompatActivity() {
         setContentView(web)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
+        // telefon: paparan sama seperti tablet (viewport 760px dimuatkan ke skrin, zoom dua jari)
+        web.settings.useWideViewPort = true
+        web.settings.loadWithOverviewMode = true
+        web.settings.setSupportZoom(true)
+        web.settings.builtInZoomControls = true
+        web.settings.displayZoomControls = false
+        web.settings.textZoom = 100
         web.addJavascriptInterface(Bridge(), "Android")
         web.webViewClient = object : android.webkit.WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
