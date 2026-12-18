@@ -171,6 +171,7 @@ class ResultActivity : AppCompatActivity() {
                 .put("detail", r.optJSONObject("detail") ?: JSONObject())
                 .put("p", id in pend || (pend.isEmpty() && over.isEmpty())).put("o", id in over)
                 .put("ws", last?.optString("status")?.ifBlank { "OPEN" } ?: "OPEN")
+                .put("unread", r.optBoolean("unread")).put("first", r.optLong("first")).put("ackAt", r.optLong("ackAt"))
                 .put("ups", mini))
         }
         return data

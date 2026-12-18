@@ -356,6 +356,9 @@ body.light .gs2{background:#fffdf7;border-color:#dcc9a6;color:#5a4630}
 .ghd small{font-weight:normal;font-size:12px;opacity:.7}
 .kcol .ghd{padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.05);border-top:3px solid currentColor}
 .kcol .late{flex-basis:70px}.kcol .late b{font-size:20px}.kcol .sek{font-size:14px}
+.tg.ack0{background:#3b2266;color:#d9b8ff}.tg.ack1{background:#16324f;color:#8cc8ff}
+.card.unr{background:linear-gradient(90deg,rgba(169,112,255,.16),rgba(169,112,255,.04))!important;border-color:rgba(169,112,255,.45)!important;box-shadow:0 0 0 1px rgba(169,112,255,.25),0 10px 30px rgba(80,40,140,.25)}
+body.light .tg.ack0{background:#ece0ff;color:#5b2d9c}body.light .tg.ack1{background:#dceefe;color:#1f5f99}
 </style></head><body>
 <div class="scrim" onclick="document.body.classList.remove('drawer')"></div>
 <aside id="side"></aside>
@@ -462,14 +465,19 @@ function inList(d){return lst=='o'?d.o:d.p}
 function setList(x){lst=x;cur='Semua';ANIM=true;render();window.scrollTo(0,0)}
 const GRP=[['over','⚠ Overdue','#ff4d3d','Melebihi tarikh Due By'],['prog','⚙ In Progress','#f0a830','Sedang dilaksanakan / ada update'],['inc','📥 Incoming / Acknowledge','#3fa7ff','Baru diterima / belum diambil tindakan']];
 let gsel='all';
-function grp(d){ if(d.o) return 'over'; const s=(col(d.cols,'STATUS')||'').toLowerCase();
+function grp(d){ if(d.o) return 'over'; if(d.unread) return 'inc'; const s=(col(d.cols,'STATUS')||'').toLowerCase();
+ if(/ditugas|assign|baru|^new|^open/.test(s)&&!d.ups.length) return 'inc';
  if(/dilaksana|progress|proses|hold|tangguh|pending|tunggu/.test(s)||d.ups.length) return 'prog'; return 'inc' }
 let rsT=null; window.addEventListener('resize',()=>{clearTimeout(rsT); rsT=setTimeout(()=>{ if(view=='t'){ANIM=false;render()} moveInd() },250)});
 function setG(g){gsel=g;ANIM=true;render()}
+function ackTag(d){ if(d.o||grp(d)!='inc') return '';
+ if(d.unread) return '<span class="tg ack0">🟣 BARU • BELUM ACK</span>';
+ const recent=d.ackAt&&(Date.now()-d.ackAt<3*864e5);
+ return '<span class="tg ack1">🔵 '+(recent?'BARU DI-ACKNOWLEDGE':'ACKNOWLEDGED')+'</span>'}
 function cardHtml(d){
   const c=d.cols||{}, s=st(d), lu=d.ups.length?d.ups[d.ups.length-1]:null;
-  return '<div class="card" style="border-left-color:'+(d.ws=='CLOSE'?'#2ecc55':'#ff3b3b')+'" onclick="showModal(\''+esc(d.id)+'\')">'+
-   '<div class="row"><span><span class="id">#'+esc(d.id)+'</span>'+(d.o?'<span class="tg o">OVERDUE</span>':'')+(d.ups.length?'<span class="tg u">📝 '+d.ups.length+'</span>':'')+'</span>'+
+  return '<div class="card'+(d.unread&&!d.o?' unr':'')+'" style="border-left-color:'+(d.ws=='CLOSE'?'#2ecc55':(d.unread?'#a970ff':'#ff3b3b'))+'" onclick="showModal(\''+esc(d.id)+'\')">'+
+   '<div class="row"><span><span class="id">#'+esc(d.id)+'</span>'+(d.o?'<span class="tg o">OVERDUE</span>':'')+ackTag(d)+(d.ups.length?'<span class="tg u">📝 '+d.ups.length+'</span>':'')+'</span>'+
    '<span>'+wsb(d.ws)+' <span class="chip" style="background:'+CLR[s]+'">'+(d.negeri?s:'Belum dikelaskan')+'</span></span></div>'+
    '<div class="cb"><div class="cl"><div class="sek">'+esc(col(c,'SUBJECT')||d.sekolah)+'</div>'+
    (d.isu?'<div class="isu">'+esc(d.isu)+'</div>':'')+
@@ -492,7 +500,9 @@ function render(){
  const G={over:[],prog:[],inc:[]}; list.forEach(d=>G[grp(d)].push(d));
  el('gseg').innerHTML='<div class="gs2'+(gsel=='all'?' on':'')+'" style="'+(gsel=='all'?'background:#555':'')+'" onclick="setG(\'all\')">▦ Semua <b>'+list.length+'</b></div>'+
   GRP.map(g=>'<div class="gs2'+(gsel==g[0]?' on':'')+'" style="'+(gsel==g[0]?'background:'+g[2]:'')+'" onclick="setG(\''+g[0]+'\')"><i style="background:'+g[2]+'"></i>'+g[1]+' <b>'+G[g[0]].length+'</b></div>').join('');
- const hd=(g,k)=>'<div class="ghd" style="color:'+g[2]+'"><i style="background:'+g[2]+'"></i><span style="color:inherit">'+g[1]+'<br><small style="color:#999">'+g[3]+'</small></span><b style="color:#fff">'+G[g[0]].length+'</b></div>';
+ const sub=g=>g[0]!='inc'?g[3]:('🟣 '+G.inc.filter(d=>d.unread).length+' belum acknowledge • 🔵 '+G.inc.filter(d=>!d.unread).length+' sudah acknowledge');
+ const hd=(g,k)=>'<div class="ghd" style="color:'+g[2]+'"><i style="background:'+g[2]+'"></i><span style="color:inherit">'+g[1]+'<br><small style="color:#999">'+sub(g)+'</small></span><b style="color:#fff">'+G[g[0]].length+'</b></div>';
+ G.inc.sort((a,b)=>(b.unread?1:0)-(a.unread?1:0)||(b.first||0)-(a.first||0));
  const wide=el('v_t').clientWidth>=980;
  let h='';
  if(!list.length) h='<div class="empty">Tiada tiket</div>';

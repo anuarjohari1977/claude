@@ -293,6 +293,15 @@ class MainActivity : AppCompatActivity() {
 (function(){ try{
 $PRE
  var D=docs(), h=[], rows=[], diag=[];
+ // Bendera "belum acknowledge": baris ungu / tebal / kelas atau tajuk ikon "unread"
+ var fl=[];
+ function purp(el){try{var m=(getComputedStyle(el).backgroundColor||'').match(/[\d.]+/g)||[]; if(m.length<3||(m.length>3&&+m[3]==0)) return false;
+  var R=+m[0],G=+m[1],B=+m[2]; return B>G+12&&R>G+4&&B>150}catch(e){return false}}
+ function rflag(r){ var c1=r.cells&&r.cells[1]?r.cells[1]:r;
+  var cls=(typeof r.className=='string'?r.className:'')+' '+Array.prototype.map.call(r.querySelectorAll('[class]'),function(x){return typeof x.className=='string'?x.className:''}).join(' ');
+  var tit=Array.prototype.map.call(r.querySelectorAll('[title],[alt],[aria-label]'),function(x){return (x.getAttribute('title')||'')+' '+(x.getAttribute('alt')||'')+' '+(x.getAttribute('aria-label')||'')}).join(' ');
+  var fw=0; try{fw=parseInt(getComputedStyle(r.cells&&r.cells[3]?r.cells[3]:r).fontWeight)||0}catch(e){}
+  return (purp(r)||purp(c1)||/\bunread\b|un-read|notread|not-read|unviewed|newrequest|new-req/i.test(cls)||/unread|belum dibaca|not viewed|new request/i.test(tit)||fw>=600)?'U':'' }
  // Cara 1: <table> — hanya sel terus (r.cells), abaikan baris yang ada jadual bersarang
  var best=null,bestN=0,bestDoc=null;
  D.forEach(function(d){ d.querySelectorAll('table').forEach(function(t){ if(!vis(t)) return;
@@ -302,7 +311,7 @@ $PRE
   for(var i=0;i<best.rows.length;i++){ var r=best.rows[i]; if(r.cells.length<3||r.querySelector('table')) continue;
    var isH=r.cells[0].tagName=='TH'||(r.parentElement&&r.parentElement.tagName=='THEAD');
    var a=[]; for(var j=0;j<r.cells.length;j++) a.push(txt(r.cells[j]));
-   if(isH){ if(!h.length) h=a; } else rows.push(a); }
+   if(isH){ if(!h.length) h=a; } else { rows.push(a); fl.push(rflag(r)); } }
   if(!h.length){ var cols=rows.length?rows[0].length:0;
    bestDoc.querySelectorAll('table').forEach(function(t){ if(h.length||!vis(t)||t.querySelector('table')) return;
     for(var i=0;i<t.rows.length;i++){ var r=t.rows[i];
@@ -318,14 +327,14 @@ $PRE
     var r=e.closest('tr,[role=row]');
     if(!r){ r=e; var up=0; while(r.parentElement && up<8){ r=r.parentElement; up++; if(r.children.length>=4) break; } }
     if(!r||seenRow.has(r)||r.children.length<3) return; seenRow.add(r);
-    var a=[]; Array.prototype.forEach.call(r.children,function(c){a.push(txt(c));}); rows.push(a);
+    var a=[]; Array.prototype.forEach.call(r.children,function(c){a.push(txt(c));}); rows.push(a); fl.push(rflag(r));
    });
   });
  }
  var bodyTxt=D.map(function(d){return d.body?d.body.innerText:''}).join('\n');
  var m=bodyTxt.match(/(\d+)\s*-\s*(\d+)\s*of\s*(\d+)/i);
  D.forEach(function(d,i){ diag.push('doc'+i+': table='+d.querySelectorAll('table').length+' td='+d.querySelectorAll('td').length+' iframe='+d.querySelectorAll('iframe').length); });
- return JSON.stringify({h:h,r:rows,end:m?parseInt(m[2]):0,total:m?parseInt(m[3]):0,diag:diag.join(' | ')});
+ return JSON.stringify({h:h,r:rows,f:fl,end:m?parseInt(m[2]):0,total:m?parseInt(m[3]):0,diag:diag.join(' | ')});
  }catch(err){ return JSON.stringify({h:[],r:[],end:0,total:0,diag:'JS error: '+err.message}); }
 })();"""
 
@@ -409,7 +418,7 @@ $PRE
         if (syncing) return
         if (!hasCreds()) { showAccountDialog(); return }
         syncing = true; listIdx = 0
-        needAll.clear(); summary.clear()
+        needAll.clear(); summary.clear(); unreadFlags.clear()
         syncNextList()
     }
 
@@ -455,14 +464,20 @@ $PRE
         }
     }
 
+    /** ID tiket → "U" jika baris dipaparkan sebagai belum dibaca / belum acknowledge dalam ISD. */
+    private val unreadFlags = HashMap<String, Boolean>()
+
     private fun absorb(o: JSONObject) {
         val h = o.optJSONArray("h")
         if (headers.isEmpty() && h != null && h.length() > 0) headers = (0 until h.length()).map { h.getString(it) }
         val r = o.optJSONArray("r")
+        val f = o.optJSONArray("f")
         var added = 0
         if (r != null) for (i in 0 until r.length()) {
             val a = r.getJSONArray(i); val cells = (0 until a.length()).map { a.getString(it) }
             val key = rowKey(cells) ?: continue
+            val u = f?.optString(i) == "U"
+            unreadFlags[key] = (unreadFlags[key] ?: false) || u
             if (!rows.containsKey(key)) { rows[key] = cells; added++ }
         }
         pageCount++
@@ -562,7 +577,12 @@ $PRE
                 val cols = JSONObject()
                 keep.forEachIndexed { i, c -> cols.put(head[i], (r.getOrNull(c) ?: "").take(300)) }
                 val rec = recs.optJSONObject(key) ?: JSONObject().put("first", now)
+                val wasUnread = rec.optBoolean("unread")
                 rec.put("id", key).put("cols", cols).put("last", now)
+                unreadFlags[key]?.let { u ->
+                    rec.put("unread", u)
+                    if (wasUnread && !u) rec.put("ackAt", now)   // baru di-acknowledge
+                }
                 recs.put(key, rec)
                 ids.put(key)
                 val neg = rec.optString("negeri")
