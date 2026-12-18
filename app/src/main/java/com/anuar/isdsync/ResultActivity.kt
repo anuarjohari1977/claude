@@ -202,6 +202,7 @@ class ResultActivity : AppCompatActivity() {
                 .put("saved", SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date(u.optLong("saved"))))
                 .put("images", u.optJSONArray("images") ?: JSONArray())
                 .put("key", u.optLong("saved"))
+                .put("edited", if (u.has("edited")) SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date(u.optLong("edited"))) else "")
                 .put("canDel", Auth.isRootOrA(sess) || u.optString("u") == sess?.optString("phone")))
         }
         return out
@@ -365,6 +366,28 @@ class ResultActivity : AppCompatActivity() {
                     }
                     if (err != null) throw Exception(err)
                     js("onSaved(${JSONObject.quote(id)},${safe(updatesJson(id))},${safe(buildData())},'Update dipadam')")
+                    Dataset.saveAll(this@ResultActivity, tickets, updates)
+                } catch (e: Exception) { js("onSaveErr(${JSONObject.quote(e.message ?: "ralat")})") }
+            }.start()
+        }
+        /** Edit update: pemilik update atau Root / Admin-A. Status hanya boleh ditukar oleh Root / Admin-A. */
+        @JavascriptInterface fun editUpdate(id: String, key: String, date: String, note: String, status: String) {
+            Thread {
+                try {
+                    val s = sess ?: throw Exception("Sesi tamat")
+                    val k = key.toLongOrNull() ?: throw Exception("rekod tak sah")
+                    var err: String? = null
+                    updates = Cloud.mutate(this@ResultActivity, Cloud.UPDATES) { d ->
+                        val a = d.optJSONArray(id) ?: run { err = "Update tiada"; return@mutate }
+                        var u: JSONObject? = null
+                        for (i in 0 until a.length()) if (a.getJSONObject(i).optLong("saved") == k) { u = a.getJSONObject(i); break }
+                        val e = u ?: run { err = "Update tiada"; return@mutate }
+                        if (!Auth.isRootOrA(s) && e.optString("u") != s.optString("phone")) { err = "Hanya boleh edit update sendiri"; return@mutate }
+                        e.put("date", date).put("note", note).put("edited", System.currentTimeMillis()).put("editedBy", s.optString("name"))
+                        if (Auth.isRootOrA(s)) e.put("status", if (status == "CLOSE") "CLOSE" else "OPEN")
+                    }
+                    if (err != null) throw Exception(err)
+                    js("onSaved(${JSONObject.quote(id)},${safe(updatesJson(id))},${safe(buildData())},'Update dikemas kini')")
                     Dataset.saveAll(this@ResultActivity, tickets, updates)
                 } catch (e: Exception) { js("onSaveErr(${JSONObject.quote(e.message ?: "ralat")})") }
             }.start()

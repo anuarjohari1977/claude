@@ -487,10 +487,10 @@ function showUpdates(u){
  el('ulist').innerHTML=u.length?u.map((x,i)=>{x.images.forEach(n=>need.push(n));
   return '<div class="re"><div class="no">'+(u.length-i)+'</div><div class="bd">'+
    '<div class="t1"><span>'+esc(fmt(x.date))+'</span><span class="st '+x.status+'">'+x.status+'</span></div>'+
-   '<div class="t2">Oleh '+esc(x.n)+' • disimpan '+esc(x.saved)+(x.images.length?' • '+x.images.length+' gambar':'')+'</div>'+
+   '<div class="t2">Oleh '+esc(x.n)+' • disimpan '+esc(x.saved)+(x.edited?' • disunting '+esc(x.edited):'')+(x.images.length?' • '+x.images.length+' gambar':'')+'</div>'+
    (x.note?'<div class="tx">'+esc(x.note.length>180?x.note.slice(0,180)+'…':x.note)+'</div>':'')+
    (x.images.length?'<div class="th">'+x.images.slice(0,4).map(n=>'<div><img data-n="'+esc(n)+'" src="'+(THUMBS[n]||'')+'" onclick="Android.viewImage(\''+esc(n)+'\')"></div>').join('')+'</div>':'')+
-   '<div class="act"><span onclick="papar('+i+')">👁 Papar</span>'+(x.canDel?'<span class="del" id="del'+i+'" onclick="padam('+i+')">🗑 Padam</span>':'')+'</div>'+
+   '<div class="act"><span onclick="papar('+i+')">👁 Papar</span>'+(x.canDel?'<span onclick="papar('+i+');editUp('+i+')">✏ Edit</span><span class="del" id="del'+i+'" onclick="padam('+i+')">🗑 Padam</span>':'')+'</div>'+
    '</div></div>'}).join('')
   :'<div class="none">Belum ada update untuk tiket ini.</div>';
  const rws=el('rws'); const d=DATA.find(x=>x.id==curId); if(rws&&d) rws.textContent=d.ws=='CLOSE'?'CLOSE':'OPEN';
@@ -501,10 +501,22 @@ function papar(i){const x=UPS[i]; if(!x) return;
   kv('Tiket','#'+curId)+kv('Tarikh',fmt(x.date))+kv('Oleh',x.n)+kv('Disimpan',x.saved)+
   '<div class="lbl">CATATAN</div><div class="un">'+(x.note?esc(x.note):'<i class="us">(tiada catatan)</i>')+'</div>'+
   (x.images.length?'<div class="lbl">GAMBAR ('+x.images.length+')</div><div class="big">'+x.images.map(n=>'<img data-n="'+esc(n)+'" src="'+(THUMBS[n]||'')+'" onclick="Android.viewImage(\''+esc(n)+'\')">').join('')+'</div><div class="us">Tekan gambar untuk saiz penuh.</div>':'')+
-  '<div class="btns"><div class="btn b1" onclick="closeM(\'upv\')">← Tutup</div>'+(x.canDel?'<div class="btn b3" id="pdel" onclick="padam('+i+',true)">🗑 Padam update</div>':'')+'</div>';
+  '<div class="btns"><div class="btn b1" onclick="closeM(\'upv\')">← Tutup</div>'+(x.canDel?'<div class="btn b2" onclick="editUp('+i+')">✏ Edit</div><div class="btn b3" id="pdel" onclick="padam('+i+',true)">🗑 Padam</div>':'')+'</div>';
  el('upvb').innerHTML=h; openM('upv'); el('upv').scrollTop=0;
  const miss=x.images.filter(n=>!THUMBS[n]); if(miss.length) Android.loadThumbs(JSON.stringify(miss));
 }
+let edSt='OPEN';
+function editUp(i){const x=UPS[i]; if(!x) return; edSt=x.status;
+ let h='<div class="mtop"><span class="mid">Edit update #'+(UPS.length-i)+'</span></div>'+
+  '<label class="dt">Tarikh: <input type="date" id="edate" value="'+esc(x.date)+'"></label>'+
+  (META.admin?'<div class="stsel"><div class="sb OPEN" id="eO" onclick="setEd(\'OPEN\')">🔴 Ticket OPEN</div><div class="sb CLOSE" id="eC" onclick="setEd(\'CLOSE\')">🟢 Ticket CLOSE</div></div>'
+   :'<div class="stro">Status: '+wsb(x.status)+'<div class="us" style="margin-top:6px">🔒 Status hanya boleh ditukar oleh Root dan Admin-A.</div></div>')+
+  '<textarea id="enote">'+esc(x.note)+'</textarea>'+
+  '<div class="btns"><div class="btn b1" onclick="papar('+i+')">← Batal</div><div class="btn b2" id="esv" onclick="saveEd('+i+')">💾 Simpan perubahan</div></div>';
+ el('upvb').innerHTML=h; openM('upv'); el('upv').scrollTop=0; if(META.admin) setEd(edSt)}
+function setEd(s){edSt=s; el('eO').classList.toggle('on',s=='OPEN'); el('eC').classList.toggle('on',s=='CLOSE')}
+function saveEd(i){const x=UPS[i]; if(!x) return; const b=el('esv'); b.textContent='Menyimpan…';
+ Android.editUpdate(curId,String(x.key),el('edate').value,el('enote').value.trim(),edSt); closeM('upv')}
 function padam(i,fromView){const x=UPS[i]; if(!x) return; const b=fromView?el('pdel'):el('del'+i);
  if(delKey!==x.key){ delKey=x.key; if(b){b.textContent='Tekan sekali lagi untuk sahkan'; b.classList.add('ok')} setTimeout(()=>{if(delKey===x.key){delKey=null; if(b){b.textContent=fromView?'🗑 Padam update':'🗑 Padam'; b.classList.remove('ok')}}},4000); return }
  delKey=null; if(b) b.textContent='Memadam…'; Android.deleteUpdate(curId,String(x.key)); if(fromView) closeM('upv');
