@@ -258,7 +258,6 @@ body.glass.drawer .scrim{display:block;position:fixed;inset:0;z-index:19;backgro
  body.glass #side{transform:none}
  body.glass .burger{display:none}
  body.glass.drawer .scrim{display:none}
- body.glass .modal{padding-left:238px}
 }
 body.glass .modal{z-index:30}
 .sb-logo{display:flex;align-items:center;gap:10px;padding:4px 6px 12px}
@@ -325,6 +324,38 @@ body.repfull .mbox,body.repfull .modal,body.repfull .up{-webkit-backdrop-filter:
 #upv{display:none;position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.6);overflow-y:auto;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 #upv .mbox{max-width:640px;margin:30px auto}
 #upv .big img{width:100%;border-radius:10px;margin-top:10px;background:#222}
+
+/* rel sidebar (kecil) */
+.sbt{margin-left:auto;width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.07);color:#ccc;font-size:15px;flex:none;cursor:pointer}
+@media(min-width:640px){
+ body.glass.rail{padding-left:96px}
+ body.glass.rail #side{width:66px;padding:14px 8px}
+ body.glass.rail #side .lb,body.glass.rail #side .sb-sec,body.glass.rail #side .sb-logo>div:not(.lg):not(.sbt),body.glass.rail #side .sb-card,body.glass.rail #side .sb-sw span:first-child,body.glass.rail #side .sb-user>div:last-child{display:none}
+ body.glass.rail #side .sb-it{justify-content:center;padding:10px 0}
+ body.glass.rail #side .sb-it .bd{position:absolute;top:2px;right:2px;min-width:16px;height:16px;font-size:9px;margin:0}
+ body.glass.rail #side .sb-logo{flex-direction:column;gap:8px;padding:4px 0 12px}
+ body.glass.rail #side .sbt{margin:0}
+ body.glass.rail #side .sb-sw{justify-content:center;padding:12px 0 6px}
+ body.glass.rail #side .sb-user{justify-content:center;padding:10px 0 2px}
+}
+body.glass #side,body.glass{transition:padding-left .4s cubic-bezier(.2,.8,.2,1),width .4s cubic-bezier(.2,.8,.2,1),transform .45s cubic-bezier(.2,.8,.2,1)}
+/* kumpulan tiket */
+.gseg{display:flex;gap:8px;flex-wrap:wrap;padding:12px 12px 0}
+.gs2{display:flex;align-items:center;gap:8px;padding:10px 14px;border-radius:14px;border:1px solid #2a5080;background:#13233d;color:#cfe1f7;font-weight:bold;font-size:14px;cursor:pointer}
+.gs2 i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.gs2 b{background:rgba(255,255,255,.12);border-radius:10px;padding:1px 8px;font-size:12px}
+.gs2.on{color:#fff;border-color:transparent;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+body.glass .gs2{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.1);color:#ddd}
+body.light .gs2{background:#fffdf7;border-color:#dcc9a6;color:#5a4630}
+.kan{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;padding:0 12px;align-items:start}
+.kcol .card{margin:10px 0}
+.ghd{display:flex;align-items:center;gap:10px;margin:18px 12px 2px;font-size:16px;font-weight:bold}
+.kcol .ghd{margin:8px 0 2px}
+.ghd i{width:12px;height:12px;border-radius:50%;display:inline-block;box-shadow:0 0 10px currentColor}
+.ghd b{margin-left:auto;font-size:12px;padding:2px 10px;border-radius:12px;background:rgba(255,255,255,.1)}
+.ghd small{font-weight:normal;font-size:12px;opacity:.7}
+.kcol .ghd{padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.05);border-top:3px solid currentColor}
+.kcol .late{flex-basis:70px}.kcol .late b{font-size:20px}.kcol .sek{font-size:14px}
 </style></head><body>
 <div class="scrim" onclick="document.body.classList.remove('drawer')"></div>
 <aside id="side"></aside>
@@ -339,7 +370,7 @@ body.repfull .mbox,body.repfull .modal,body.repfull .up{-webkit-backdrop-filter:
 
 <div class="ptitle" id="ptitle"><h2></h2><p></p></div>
 <div class="view on" id="v_t">
- <div class="bar"><span class="hb ov" id="bO" onclick="setList('o')"></span><span class="hb" id="bP" onclick="setList('p')"></span></div>
+ <div class="gseg" id="gseg"></div>
  <div class="stats" id="stats"></div>
  <div class="tabs" id="tabs"></div>
  <div class="tabs" id="wtabs" style="position:static;padding-top:0"></div>
@@ -416,7 +447,7 @@ function init(d,m,u,n){
  nav+='<div class="nv" data-v="n">🔔 Notifikasi'+(unread().length?'<span class="badge">'+unread().length+'</span>':'')+'</div>';
  el('nav').innerHTML=nav;
  document.querySelectorAll('.nv').forEach(x=>x.onclick=()=>show(x.dataset.v));
- buildChrome(); applyTheme(META.theme||'glass');
+ buildChrome(); applyTheme(META.theme||'glass'); setRail(railPref());
  if(META.tab=='notice'){META.tab='';show('n')} else { show(view); setTimeout(noticePopup,600) }
 }
 function show(v){view=v;document.querySelectorAll('.nv').forEach(x=>x.classList.toggle('on',x.dataset.v==v));
@@ -428,12 +459,24 @@ function show(v){view=v;document.querySelectorAll('.nv').forEach(x=>x.classList.
 
 // ---------------- TIKET ----------------
 function inList(d){return lst=='o'?d.o:d.p}
-function base(){return DATA.filter(d=>inList(d))}
 function setList(x){lst=x;cur='Semua';ANIM=true;render();window.scrollTo(0,0)}
+const GRP=[['over','⚠ Overdue','#ff4d3d','Melebihi tarikh Due By'],['prog','⚙ In Progress','#f0a830','Sedang dilaksanakan / ada update'],['inc','📥 Incoming / Acknowledge','#3fa7ff','Baru diterima / belum diambil tindakan']];
+let gsel='all';
+function grp(d){ if(d.o) return 'over'; const s=(col(d.cols,'STATUS')||'').toLowerCase();
+ if(/dilaksana|progress|proses|hold|tangguh|pending|tunggu/.test(s)||d.ups.length) return 'prog'; return 'inc' }
+let rsT=null; window.addEventListener('resize',()=>{clearTimeout(rsT); rsT=setTimeout(()=>{ if(view=='t'){ANIM=false;render()} moveInd() },250)});
+function setG(g){gsel=g;ANIM=true;render()}
+function cardHtml(d){
+  const c=d.cols||{}, s=st(d), lu=d.ups.length?d.ups[d.ups.length-1]:null;
+  return '<div class="card" style="border-left-color:'+(d.ws=='CLOSE'?'#2ecc55':'#ff3b3b')+'" onclick="showModal(\''+esc(d.id)+'\')">'+
+   '<div class="row"><span><span class="id">#'+esc(d.id)+'</span>'+(d.o?'<span class="tg o">OVERDUE</span>':'')+(d.ups.length?'<span class="tg u">📝 '+d.ups.length+'</span>':'')+'</span>'+
+   '<span>'+wsb(d.ws)+' <span class="chip" style="background:'+CLR[s]+'">'+(d.negeri?s:'Belum dikelaskan')+'</span></span></div>'+
+   '<div class="cb"><div class="cl"><div class="sek">'+esc(col(c,'SUBJECT')||d.sekolah)+'</div>'+
+   (d.isu?'<div class="isu">'+esc(d.isu)+'</div>':'')+
+   '<div class="meta">'+(d.daerah?'📍 '+esc(d.daerah)+'<br>':'')+'👤 '+esc(col(c,'REQUESTER'))+'<br>⏰ Due: '+esc(col(c,'DUE'))+
+   (lu?'<br>📝 '+esc(lu.d)+' • '+esc(lu.n):'')+'</div></div>'+lateBox(d)+'</div></div>' }
+function base(){return DATA}
 function render(){
- el('bO').textContent='⚠ Requests Overdue ('+DATA.filter(d=>d.o).length+')';
- el('bP').textContent='⏳ Pending Requests ('+DATA.filter(d=>d.p).length+')';
- el('bO').className='hb ov'+(lst=='o'?' on':''); el('bP').className='hb'+(lst=='p'?' on':'');
  const B=base(), S=META.states||ALLST;
  el('stats').innerHTML=S.map(s=>{const x=B.filter(d=>st(d)==s), o=x.filter(d=>d.ws!='CLOSE').length;
   return '<div class="stat" style="border-color:'+CLR[s]+'"><b style="color:'+CLR[s]+'">'+x.length+'</b><span>'+s+'</span><small><span style="color:#ff6b6b">● '+o+' OPEN</span> &nbsp;<span style="color:#6ee68a">● '+(x.length-o)+' CLOSE</span></small></div>'}).join('');
@@ -446,16 +489,17 @@ function render(){
  document.querySelectorAll('#wtabs .tab').forEach(t=>t.onclick=()=>{wf=t.dataset.w;ANIM=true;render()});
  const q=el('q').value.toLowerCase();
  const list=W.filter(d=>(wf=='Semua'||(wf=='CLOSE'?d.ws=='CLOSE':d.ws!='CLOSE'))&&(!q||JSON.stringify(d).toLowerCase().indexOf(q)>=0));
- el('list').innerHTML=list.length?list.map(d=>{
-  const c=d.cols||{}, s=st(d), lu=d.ups.length?d.ups[d.ups.length-1]:null;
-  return '<div class="card" style="border-left-color:'+(d.ws=='CLOSE'?'#2ecc55':'#ff3b3b')+'" onclick="showModal(\''+esc(d.id)+'\')">'+
-   '<div class="row"><span><span class="id">#'+esc(d.id)+'</span>'+(d.o?'<span class="tg o">OVERDUE</span>':'')+(d.ups.length?'<span class="tg u">📝 '+d.ups.length+'</span>':'')+'</span>'+
-   '<span>'+wsb(d.ws)+' <span class="chip" style="background:'+CLR[s]+'">'+(d.negeri?s:'Belum dikelaskan')+'</span></span></div>'+
-   '<div class="cb"><div class="cl"><div class="sek">'+esc(col(c,'SUBJECT')||d.sekolah)+'</div>'+
-   (d.isu?'<div class="isu">'+esc(d.isu)+'</div>':'')+
-   '<div class="meta">'+(d.daerah?'📍 '+esc(d.daerah)+'<br>':'')+'👤 '+esc(col(c,'REQUESTER'))+'<br>⏰ Due: '+esc(col(c,'DUE'))+
-   (lu?'<br>📝 '+esc(lu.d)+' • '+esc(lu.n):'')+'</div></div>'+lateBox(d)+'</div></div>'
- }).join(''):'<div class="empty">Tiada tiket</div>';
+ const G={over:[],prog:[],inc:[]}; list.forEach(d=>G[grp(d)].push(d));
+ el('gseg').innerHTML='<div class="gs2'+(gsel=='all'?' on':'')+'" style="'+(gsel=='all'?'background:#555':'')+'" onclick="setG(\'all\')">▦ Semua <b>'+list.length+'</b></div>'+
+  GRP.map(g=>'<div class="gs2'+(gsel==g[0]?' on':'')+'" style="'+(gsel==g[0]?'background:'+g[2]:'')+'" onclick="setG(\''+g[0]+'\')"><i style="background:'+g[2]+'"></i>'+g[1]+' <b>'+G[g[0]].length+'</b></div>').join('');
+ const hd=(g,k)=>'<div class="ghd" style="color:'+g[2]+'"><i style="background:'+g[2]+'"></i><span style="color:inherit">'+g[1]+'<br><small style="color:#999">'+g[3]+'</small></span><b style="color:#fff">'+G[g[0]].length+'</b></div>';
+ const wide=el('v_t').clientWidth>=980;
+ let h='';
+ if(!list.length) h='<div class="empty">Tiada tiket</div>';
+ else if(gsel=='all'&&wide) h='<div class="kan">'+GRP.map(g=>'<div class="kcol">'+hd(g)+(G[g[0]].length?G[g[0]].map(cardHtml).join(''):'<div class="empty" style="padding:20px">Tiada tiket</div>')+'</div>').join('')+'</div>';
+ else if(gsel=='all') h=GRP.filter(g=>G[g[0]].length).map(g=>hd(g)+G[g[0]].map(cardHtml).join('')).join('');
+ else { const g=GRP.find(x=>x[0]==gsel); h=hd(g)+(G[gsel].length?G[gsel].map(cardHtml).join(''):'<div class="empty">Tiada tiket dalam kumpulan ini</div>') }
+ el('list').innerHTML=h;
  if(ANIM){stagger(el('list'));countUp(el('stats'))}
 }
 function kv(k,v){return v?'<div class="kv"><div class="k">'+esc(k)+'</div><div class="v">'+esc(v)+'</div></div>':''}
@@ -766,15 +810,15 @@ function greet(){const h=new Date().getHours();return h<12?'Selamat pagi':h<14?'
 function inits(n){return (n||'?').split(/\s+/).filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase()}
 function buildChrome(){
  const open=DATA.filter(d=>d.ws!='CLOSE').length, pend=USERS.filter(x=>!x.active).length, un=unread().length;
- const it=(v,label,bd,red)=>'<div class="sb-it" data-v="'+v+'" onclick="show(\''+v+'\');document.body.classList.remove(\'drawer\')">'+svg(v)+label+(bd?'<span class="bd'+(red?' r':'')+'">'+bd+'</span>':'')+'</div>';
- let h='<div class="sb-logo"><div class="lg">'+svg('home')+'</div><div><b>ANUAR ISD</b><span>Pemantauan tiket ISD</span></div></div>';
+ const it=(v,label,bd,red)=>'<div class="sb-it" data-v="'+v+'" title="'+label+'" onclick="show(\''+v+'\');document.body.classList.remove(\'drawer\')">'+svg(v)+'<span class="lb">'+label+'</span>'+(bd?'<span class="bd'+(red?' r':'')+'">'+bd+'</span>':'')+'</div>';
+ let h='<div class="sb-logo"><div class="lg">'+svg('home')+'</div><div><b>ANUAR ISD</b><span>Pemantauan tiket ISD</span></div><div class="sbt" id="sbt" onclick="toggleRail()" title="Kecilkan / besarkan menu">⟨</div></div>';
  h+='<div class="sb-nav" id="sbnav"><div class="sind" id="sind"></div><div class="sb-sec">PANTAU</div>'+it('t','Tiket',open,true);
  if(META.admin) h+=it('a','Analisis');
  if(META.root) h+=it('m','Peta');
  h+='<div class="sb-sec">URUS</div>';
  if(META.admin) h+=it('u','Pengguna',pend,true);
  h+=it('n','Notifikasi',un,true)+'</div>';
- if(META.admin) h+='<div class="sb-sec">ISD</div><div class="sb-it" onclick="Android.isd()">'+svg('isd')+'Skrin ISD</div><div class="sb-it" onclick="Android.resync()">'+svg('rs')+'Salin Semula</div>';
+ if(META.admin) h+='<div class="sb-sec">ISD</div><div class="sb-it" title="Skrin ISD" onclick="Android.isd()">'+svg('isd')+'<span class="lb">Skrin ISD</span></div><div class="sb-it" title="Salin Semula" onclick="Android.resync()">'+svg('rs')+'<span class="lb">Salin Semula</span></div>';
  h+='<div class="sb-card"><small>Tiket OPEN dalam skop</small><b class="cu">'+open+'</b><i>'+(DATA.length-open)+' daripada '+DATA.length+' telah CLOSE</i></div>';
  h+='<div class="sb-sw"><span>Kaca gelap</span><span class="sw'+(THEME=='glass'?' on':'')+'" onclick="setGlass(THEME!=\'glass\')"></span></div>';
  h+='<div class="sb-user" onclick="openM(\'pinM\')"><div class="av">'+esc(inits(META.name))+'</div><div><b>'+esc(META.name)+'</b><span>'+esc(META.roleName)+'</span></div></div>';
@@ -787,6 +831,10 @@ function buildChrome(){
   '<div class="av" onclick="openM(\'pinM\')">'+esc(inits(META.name))+'</div>';
  el('gq').oninput=function(){ if(view!='t') show('t'); el('q').value=this.value; ANIM=false; render(); };
 }
+function railPref(){try{const v=localStorage.getItem('rail');return v==null?(window.innerWidth<1100):v=='1'}catch(e){return window.innerWidth<1100}}
+function setRail(on){document.body.classList.toggle('rail',on); const b=el('sbt'); if(b) b.textContent=on?'⟩':'⟨'; try{localStorage.setItem('rail',on?'1':'0')}catch(e){}
+ setTimeout(()=>{moveInd(); if(view=='t'){ANIM=false;render()}},420)}
+function toggleRail(){setRail(!document.body.classList.contains('rail'))}
 function moveInd(){const nav=el('sbnav'), ind=el('sind'); if(!nav||!ind) return;
  const a=nav.querySelector('.sb-it[data-v="'+view+'"]'); document.querySelectorAll('.sb-it[data-v]').forEach(x=>x.classList.toggle('on',x.dataset.v==view));
  if(!a){ind.style.opacity=0;return} ind.style.opacity=1; ind.style.transform='translateY('+a.offsetTop+'px)'; ind.style.height=a.offsetHeight+'px'}
