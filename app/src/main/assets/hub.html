@@ -347,7 +347,17 @@ body.glass #side,body.glass{transition:padding-left .4s cubic-bezier(.2,.8,.2,1)
 .gs2.on{color:#fff;border-color:transparent;box-shadow:0 6px 18px rgba(0,0,0,.35)}
 body.glass .gs2{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.1);color:#ddd}
 body.light .gs2{background:#fffdf7;border-color:#dcc9a6;color:#5a4630}
-.kan{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;padding:0 12px;align-items:start}
+.kan{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:0 8px;align-items:start}
+@media(max-width:979px){.kan{grid-template-columns:repeat(3,minmax(300px,1fr));overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;padding-bottom:10px}.kan .kcol{scroll-snap-align:start}}
+@media(max-width:979px) and (min-width:700px){.kan{grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible}.kcol .card{padding:12px 10px}.kcol .card .row{flex-wrap:wrap;gap:4px}.kcol .late{flex-basis:58px}.kcol .late b{font-size:17px}.kcol .card .sub,.kcol .card .meta{font-size:12px}}
+.kcol{min-width:0}.kcol .kcnt{max-height:none}
+.rtop{margin:10px 0 12px;border:1px solid rgba(255,255,255,.14);border-left:4px solid #1a73e8;border-radius:14px;padding:12px 14px;background:rgba(26,115,232,.10)}
+.rtop .rh{display:flex;gap:10px;align-items:center;margin-bottom:6px}.rtop .rh .av{width:40px;height:40px;border-radius:50%;background:#1a73e8;display:flex;align-items:center;justify-content:center;font-size:20px;flex:none}
+.rtop .rh b{font-size:16px}.rtop .rh small{display:block;opacity:.75}
+.rtop .rg{display:grid;grid-template-columns:1fr;gap:0 20px}@media(min-width:700px){.rtop .rg{grid-template-columns:1fr 1fr}}
+.rtop .ri{display:flex;gap:10px;padding:6px 0;border-bottom:1px dashed rgba(255,255,255,.1);font-size:13px}.rtop .ri span{width:42%;opacity:.7;flex:none}.rtop .ri b{font-weight:600;word-break:break-word}
+body.light .rtop{background:#eef4ff;border-color:#cfdcf5;border-left-color:#1a73e8}body.light .rtop .ri{border-bottom-color:#dde6f5}
+
 .kcol .card{margin:10px 0}
 .ghd{display:flex;align-items:center;gap:10px;margin:18px 12px 2px;font-size:16px;font-weight:bold}
 .kcol .ghd{margin:8px 0 2px}
@@ -391,6 +401,10 @@ body.light .tg.ack0{background:#ece0ff;color:#5b2d9c}body.light .tg.ack1{backgro
 
 .isd div,.isd span{text-align:left;box-shadow:none;animation:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 .isd .zsb{color:#22272e}
+
+/* Kanban 3 lajur: kotak hari lewat jadi jalur mendatar di bawah, teks guna lebar penuh */
+@media(max-width:979px){.kcol .cb{flex-direction:column}.kcol .late{display:flex;align-items:baseline;justify-content:center;gap:6px;min-width:0;width:100%;padding:5px 6px;margin-top:8px;flex-basis:auto}
+.kcol .late b{display:inline;font-size:18px}.kcol .late small{display:inline;margin:0;font-size:11px}.kcol .sek{font-size:13.5px}.kcol .isu{font-size:12px}.kcol .meta{font-size:11.5px}}
 </style></head><body>
 <div class="scrim" onclick="document.body.classList.remove('drawer')"></div>
 <aside id="side"></aside>
@@ -540,7 +554,7 @@ function render(){
  const sub=g=>g[0]!='inc'?g[3]:('🟣 '+G.inc.filter(d=>d.unread).length+' belum acknowledge • 🔵 '+G.inc.filter(d=>!d.unread).length+' sudah acknowledge');
  const hd=(g,k)=>'<div class="ghd" style="color:'+g[2]+'"><i style="background:'+g[2]+'"></i><span style="color:inherit">'+g[1]+'<br><small style="color:#999">'+sub(g)+'</small></span><b style="color:#fff">'+G[g[0]].length+'</b></div>';
  G.inc.sort((a,b)=>(b.unread?1:0)-(a.unread?1:0)||(b.first||0)-(a.first||0));
- const wide=el('v_t').clientWidth>=980;
+ const wide=true;
  let h='';
  if(!list.length) h='<div class="empty">Tiada tiket</div>';
  else if(gsel=='all'&&wide) h='<div class="kan">'+GRP.map(g=>'<div class="kcol">'+hd(g)+(G[g[0]].length?G[g[0]].map(cardHtml).join(''):'<div class="empty" style="padding:20px">Tiada tiket</div>')+'</div>').join('')+'</div>';
@@ -552,6 +566,15 @@ function render(){
 function kv(k,v){return v?'<div class="kv"><div class="k">'+esc(k)+'</div><div class="v">'+esc(v)+'</div></div>':''}
 function fmt(iso){const p=(iso||'').split('-');return p.length==3?p[2]+'/'+p[1]+'/'+p[0]:iso}
 
+function reqTop(d){const t=d.detail||{}, r=t.req||[];
+ const g=k=>{const x=r.find(y=>y[0].toLowerCase()==k.toLowerCase());return x&&x[1]&&x[1]!='-'?x[1]:''};
+ const name=g('Nama')||t.requester||col(d.cols,'REQUESTER');
+ const keys=[['Employee ID','Employee ID'],['Department Name','Department Name'],['Phone','Phone'],['Mobile','Mobile'],['State','State'],['School Name','School Name'],['Section / Unit','Section / Unit'],['Job title','Job title'],['School Code','School Code'],['Level','Level'],['Department','Department'],['Grade','Grade'],['Reporting To','Reporting To'],['Additional Description','Additional Description'],['Associated User Groups','Associated User Groups']];
+ let rows=''; const used={};
+ keys.forEach(k=>{const v=g(k[0]); used[k[0].toLowerCase()]=1; rows+='<div class="ri"><span>'+esc(k[1])+'</span><b>'+esc(v||'-')+'</b></div>'});
+ r.forEach(x=>{const k=(x[0]||'').toLowerCase(); if(used[k]||k=='nama'||k=='e-mel'||k=='site'||!x[1]||x[1]=='-') return; rows+='<div class="ri"><span>'+esc(x[0])+'</span><b>'+esc(x[1])+'</b></div>'});
+ return '<div class="rtop"><div class="rh"><div class="av">👤</div><div><b>'+esc(name||'-')+'</b><small>'+esc(g('E-mel'))+'</small></div></div>'+
+  (r.length?'<div class="rg">'+rows+'</div>':'<div style="font-size:12px;opacity:.75">Maklumat pemohon penuh (Employee ID, Phone, State, School Name, School Code, Level, Department, Grade…) akan dipaparkan selepas Salin Semua berjaya.</div>')+'</div>'}
 function isdTab(b,k){const w=b.closest('.isd');w.querySelectorAll('.zitabs span').forEach(x=>x.classList.toggle('on',x==b));w.querySelectorAll('.zipane').forEach(x=>x.classList.toggle('on',x.dataset.k==k))}
 function isdAtt(a){return a&&a.length?'<div class="zatt">'+a.map(x=>'<span title="'+esc(x.n)+'">🖼 '+esc(x.n)+(x.s?' <small>('+esc(x.s)+')</small>':'')+'</span>').join('')+'</div>':''}
 function isdRows(a){return (a||[]).map(x=>'<div class="zpr"><div class="zpk">'+esc(x[0])+'</div><div class="zpv">'+esc(x[1]||'-')+'</div></div>').join('')}
@@ -582,6 +605,7 @@ function showModal(id){
  const ln=lateDays(d);
  let h='<div class="btns" style="margin:0 0 12px"><div class="btn b1" onclick="closeModal()">← Kembali ke senarai</div></div>';
  h+='<div class="mtop"><span class="mid">#'+esc(d.id)+(d.o?' <span class="tg o">OVERDUE</span>':'')+'</span><span id="mws">'+wsb(d.ws)+'</span><span class="chip" style="background:'+CLR[s]+'">'+(d.negeri?s:'Belum dikelaskan')+'</span></div>';
+ h+=reqTop(d);
  h+=(ln!=null&&d.ws!='CLOSE'?kv('Hari lewat',ln>0?ln+' hari lewat dari Due By':(ln==0?'Due hari ini':(-ln)+' hari lagi')):'');
  h+=kv('Sekolah / Pejabat',d.sekolah)+kv('Daerah',d.daerah)+kv('Isu',d.isu);
  if(!(t&&t.v)) for(const k in c){ if(k.toUpperCase()!='ID') h+=kv(k,c[k]); }

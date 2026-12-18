@@ -17,6 +17,7 @@ class DetailActivity : AppCompatActivity() {
 
     private lateinit var web: WebView
     private var triedAlt = false
+    private var hops = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,14 +41,24 @@ class DetailActivity : AppCompatActivity() {
             javaScriptEnabled = true; domStorageEnabled = true
             useWideViewPort = true; loadWithOverviewMode = true
             builtInZoomControls = true; displayZoomControls = false
+            // Paparan desktop supaya ISD tidak alihkan ke app mudah alih (mesdp://)
+            userAgentString = userAgentString.replace(Regex("; wv\\)"), ")").replace(" Mobile", "")
         }
         val alt = "https://isd.moe.gov.my/ui/requests/$id/details"
+        val old = "https://isd.moe.gov.my/WorkOrder.do?woMode=viewWO&woID=$id"
         web.webViewClient = object : WebViewClient() {
+            // ISD cuba buka app "mesdp://" (ManageEngine) — sekat dan kekal dalam paparan web
+            override fun shouldOverrideUrlLoading(v: WebView?, r: WebResourceRequest?): Boolean {
+                val u = r?.url ?: return false
+                if (u.scheme == "http" || u.scheme == "https") return false
+                if (r.isForMainFrame && hops++ < 2) v?.loadUrl(if (v.url?.contains("/ui/requests/") == true) old else alt)
+                return true
+            }
             override fun onReceivedHttpError(v: WebView?, r: WebResourceRequest?, resp: WebResourceResponse?) {
-                if (r?.isForMainFrame == true && !triedAlt) { triedAlt = true; v?.loadUrl(alt) }
+                if (r?.isForMainFrame == true && !triedAlt) { triedAlt = true; v?.loadUrl(old) }
             }
         }
-        web.loadUrl("https://isd.moe.gov.my/WorkOrder.do?woMode=viewWO&woID=$id")
+        web.loadUrl(alt)
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
