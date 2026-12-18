@@ -881,7 +881,12 @@
         });
       } else if (b.dataset.save) saveBlock(b);
     });
-    function open() { $("#maya").hidden = false; document.body.classList.add("maya-open"); refreshCtx(); draw(); setTimeout(() => input.focus(), 50); store.set("maya.open", true); }
+    // Dalam app Android v1.5+, Maya dibuka sebagai panel app sendiri (di ruang bawah senarai fail).
+    function native(text) {
+      try { if (Bridge.available() && window.TestLabApp.mayaOpenNative) { window.TestLabApp.mayaOpenNative(window.__TL_TOKEN, text || ""); return true; } } catch { /* guna panel portal */ }
+      return false;
+    }
+    function open() { if (native("")) return; $("#maya").hidden = false; document.body.classList.add("maya-open"); refreshCtx(); draw(); setTimeout(() => input.focus(), 50); store.set("maya.open", true); }
     function close() { $("#maya").hidden = true; document.body.classList.remove("maya-open"); store.set("maya.open", false); setTimeout(() => editor.refresh(), 0); }
     $("#mayaBtn").onclick = () => ($("#maya").hidden ? open() : close());
     $("#mayaClose").onclick = close;
@@ -896,7 +901,7 @@
       else if (q === "security") send("Semak fail ini untuk isu keselamatan (SQL injection, XSS, kata laluan dalam kod) sebelum dinaikkan ke production.", { file: true, output: false });
       else if (q === "new") { input.value = `Tulis fail baharu ${S.currentDir ? "dalam folder " + S.currentDir + " " : ""}yang `; input.focus(); }
     }));
-    return { open, close, refreshCtx, ask(text, opts) { open(); send(text, opts); } };
+    return { open, close, refreshCtx, ask(text, opts) { if (native(text)) return; open(); send(text, opts); } };
   })();
 
   // ------------------------------------------------------------ boot
@@ -914,7 +919,7 @@
     const v = store.get("view", "work");
     if (v !== "work") switchView(v);
     Bridge.refreshChip();
-    if (Bridge.available() && store.get("maya.open", false) && innerWidth > 900) Maya.open();
+    if (Bridge.available() && !window.TestLabApp.mayaOpenNative && store.get("maya.open", false) && innerWidth > 900) Maya.open();
     setInterval(loadStatus, 30000);
   })();
 })();
