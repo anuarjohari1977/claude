@@ -122,12 +122,12 @@ object Cloud {
     }
 
     /** Senarai nama fail dalam folder Box (WebDAV PROPFIND melalui OkHttp — HttpURLConnection tidak sokong PROPFIND). */
-    fun listNames(c: Context): List<String> {
+    fun listNames(c: Context, link: String? = null): List<String> {
         val cli = okhttp3.OkHttpClient.Builder().connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build()
         val body = """<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:displayname/></d:prop></d:propfind>"""
             .toRequestBody("application/xml".toMediaTypeOrNull())
-        for ((url, cred) in endpoints(c, "")) {
+        for ((url, cred) in endpoints(c, "", link)) {
             try {
                 val b = okhttp3.Request.Builder().url(url).method("PROPFIND", body).header("Depth", "1")
                     .header("X-Requested-With", "XMLHttpRequest").header("Accept-Encoding", "identity")
@@ -157,6 +157,7 @@ object Cloud {
     /** Folder Box khas untuk gambar lampiran ISD. */
     const val ATT_LINK = "https://box.fhsbatwork.com.my/s/LqrLE55DA833NSA"
     fun putAtt(c: Context, name: String, bytes: ByteArray, mime: String): Int = try { req(c, "PUT", name, bytes, mime, link = ATT_LINK).code } catch (_: Exception) { -1 }
+    fun delAtt(c: Context, name: String): Boolean = try { req(c, "DELETE", name, link = ATT_LINK).code in 200..299 } catch (_: Exception) { false }
     fun getAtt(c: Context, name: String): ByteArray? = try { val r = req(c, "GET", name, link = ATT_LINK); if (r.code in 200..299) r.body else null } catch (_: Exception) { null }
 
     fun getBytes(c: Context, name: String): ByteArray? = try {

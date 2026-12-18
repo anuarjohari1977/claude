@@ -31,30 +31,58 @@ class AttPass(private val c: Context, private val web: WebView, private val h: H
 
     fun run(recs: JSONObject, ids: Collection<String>, status: (String) -> Unit, max: Int, done: () -> Unit) {
         recsRef = recs; doneCb = done
+        status("Semak gambar lampiran di Box…")
+        Thread {
+            // 1) Senarai fail sedia ada di Box + buang gambar berganda (satu gambar sahaja bagi setiap nama fail setiap tiket)
+            val box = try { Cloud.listNames(c, Cloud.ATT_LINK) } catch (_: Exception) { emptyList() }
+            val keep = HashMap<String, String>()          // "<id>|<nama>" → nama fail di Box yang dikekalkan
+            val rx = Regex("^ISD_(\\d+)(?:_[0-9a-f-]+)?__(.+)$", RegexOption.IGNORE_CASE)
+            for (f in box.sortedBy { if (Regex("^ISD_\\d+__").containsMatchIn(it)) 0 else 1 }) {
+                val m = rx.find(f) ?: continue
+                val k = m.groupValues[1] + "|" + m.groupValues[2].lowercase()
+                if (keep.containsKey(k)) Cloud.delAtt(c, f) else keep[k] = f
+            }
+            h.post { build(ids, keep, status, max, box.isNotEmpty()) }
+        }.start()
+    }
+
+    private fun build(ids: Collection<String>, keep: Map<String, String>, status: (String) -> Unit, max: Int, listed: Boolean) {
+        val recs = recsRef
         val items = JSONArray()
         for (id in ids) {
             val r = recs.optJSONObject(id) ?: continue
-            val d = r.optJSONObject("detail") ?: continue
-            val have = r.optJSONArray("isdImg")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet()
-            val all = ArrayList<JSONObject>()
-            d.optJSONArray("att")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { all += it } }
-            d.optJSONArray("conv")?.let { cv -> for (i in 0 until cv.length()) cv.optJSONObject(i)?.optJSONArray("a")?.let { a -> for (j in 0 until a.length()) a.optJSONObject(j)?.let { all += it } } }
-            for (a in all) {
-                val n = a.optString("n"); val u = a.optString("u")
-                if (u.isBlank() || !IMG.containsMatchIn(n)) continue
-                val key = "ISD_${id}_" + Integer.toHexString(u.hashCode()) + "__" + safe(n)
-                if (key in have || owner.containsKey(key)) continue
-                owner[key] = id; items.put(JSONObject().put("k", key).put("u", u))
-                if (items.length() >= max) break
+            // isdImg = gambar yang memang ada di Box (tanpa pendua)
+            val prev = r.optJSONArray("isdImg")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+            val onBox = keep.filterKeys { it.startsWith("$id|") }.values.toMutableList()
+            val names = LinkedHashSet<String>()
+            if (listed) names += onBox else names += prev
+            val have = names.map { it.substringAfter("__").lowercase() }.toMutableSet()
+            val d = r.optJSONObject("detail")
+            if (d != null) {
+                val all = ArrayList<JSONObject>()
+                d.optJSONArray("att")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { all += it } }
+                d.optJSONArray("conv")?.let { cv -> for (i in 0 until cv.length()) cv.optJSONObject(i)?.optJSONArray("a")?.let { a -> for (j in 0 until a.length()) a.optJSONObject(j)?.let { all += it } } }
+                for (a in all) {
+                    val n = a.optString("n"); val u = a.optString("u")
+                    if (u.isBlank() || !IMG.containsMatchIn(n)) continue
+                    val sn = safe(n)
+                    if (sn.lowercase() in have) continue           // sudah ada → jangan salin semula
+                    have += sn.lowercase()
+                    if (items.length() >= max) continue
+                    val key = "ISD_${id}__$sn"
+                    owner[key] = id; items.put(JSONObject().put("k", key).put("u", u))
+                }
             }
-            if (items.length() >= max) break
+            r.put("isdImg", JSONArray(names.toList()))
         }
         if (items.length() == 0) { done(); return }
-        status("Gambar lampiran ISD: ${items.length()} fail…")
+        status("Gambar lampiran ISD baharu: ${items.length()} fail…")
         current = this
         web.evaluateJavascript(IsdJs.attFetch(items)) {}
         h.postDelayed({ end() }, 240_000)
     }
+
+    private fun done() { finished = true; ex.shutdown(); doneCb() }
 
     /** Dipanggil dari JavascriptInterface. */
     fun onAtt(key: String, dataUrl: String, mime: String) {
@@ -69,7 +97,7 @@ class AttPass(private val c: Context, private val web: WebView, private val h: H
                     val id = owner[key] ?: return@post
                     val r = recsRef.optJSONObject(id) ?: return@post
                     val a = r.optJSONArray("isdImg") ?: JSONArray().also { r.put("isdImg", it) }
-                    a.put(key)
+                    if ((0 until a.length()).none { a.optString(it) == key }) a.put(key)
                 }
             } catch (_: Exception) {}
         }
