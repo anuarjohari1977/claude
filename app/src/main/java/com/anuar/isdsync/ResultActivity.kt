@@ -200,7 +200,9 @@ class ResultActivity : AppCompatActivity() {
             out.put(JSONObject().put("date", u.optString("date")).put("note", u.optString("note"))
                 .put("status", u.optString("status").ifBlank { "OPEN" }).put("n", u.optString("n"))
                 .put("saved", SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date(u.optLong("saved"))))
-                .put("images", u.optJSONArray("images") ?: JSONArray()))
+                .put("images", u.optJSONArray("images") ?: JSONArray())
+                .put("key", u.optLong("saved"))
+                .put("canDel", Auth.isRootOrA(sess) || u.optString("u") == sess?.optString("phone")))
         }
         return out
     }
@@ -338,6 +340,43 @@ class ResultActivity : AppCompatActivity() {
                 } catch (e: Exception) {
                     js("onSaveErr(${JSONObject.quote(e.message ?: "ralat")})")
                 }
+            }.start()
+        }
+        /** Padam satu update (Root/Admin-A: semua; pengguna lain: update sendiri sahaja). */
+        @JavascriptInterface fun deleteUpdate(id: String, key: String) {
+            Thread {
+                try {
+                    val s = sess ?: throw Exception("Sesi tamat")
+                    val k = key.toLongOrNull() ?: throw Exception("rekod tak sah")
+                    var err: String? = null
+                    updates = Cloud.mutate(this@ResultActivity, Cloud.UPDATES) { d ->
+                        val a = d.optJSONArray(id) ?: run { err = "Update tiada"; return@mutate }
+                        val out = JSONArray(); var found = false
+                        for (i in 0 until a.length()) {
+                            val u = a.getJSONObject(i)
+                            if (!found && u.optLong("saved") == k) {
+                                if (!Auth.isRootOrA(s) && u.optString("u") != s.optString("phone")) { err = "Hanya boleh padam update sendiri"; return@mutate }
+                                found = true; continue
+                            }
+                            out.put(u)
+                        }
+                        if (!found) { err = "Update tiada"; return@mutate }
+                        if (out.length() == 0) d.remove(id) else d.put(id, out)
+                    }
+                    if (err != null) throw Exception(err)
+                    js("onSaved(${JSONObject.quote(id)},${safe(updatesJson(id))},${safe(buildData())},'Update dipadam')")
+                    Dataset.saveAll(this@ResultActivity, tickets, updates)
+                } catch (e: Exception) { js("onSaveErr(${JSONObject.quote(e.message ?: "ralat")})") }
+            }.start()
+        }
+        /** PDF laporan satu tiket (semua pengguna, tiket dalam skop). */
+        @JavascriptInterface fun reportPdf(spec: String, mode: String) {
+            Thread {
+                try {
+                    val f = Pdf.build(this@ResultActivity, JSONObject(spec))
+                    if (mode == "share") runOnUiThread { Pdf.share(this@ResultActivity, f) }
+                    else toast(if (Dataset.writePublic(this@ResultActivity, f.name, f.readBytes(), "application/pdf")) "PDF disimpan: Download/ANUAR ISD/${f.name}" else "Gagal simpan PDF")
+                } catch (e: Exception) { toast("PDF: ${e.message}") }
             }.start()
         }
         @JavascriptInterface fun userAction(json: String) {

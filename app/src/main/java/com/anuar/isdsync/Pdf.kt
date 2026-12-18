@@ -89,7 +89,7 @@ object Pdf {
         }
         page?.let { doc.finishPage(it) }
         val dir = File(a.cacheDir, "pdf").apply { mkdirs() }
-        val f = File(dir, "ISD_Analisis_" + SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date()) + ".pdf")
+        val f = File(dir, spec.optString("file", "ISD_Analisis").replace(Regex("[^A-Za-z0-9_-]"), "_") + "_" + SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date()) + ".pdf")
         f.outputStream().use { doc.writeTo(it) }
         doc.close()
         return f
