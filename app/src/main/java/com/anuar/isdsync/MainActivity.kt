@@ -104,6 +104,11 @@ class MainActivity : AppCompatActivity() {
         web.addJavascriptInterface(Bridge(), "AnuarBridge")
         web.webChromeClient = WebChromeClient()
         web.webViewClient = object : WebViewClient() {
+            // ISD cuba buka app "mesdp://" — sekat, kekal dalam paparan web
+            override fun shouldOverrideUrlLoading(v: WebView?, r: android.webkit.WebResourceRequest?): Boolean {
+                val sc = r?.url?.scheme ?: return false
+                return sc != "http" && sc != "https"
+            }
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 if (!syncing) setStatus("Memuatkan…")
             }

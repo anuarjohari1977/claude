@@ -111,6 +111,10 @@ object BgSync {
                 w.settings.javaScriptEnabled = true; w.settings.domStorageEnabled = true
                 w.addJavascriptInterface(bridge, "AnuarBridge")
                 w.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(v: WebView?, r: android.webkit.WebResourceRequest?): Boolean {
+                        val sc = r?.url?.scheme ?: return false
+                        return sc != "http" && sc != "https"
+                    }
                     override fun onPageFinished(v: WebView?, url: String?) {
                         when (phase) {
                             0 -> { phase = 1; main.postDelayed({

@@ -147,7 +147,7 @@ object IsdJs {
  var docs=[document]; document.querySelectorAll('iframe').forEach(function(f){try{if(f.contentDocument)docs.push(f.contentDocument)}catch(e){}});
  function T(e){return (e&&e.textContent||'').replace(/\s+/g,' ').trim()}
  for(var di=0;di<docs.length;di++){ var d=docs[di], all=d.querySelectorAll('div,section,aside,table,tbody,ul,dl'), box=null, bl=1e9;
-  for(var i=0;i<all.length;i++){ var t=T(all[i]); if(t.indexOf('Employee ID')>=0&&t.indexOf('Associated User')>=0&&t.indexOf('MAKLUMAT MASALAH')<0&&t.length<bl){box=all[i];bl=t.length;} }
+  for(var i=0;i<all.length;i++){ var t=T(all[i]); if(t.indexOf('Employee ID')>=0&&/Associated User|School Code|Job title|Department Name/i.test(t)&&t.indexOf('MAKLUMAT MASALAH')<0&&t.length<bl){box=all[i];bl=t.length;} }
   if(!box) continue;
   var out=[], seen={};
   box.querySelectorAll('*').forEach(function(r){ var ch=r.children; if(ch.length!==2) return;
