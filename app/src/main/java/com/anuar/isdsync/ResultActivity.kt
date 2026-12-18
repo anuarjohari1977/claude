@@ -421,7 +421,7 @@ class ResultActivity : AppCompatActivity() {
                 view?.evaluateJavascript("applyTheme('${Theme.get(this@ResultActivity)}')", null); loadAll()
             }
         }
-        web.loadDataWithBaseURL("https://local.app/", Page.HTML, "text/html", "UTF-8", null)
+        web.loadDataWithBaseURL("https://local.app/", Page.html(this), "text/html", "UTF-8", null)
         if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 5)
         Updater.announceIfUpdated(this)
         askBattery()
