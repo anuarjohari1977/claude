@@ -50,6 +50,7 @@ object BgSync {
         try {
             val lists = HashMap<String, JSONObject>()
             var det = JSONObject()
+            var reqCache: JSONObject? = null
             val ctx = c.applicationContext
             val prefs = Prefs.get(ctx)
 
@@ -72,7 +73,16 @@ object BgSync {
                 }
                 @JavascriptInterface fun details(json: String) {
                     det = try { JSONObject(json) } catch (_: Exception) { JSONObject() }
-                    finishAll()
+                    main.post {
+                        val w = web ?: run { finishAll(); return@post }
+                        val st = Store.load(ctx); val recs = st.getJSONObject("records")
+                        val cache = st.optJSONObject("reqCache") ?: JSONObject()
+                        val items = det.keys().asSequence().toList().mapNotNull { id ->
+                            val nd = det.optJSONObject(id) ?: return@mapNotNull null
+                            recs.optJSONObject(id)?.optJSONObject("detail")?.let { od -> if (od.optBoolean("reqDom") && !ReqDom.complete(nd)) nd.put("req", od.optJSONArray("req")).put("reqDom", true) }
+                            id to nd }.take(15)
+                        ReqDom(w, main).run(items, cache, {}) { reqCache = cache; finishAll() }
+                    }
                 }
                 @JavascriptInterface fun prog(d: Int, t: Int) {}
             }
@@ -171,6 +181,7 @@ object BgSync {
                         put("daerah", o.optString("daerah")); put("isu", o.optString("isu")) }
                 }
             } catch (_: Exception) {}
+            reqCache?.let { store.put("reqCache", it) }
             Store.save(ctx, store)
 
             // ---- 4) hantar ke Box supaya semua pengguna nampak ----

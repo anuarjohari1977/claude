@@ -44,6 +44,7 @@ object Dataset {
     /** Dokumen tiket (Box) daripada simpanan tempatan — tanpa update. */
     fun ticketsDoc(store: JSONObject): JSONObject {
         val out = JSONObject(store.toString())
+        out.remove("reqCache")
         val recs = out.optJSONObject("records") ?: JSONObject()
         recs.keys().forEach { k -> recs.optJSONObject(k)?.remove("updates") }
         return out

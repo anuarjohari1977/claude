@@ -621,7 +621,17 @@ $PRE
         if (union.isEmpty()) { syncing = false; setStatus("Tiada tiket dijumpai"); return }
         val need = needAll.filter { it in union }
         // Ambil butiran penuh ISD (Properties, Pemohon, Notes/Conversations) untuk SEMUA tiket semasa
-        fetchDetails(union.toList()) { det -> classify(store, need, det, union.toList()) }
+        fetchDetails(union.toList()) { det ->
+            val all = union.toList()
+            mergeDetails(store, det, all)
+            val recs2 = store.getJSONObject("records")
+            val cache = store.optJSONObject("reqCache") ?: JSONObject().also { store.put("reqCache", it) }
+            val items = all.mapNotNull { id -> recs2.optJSONObject(id)?.optJSONObject("detail")?.let { id to it } }
+            ReqDom(web, handler).run(items, cache, { setStatus(it) }) {
+                Store.save(this, store)
+                classify(store, need, all)
+            }
+        }
     }
 
     private fun fetchDetails(ids: List<String>, cb: (String) -> Unit) {
@@ -633,11 +643,19 @@ $PRE
         handler.postDelayed({ finish("{}") }, 300_000)
     }
 
-    private fun classify(store: JSONObject, need0: List<String>, detStr: String, all: List<String>) {
+    private fun mergeDetails(store: JSONObject, detStr: String, all: List<String>) {
         val recs = store.getJSONObject("records")
         val det = try { JSONObject(detStr) } catch (e: Exception) { JSONObject() }
         val nowD = System.currentTimeMillis()
-        all.forEach { id -> det.optJSONObject(id)?.let { recs.optJSONObject(id)?.put("detail", it)?.put("detAt", nowD) } }
+        all.forEach { id -> det.optJSONObject(id)?.let { nd ->
+            val r = recs.optJSONObject(id) ?: return@let
+            // kekalkan maklumat pemohon yang lengkap (dari panel ISD) jika API tidak beri medan penuh
+            r.optJSONObject("detail")?.let { od -> if (od.optBoolean("reqDom") && !ReqDom.complete(nd)) nd.put("req", od.optJSONArray("req")).put("reqDom", true) }
+            r.put("detail", nd).put("detAt", nowD) } }
+    }
+
+    private fun classify(store: JSONObject, need0: List<String>, all: List<String>) {
+        val recs = store.getJSONObject("records")
         all.forEach { id -> recs.optJSONObject(id)?.let { r -> if (r.has("detail")) Derive.fromDetail(r) } }
         // Negeri / daerah / sekolah terus dari medan ISD (MAKLUMAT MASALAH ICT & maklumat pemohon) — tak perlu Claude
         val ids = need0.filter { id -> val r = recs.optJSONObject(id) ?: return@filter false; !Derive.fromDetail(r) }

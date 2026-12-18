@@ -574,10 +574,8 @@ function fmt(iso){const p=(iso||'').split('-');return p.length==3?p[2]+'/'+p[1]+
 function reqTop(d){const t=d.detail||{}, r=t.req||[];
  const g=k=>{const x=r.find(y=>y[0].toLowerCase()==k.toLowerCase());return x&&x[1]&&x[1]!='-'?x[1]:''};
  const name=g('Nama')||t.requester||col(d.cols,'REQUESTER');
- const keys=[['Employee ID','Employee ID'],['Department Name','Department Name'],['Phone','Phone'],['Mobile','Mobile'],['State','State'],['School Name','School Name'],['Section / Unit','Section / Unit'],['Job title','Job title'],['School Code','School Code'],['Level','Level'],['Department','Department'],['Grade','Grade'],['Reporting To','Reporting To'],['Additional Description','Additional Description'],['Associated User Groups','Associated User Groups']];
- let rows=''; const used={};
- keys.forEach(k=>{const v=g(k[0]); used[k[0].toLowerCase()]=1; rows+='<div class="ri"><span>'+esc(k[1])+'</span><b>'+esc(v||'-')+'</b></div>'});
- r.forEach(x=>{const k=(x[0]||'').toLowerCase(); if(used[k]||k=='nama'||k=='e-mel'||k=='site'||!x[1]||x[1]=='-') return; rows+='<div class="ri"><span>'+esc(x[0])+'</span><b>'+esc(x[1])+'</b></div>'});
+ let rows='';
+ r.forEach(x=>{const k=(x[0]||'').toLowerCase(); if(k=='nama'||k=='e-mel'||k=='site') return; rows+='<div class="ri"><span>'+esc(x[0])+'</span><b>'+esc(x[1]||'-')+'</b></div>'});
  return '<div class="rtop"><div class="rh"><div class="av">👤</div><div><b>'+esc(name||'-')+'</b><small>'+esc(g('E-mel'))+'</small></div></div>'+
   (r.length?'<div class="rg">'+rows+'</div>':'<div style="font-size:12px;opacity:.75">Maklumat pemohon penuh (Employee ID, Phone, State, School Name, School Code, Level, Department, Grade…) akan dipaparkan selepas Salin Semua berjaya.</div>')+'</div>'}
 function isdTab(b,k){const w=b.closest('.isd');w.querySelectorAll('.zitabs span').forEach(x=>x.classList.toggle('on',x==b));w.querySelectorAll('.zipane').forEach(x=>x.classList.toggle('on',x.dataset.k==k))}
@@ -603,7 +601,7 @@ function isdView(d){
  h+='<div class="zipane" data-k="r">'+isdReq(rn,rm,req)+'</div></div>';
  return h}
 function isdReq(rn,rm,req){return '<div class="zrq"><div class="zav">👤</div><div><b>'+esc(rn||'-')+'</b><div style="font-size:12px;color:#5f6368">'+esc(rm)+'</div></div></div>'+
- isdRows((req||[]).filter(x=>x[0]!='Nama'&&x[0]!='E-mel'))}
+ isdRows((req||[]).filter(x=>x[0]!='Nama'&&x[0]!='E-mel'&&x[0]!='Site'))}
 function showModal(id){
  const d=DATA.find(x=>x.id==id); if(!d) return; curId=id; pending=[]; newSt=d.ws=='CLOSE'?'CLOSE':'OPEN';
  const s=st(d), c=d.cols||{}, t=d.detail||{};

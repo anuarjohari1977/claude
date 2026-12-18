@@ -57,15 +57,25 @@ object IsdJs {
  function udf(o,L){ var a=[]; if(!o) return a; for(var k in o){ var v=nm(o[k]); a.push([L[k]||k.replace(/^udf_[a-z]+_/,'Medan '),v||'-']); } return a; }
  function att(list){ return (list||[]).map(function(x){return {n:x.name||'',s:nm(x.size),u:x.content_url||''}}); }
  var ucache={};
- async function user(q){ var rq=q.requester||{}, id=rq.id; var u=null;
+ async function user(q){ var rq=q.requester||{}, id=rq.id; var u={}, got=0;
   if(id){ if(ucache[id]) return ucache[id];
-   var j=await api('/api/v3/users/'+id); u=j&&j.user; if(!u){ j=await api('/api/v3/requesters/'+id); u=j&&j.requester; } }
-  u=u||rq;
-  var a=[['Nama',nm(u.name)||nm(rq.name)],['E-mel',u.email_id||rq.email_id||''],['Employee ID',nm(u.employee_id)||'-'],
-   ['Department Name',nm(u.department)||'-'],['Phone',nm(u.phone)||'-'],['Mobile',nm(u.mobile)||'-'],
-   ['Additional Description',plain(u.description)||'-'],['Job title',nm(u.job_title)||'-'],['Reporting To',nm(u.reporting_to)||'-'],
-   ['Site',nm(u.site)||'-'],['Associated User Groups',nm(u.user_groups)||nm(u.associated_user_groups)||'-']];
-  a=a.concat(udf(u.udf_fields,LU)); if(id) ucache[id]=a; return a; }
+   var eps=['/api/v3/users/'+id,'/api/v3/requesters/'+id,'/api/v3/technicians/'+id];
+   for(var e=0;e<eps.length;e++){ var j=await api(eps[e]); var x=j&&(j.user||j.requester||j.technician);
+    if(x){ got++; for(var k in x){ if(k=='udf_fields'){ u.udf_fields=u.udf_fields||{}; for(var f in x.udf_fields) if(x.udf_fields[f]!=null&&x.udf_fields[f]!=='') u.udf_fields[f]=x.udf_fields[f]; }
+      else if(x[k]!=null&&x[k]!==''&&(u[k]==null||u[k]==='')) u[k]=x[k]; } } } }
+  for(var k2 in rq) if(u[k2]==null||u[k2]==='') u[k2]=rq[k2];
+  var dep=nm(u.department), site=nm(u.site);
+  var U=udf(u.udf_fields,LU), uv=function(l){for(var i=0;i<U.length;i++) if(U[i][0].toLowerCase()==l.toLowerCase()) return U[i][1]; return ''};
+  // susunan sama seperti panel pemohon ISD
+  var a=[['Nama',nm(u.name)],['E-mel',u.email_id||''],['Employee ID',nm(u.employee_id)||'-'],
+   ['Department Name',(dep&&site&&dep.indexOf(site)<0?dep+', '+site:dep)||'-'],['Phone',nm(u.phone)||'-'],
+   ['Additional Description',plain(u.description)||'-'],['State',uv('State')||'-'],['School Name',uv('School Name')||'-'],
+   ['Section / Unit',uv('Section / Unit')||uv('Section/Unit')||'-'],['Job title',nm(u.job_title)||'-'],['Reporting To',nm(u.reporting_to)||'-'],
+   ['Mobile',nm(u.mobile)||'-'],['School Code',uv('School Code')||'-'],['Level',uv('Level')||'-'],['Department',uv('Department')||'-'],
+   ['Grade',uv('Grade')||'-'],['Associated User Groups',nm(u.user_groups)||nm(u.associated_user_groups)||'-']];
+  var have={}; a.forEach(function(x){have[x[0].toLowerCase()]=1});
+  U.forEach(function(x){ if(!have[x[0].toLowerCase()]) a.push(x); });
+  if(id) ucache[id]=a; return a; }
  async function notes(id){ var j=await api('/api/v3/requests/'+id+'/notes?input_data='+encodeURIComponent(JSON.stringify({list_info:{row_count:50}})));
   var L=(j&&j.notes)||[], o=[];
   for(var i=0;i<L.length&&i<30;i++){ var n=L[i], d=n.description;
@@ -130,4 +140,26 @@ object IsdJs {
  if(approx&&best){ await grab(best[0],best[1],best[2]); return; }
  AnuarBridge.list(JSON.stringify({ok:false,log:log}));
 })(${JSONArray(cands)},$want,$approx);"""
+
+    /** Baca panel pemohon pada halaman butiran tiket ISD (label → nilai, susunan sama seperti ISD). */
+    val reqPanel = """
+(function(){ try{
+ var docs=[document]; document.querySelectorAll('iframe').forEach(function(f){try{if(f.contentDocument)docs.push(f.contentDocument)}catch(e){}});
+ function T(e){return (e&&e.textContent||'').replace(/\s+/g,' ').trim()}
+ for(var di=0;di<docs.length;di++){ var d=docs[di], all=d.querySelectorAll('div,section,aside,table,tbody,ul,dl'), box=null, bl=1e9;
+  for(var i=0;i<all.length;i++){ var t=T(all[i]); if(t.indexOf('Employee ID')>=0&&t.indexOf('Associated User')>=0&&t.indexOf('MAKLUMAT MASALAH')<0&&t.length<bl){box=all[i];bl=t.length;} }
+  if(!box) continue;
+  var out=[], seen={};
+  box.querySelectorAll('*').forEach(function(r){ var ch=r.children; if(ch.length!==2) return;
+   if(ch[0].querySelector('div,td,li,dt')&&ch[0].children.length>1) return;
+   var k=T(ch[0]).replace(/\s*:\s*$/,''), v=T(ch[1]).replace(/^:\s*/,'');
+   if(!k||k.length>40||seen[k]||v.length>300) return; if(/^requests?\s*\(/i.test(k)) return;
+   if(T(ch[1]).indexOf('Employee ID')>=0) return;
+   seen[k]=1; out.push([k,v||'-']); });
+  var em=''; box.querySelectorAll('*').forEach(function(x){ if(!em&&!x.children.length){ var m=T(x).match(/^[\w.+-]+@[\w-]+(\.[\w-]+)+$/); if(m) em=m[0]; } });
+  return JSON.stringify({ok:out.length>=3,email:em,p:out});
+ }
+ return JSON.stringify({ok:false});
+ }catch(e){ return JSON.stringify({ok:false,err:e.message}); }
+})();"""
 }
