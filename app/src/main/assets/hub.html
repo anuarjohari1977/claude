@@ -280,8 +280,8 @@ body.glass .modal{z-index:30}
 .sb-it .bd{margin-left:auto;font-size:11px;min-width:20px;height:20px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.1);color:#ddd;padding:0 5px}
 .sb-it .bd.r{background:#e0352b;color:#fff}
 .sb-card{margin-top:auto;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:12px}
-.sb-card small{color:#9a9a9a;font-size:11px}.sb-card b{display:block;font-size:44px;font-weight:800;line-height:1.05;color:#fff;margin:3px 0}
-.sbrow{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.sbpc{font-size:44px;font-weight:800;line-height:1.05}
+.sb-card small{color:#9a9a9a;font-size:11px}.sb-card b{display:block;font-size:22px;font-weight:800;line-height:1.15;color:#fff;margin:4px 0 2px}
+.sbrow{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.sbpc{display:block;font-size:44px;font-weight:800;line-height:1.05;margin:6px 0 2px}
 .sbbar{height:6px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden;margin:4px 0 8px}.sbbar span{display:block;height:100%;border-radius:4px}
 body.light .sb-card b{color:#2b2620}
 .sb-card i{font-style:normal;font-size:11px;color:#9a9a9a}.sb-card i:before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:#2fa35a;margin-right:5px}
@@ -969,8 +969,10 @@ function buildChrome(){
  if(META.admin) h+='<div class="sb-sec">ISD</div><div class="sb-it" title="Skrin ISD" onclick="Android.isd()">'+svg('isd')+'<span class="lb">Skrin ISD</span></div><div class="sb-it" title="Salin Semula" onclick="Android.resync()">'+svg('rs')+'<span class="lb">Salin Semula</span></div>';
  if(META.master) h+='<div class="sb-it" title="Kecilkan gambar Box" onclick="shrinkBox()"><span style="font-size:18px;width:22px;text-align:center">🗜</span><span class="lb">Kecilkan gambar Box</span></div>';
  { const pc=DATA.length?Math.round(open*100/DATA.length):0, pcl=pc<=30?'#2ecc55':(pc<=65?'#f5c518':'#ff3b3b');
- h+='<div class="sb-card"><small>Tiket OPEN dalam skop</small><div class="sbrow"><b class="cu">'+open+'</b><span class="sbpc" style="color:'+pcl+';text-shadow:0 0 14px '+pcl+'66">'+pc+'%</span></div>'+
-  '<div class="sbbar"><span style="width:'+pc+'%;background:'+pcl+'"></span></div><i>'+(DATA.length-open)+' daripada '+DATA.length+' telah CLOSE</i></div>'; }
+ h+='<div class="sb-card"><small>Tiket OPEN dalam skop</small><b class="sbn"><span class="cu">'+open+'</span> case</b>'+
+  '<i>'+(DATA.length-open)+' daripada '+DATA.length+' telah CLOSE</i>'+
+  '<div class="sbpc" style="color:'+pcl+';text-shadow:0 0 14px '+pcl+'66">'+pc+'%</div>'+
+  '<div class="sbbar"><span style="width:'+pc+'%;background:'+pcl+'"></span></div></div>'; }
  h+='<div class="sb-sw"><span>Kaca gelap</span><span class="sw'+(THEME=='glass'?' on':'')+'" onclick="setGlass(THEME!=\'glass\')"></span></div>';
  h+='<div class="sb-user" onclick="openM(\'pinM\')"><div class="av">'+esc(inits(META.name))+'</div><div><b>'+esc(META.name)+'</b><span>'+esc(META.roleName)+'</span></div></div>';
  el('side').innerHTML=h;
