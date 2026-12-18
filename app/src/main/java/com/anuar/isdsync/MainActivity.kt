@@ -348,9 +348,11 @@ $PRE
   if(!vis(e)) return; var t=(e.innerText||'').replace(/\s+/g,' ').trim();
   if(re.test(t) && t.length<40){ var n=e.querySelectorAll('*').length; if(n<bestN){best=e;bestN=n;} } });
  if(!best) return 'NOTFOUND';
+ var cnt=-1, p=best; for(var u=0;u<5&&p;u++,p=p.parentElement){ var tt=(p.innerText||'').replace(/\s+/g,' ').trim();
+  var mm=tt.match(new RegExp(${q(rx)}+'\\s*(\\d+)','i')); if(mm){cnt=parseInt(mm[mm.length-1]);break;} }
  best.scrollIntoView({block:'center'});
  best.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window}));
- return 'CLICKED';
+ return 'CLICKED|'+cnt;
 })();"""
 
     private val nextJs = """
@@ -471,7 +473,7 @@ $PRE
 
     private fun syncNextList() {
         if (listIdx >= LISTS.size) { afterAll(); return }
-        rows.clear(); headers = emptyList(); pageCount = 0; noNewCount = 0; openTries = 0; apiTried = false; apiFallback = false; viaApi = false
+        rows.clear(); headers = emptyList(); pageCount = 0; noNewCount = 0; openTries = 0; apiTried = false; apiFallback = false; viaApi = false; homeCount = -1
         setStatus("Membuka ${label()}…")
         afterLoad = { handler.postDelayed({ clickList() }, 3000) }
         web.loadUrl(HOME_VIEW)
@@ -480,7 +482,15 @@ $PRE
     private fun clickList() {
         web.evaluateJavascript(openListJs(LISTS[listIdx].third)) { r ->
             when {
-                r?.contains("CLICKED") == true -> handler.postDelayed({ waitTable(0) }, 2500)
+                r?.contains("CLICKED") == true -> {
+                    val cnt = Regex("CLICKED\\|(-?\\d+)").find(r)?.groupValues?.get(1)?.toIntOrNull() ?: -1
+                    homeCount = cnt
+                    if (cnt > 0) {
+                        // Cara utama: API ISD dengan bilangan tepat seperti di Home (cth. Pending Requests 65)
+                        apiTried = true
+                        tryApi(cnt) { ok -> if (ok && rows.size == cnt) { viaApi = true; finishList() } else { rows.clear(); handler.postDelayed({ waitTable(0) }, 500) } }
+                    } else handler.postDelayed({ waitTable(0) }, 2500)
+                }
                 openTries < 6 -> { openTries++; handler.postDelayed({ clickList() }, 1500) }
                 else -> skipList("${label()} tak dijumpai di Home")
             }
@@ -493,7 +503,7 @@ $PRE
             // Sandaran: senarai Home tak dapat dibaca → ambil terus melalui API ISD
             apiFallback = true
             setStatus("${label()}: cuba melalui API ISD…")
-            tryApi(-1) { ok ->
+            tryApi(homeCount, true) { ok ->
                 if (ok && rows.isNotEmpty()) { viaApi = true; finishList() }
                 else { toast(msg); summary += "${label()}: gagal (${msg.substringAfter(": ").take(60)})"; listIdx++; syncNextList() }
             }
@@ -503,6 +513,7 @@ $PRE
         listIdx++; syncNextList()
     }
     private var viaApi = false
+    private var homeCount = -1
 
     private fun parseJs(raw: String?): JSONObject? = try {
         if (raw == null || raw == "null") null else JSONObject(JSONTokener(raw).nextValue() as String)
@@ -564,8 +575,8 @@ $PRE
         } else finishList()
     }
 
-    private fun apiListJs(cands: List<String>, want: Int) = """
-(async function(cands,want){
+    private fun apiListJs(cands: List<String>, want: Int, approx: Boolean) = """
+(async function(cands,want,approx){
  var ck=(document.cookie.match(/sdpcsrfcookie=([^;]+)/)||[])[1]||'';
  var H={'Accept':'application/vnd.manageengine.sdp.v3+json','X-ZCSRF-TOKEN':'sdpcsrfparam='+ck,'X-Requested-With':'XMLHttpRequest'};
  function nm(o){return (o&&(o.name||o.display_value))||'';}
@@ -573,23 +584,32 @@ $PRE
   var li={list_info:{row_count:100,start_index:start,get_total_count:true,filter_by:{name:f},sort_field:'id',sort_order:'asc'}};
   var r=await fetch('/api/v3/requests?input_data='+encodeURIComponent(JSON.stringify(li)),{credentials:'include',headers:H});
   if(!r.ok) return null; return await r.json(); }
- var log=[];
- for(var i=0;i<cands.length;i++){ var f=cands[i];
-  try{ var j=await page(f,1); if(!j||!j.list_info){log.push(f+':x');continue}
-   var tot=j.list_info.total_count; log.push(f+':'+tot); if(want>=0?tot!=want:!(tot>0)) continue;
-   var all=j.requests||[], st=101;
+ var log=[], best=null;
+ // cari juga nama penapis sebenar ISD (jika API membenarkan)
+ try{ var kw=cands[0].toLowerCase().indexOf('overdue')>=0?/overdue/i:/pending|open/i;
+  var lf=await fetch('/api/v3/list_view_filters/show_all?input_data='+encodeURIComponent(JSON.stringify({module:'request'})),{credentials:'include',headers:H});
+  if(lf.ok){ var lj=await lf.json(); var ex=[]; (function walk(o,d){ if(!o||typeof o!='object'||d>6) return; if(typeof o.name=='string'&&kw.test(o.name+' '+(o.display_name||''))) ex.push(o.name); for(var k in o) walk(o[k],d+1); })(lj,0);
+   ex.forEach(function(n){ if(cands.indexOf(n)<0) cands.push(n); }); log.push('filters:'+ex.length); } }catch(e){}
+ async function grab(f,tot,j){ var all=j.requests||[], st=101;
    while(all.length<tot && st<3000){ var k=await page(f,st); if(!k||!k.requests||!k.requests.length) break; all=all.concat(k.requests); st+=100; }
    var rows=all.map(function(q){return [String(q.id),q.subject||'',nm(q.requester),nm(q.technician)||nm(q.group),nm(q.due_by_time),nm(q.status),nm(q.created_time),nm(q.site),nm(q.priority),nm(q.group)]});
-   AnuarBridge.list(JSON.stringify({ok:true,f:f,h:['ID','SUBJECT','REQUESTER','ASSIGNED TO','DUEBY DATE','STATUS','CREATED DATE','SITE','PRIORITY','GROUP'],r:rows,log:log})); return;
+   AnuarBridge.list(JSON.stringify({ok:true,f:f,approx:tot!=want,h:['ID','SUBJECT','REQUESTER','ASSIGNED TO','DUEBY DATE','STATUS','CREATED DATE','SITE','PRIORITY','GROUP'],r:rows,log:log})); }
+ for(var i=0;i<cands.length;i++){ var f=cands[i];
+  try{ var j=await page(f,1); if(!j||!j.list_info){log.push(f+':x');continue}
+   var tot=j.list_info.total_count; log.push(f+':'+tot); if(!(tot>0)) continue;
+   if(want>0&&tot!=want){ if(!best||Math.abs(tot-want)<Math.abs(best[1]-want)) best=[f,tot,j]; continue; }
+   await grab(f,tot,j); return;
   }catch(e){log.push(f+':'+e.message)} }
+ if(approx&&best){ await grab(best[0],best[1],best[2]); return; }
  AnuarBridge.list(JSON.stringify({ok:false,log:log}));
-})(${JSONArray(cands)},$want);"""
+})(${JSONArray(cands)},$want,$approx);"""
 
-    private fun tryApi(total: Int, cb: (Boolean) -> Unit) {
+    private fun tryApi(total: Int, approx: Boolean = false, cb: (Boolean) -> Unit) {
         val name = LISTS[listIdx].first
         val cands = if (name == "overdue")
-            listOf("My_Overdue_Requests", "Overdue_User", "My_Overdue_System", "Overdue_System")
-        else listOf("My_Pending_Requests", "Pending_User", "My_Pending_System", "Pending_System", "My_Open_Requests", "Open_User", "Open_System")
+            listOf("My_Overdue_Requests", "Overdue_User", "My_Overdue_System", "Overdue_System", "Overdue_Requests", "All_Overdue_Requests", "My_Overdue")
+        else listOf("My_Pending_Requests", "Pending_User", "My_Pending_System", "Pending_System", "Pending_Requests", "All_Pending_Requests", "My_Pending",
+            "My_Open_Requests", "Open_User", "Open_System", "My_Open_System", "All_Pending_User", "All_Requests_Pending")
         setStatus("${label()}: ambil " + (if (total >= 0) "$total " else "") + "tiket melalui API ISD…")
         var done = false
         val finish = { ok: Boolean -> runOnUiThread { if (!done) { done = true; onList = null; cb(ok) } } }
@@ -609,7 +629,7 @@ $PRE
                 finish(rows.size > 0 || r.length() > 0)
             } else finish(false)
         }
-        web.evaluateJavascript(apiListJs(cands, total)) {}
+        web.evaluateJavascript(apiListJs(cands, total, approx)) {}
         handler.postDelayed({ finish(false) }, 60_000)
     }
 
