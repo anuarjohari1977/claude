@@ -142,8 +142,8 @@ class MainActivity : AppCompatActivity() {
     private fun applyTheme() {
         val light = Theme.get(this) == "light"
         findViewById<android.view.ViewGroup>(android.R.id.content)?.getChildAt(0)
-            ?.setBackgroundColor(if (light) 0xFFF8F3E8.toInt() else 0xFF1E2430.toInt())
-        if (::status.isInitialized) status.setTextColor(if (light) 0xFF2F6F8F.toInt() else 0xFF9FD3FF.toInt())
+            ?.setBackgroundColor(if (Theme.get(this) == "dark") 0xFF1E2430.toInt() else Theme.bg(this))
+        if (::status.isInitialized) status.setTextColor(when (Theme.get(this)) { "light" -> 0xFF2F6F8F.toInt(); "glass" -> 0xFFFF8A7A.toInt(); else -> 0xFF9FD3FF.toInt() })
     }
 
     override fun onResume() {
@@ -169,7 +169,7 @@ class MainActivity : AppCompatActivity() {
         menu.add(0, 4, 0, "Auto-update").setCheckable(true).setChecked(Updater.autoOn(this))
         menu.add(0, 3, 1, "Simpan semula dataset CSV")
         menu.add(0, 2, 2, "Padam data simpanan")
-        menu.add(0, 10, 3, "Tema: gelap / cerah (krim)")
+        menu.add(0, 10, 3, "Tema: kaca merah / gelap / krim")
         menu.add(0, 9, 3, "Log keluar")
         return true
     }
@@ -177,8 +177,8 @@ class MainActivity : AppCompatActivity() {
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
             9 -> { Auth.logout(this); startActivity(Intent(this, LoginActivity::class.java)); finish() }
-            10 -> { Theme.set(this, if (Theme.get(this) == "light") "dark" else "light"); applyTheme()
-                    toast("Tema " + if (Theme.get(this) == "light") "cerah (krim)" else "gelap") }
+            10 -> { Theme.set(this, Theme.next(Theme.get(this))); applyTheme()
+                    toast("Tema " + when (Theme.get(this)) { "light" -> "cerah (krim)"; "glass" -> "kaca merah"; else -> "gelap" }) }
             1 -> Updater.check(this, manual = true)
             4 -> { val on = !Updater.autoOn(this); Updater.setAuto(this, on); item.isChecked = on
                    toast("Auto-update " + if (on) "HIDUP" else "MATI") }

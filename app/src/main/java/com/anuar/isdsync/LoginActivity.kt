@@ -108,6 +108,15 @@ body.light h1{color:#3b3226}body.light .sub,body.light label,body.light .note{co
 body.light .seg{background:#f3ead8;border-color:#e3d5b8}body.light .seg div{color:#8a7558}body.light .seg .on{background:#2e9d6e;color:#fff}
 body.light input,body.light select{background:#fffaf0;border-color:#dcc9a6;color:#3b3226}body.light input::placeholder{color:#b3a184}
 body.light .btn{background:#2e9d6e}body.light .lnk{color:#2e7d5a}body.light .ok{color:#2e7d4f}body.light .err{color:#c0392b}
+body.glass{background:radial-gradient(ellipse at 75% 8%,rgba(255,255,255,.09),transparent 45%),radial-gradient(ellipse at 15% 85%,rgba(224,53,43,.16),transparent 55%),linear-gradient(160deg,#2b2b2b,#1b1b1b 45%,#0e0e0e);color:#eee}
+body.glass .card{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:0 20px 60px rgba(0,0,0,.5);animation:pop .6s cubic-bezier(.2,.8,.2,1)}
+body.glass h1{color:#fff}body.glass .sub,body.glass label,body.glass .note{color:#a0a0a0}
+body.glass .seg{background:rgba(0,0,0,.3);border-color:rgba(255,255,255,.1)}body.glass .seg div{color:#bbb}body.glass .seg .on{background:#e0352b;color:#fff;box-shadow:0 6px 18px rgba(224,53,43,.45)}
+body.glass input,body.glass select{background:rgba(0,0,0,.3);border-color:rgba(255,255,255,.12);color:#eee}
+body.glass .btn{background:#e0352b;box-shadow:0 8px 22px rgba(224,53,43,.45)}body.glass .lnk{color:#ff8a7a}body.glass .ok{color:#7fe0a0}
+@keyframes pop{from{opacity:0;transform:translateY(18px) scale(.96);filter:blur(8px)}to{opacity:1;transform:none;filter:none}}
+.seg div{transition:background .35s,color .35s,box-shadow .35s}
+#L,#R,#B,#S{animation:pop .45s cubic-bezier(.2,.8,.2,1)}
 </style></head><body>
 <div class="card">
  <h1>ANUAR ISD</h1>
@@ -157,8 +166,10 @@ body.light .btn{background:#2e9d6e}body.light .lnk{color:#2e7d5a}body.light .ok{
  <div class="lnk"><span onclick="tab('B')">⚙ Sambungan Box</span> • <span id="thm" onclick="tgl()"></span> • v__VER__</div>
 </div>
 <script>
-function thm(t){document.body.classList.toggle('light',t=='light');document.getElementById('thm').textContent=t=='light'?'🌙 Tema gelap':'☀️ Tema cerah'}
-function tgl(){const t=document.body.classList.contains('light')?'dark':'light';thm(t);Android.setTheme(t)}
+let TH='glass';
+function thm(t){TH=t;document.body.classList.toggle('light',t=='light');document.body.classList.toggle('glass',t=='glass');
+ document.getElementById('thm').textContent={glass:'🌙 Tema gelap',dark:'☀️ Tema krim',light:'◆ Tema kaca merah'}[t]}
+function tgl(){const t={glass:'dark',dark:'light',light:'glass'}[TH];thm(t);Android.setTheme(t)}
 function v(id){return document.getElementById(id).value.trim()}
 function tab(t){['L','R','B','S'].forEach(x=>document.getElementById(x).className=(x==t?'':'hide'));
  document.getElementById('tL').className=t=='L'?'on':''; document.getElementById('tR').className=t=='R'?'on':'';

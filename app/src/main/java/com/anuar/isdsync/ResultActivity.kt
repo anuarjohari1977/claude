@@ -411,7 +411,7 @@ class ResultActivity : AppCompatActivity() {
         if (sess == null) { goLogin(); return }
         supportActionBar?.hide()
         web = WebView(this)
-        web.setBackgroundColor(if (Theme.get(this) == "light") 0xFFF8F3E8.toInt() else 0xFF0B1220.toInt())
+        web.setBackgroundColor(Theme.bg(this))
         setContentView(web)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
