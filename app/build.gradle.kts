@@ -14,7 +14,7 @@ android {
         versionCode = run
         versionName = "1.$run"
         // Alamat portal lalai (boleh ditukar dalam app: menu › Tetapan portal)
-        buildConfigField("String", "DEFAULT_URL", "\"https://testlab.kamk4u.link\"")
+        buildConfigField("String", "DEFAULT_URL", "\"https://testlab.kami4u.link\"")
     }
     // Kunci tandatangan tetap dibaca daripada GitHub Secrets (tidak disimpan dalam repo).
     val ks = System.getenv("APP_KEYSTORE")

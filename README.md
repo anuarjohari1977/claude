@@ -7,14 +7,15 @@ APK dibina automatik oleh GitHub Actions setiap kali kod ditolak ke cawangan `te
 Ambil `TestLAB.apk` terkini di halaman **Releases** (tag `testlab-build-N`).
 
 ## Ciri
-- Membuka portal TestLAB (lalai: `https://testlab.kamk4u.link`). Alamat boleh ditukar: menu ⋮ › **Tetapan portal**.
+- Membuka portal TestLAB (lalai: `https://testlab.kami4u.link`). Alamat boleh ditukar: menu ⋮ › **Tetapan portal**.
 - Sesi log masuk diingati antara pembukaan app.
 - **Muat naik fail** dari telefon ke workspace ujian (butang Muat naik di portal).
 - **Muat turun** fail dan laporan ujian ke folder *Downloads* telefon.
 - **Pratonton Web** dibuka dalam tetingkap dalam app; log masuk pelayan pratonton boleh diingati.
 - Pautan luar (Google Drive dan lain-lain) dibuka dalam pelayar telefon.
 - **Kemas kini automatik**: app menyemak release `testlab-build-N` terkini dan menawarkan untuk memasangnya.
-- **✦ Maya** di bar atas membuka pembantu AI Maya (Claude) dalam portal. Menu ⋮ juga ada **Segerak storan (Box)** dan **Tetapan storan & Box** (perlukan server TestLAB versi Box/Maya).
+- **✦ Maya** di bar atas membuka pembantu AI Maya (Claude) dalam portal. **Kunci API Claude disimpan dalam app ini sahaja** (menu ⋮ › Tetapan AI Maya), tidak di server. App memanggil Claude terus dari telefon; portal hanya menyediakan arahan dan konteks (fail semasa, output ujian).
+- **Tetapan Box** (menu ⋮): pautan kongsi Box, kata laluan dan storan utama (Box / Google Drive). Disimpan di portal, jadi sama seperti dalam Tetapan portal. Menu ⋮ › Segerak storan (Box) memuat turun fail terkini.
 - Menu ⋮: Muat semula, Laman utama, Buka dalam pelayar, Log keluar & kosongkan sesi, Semak kemas kini.
 
 ## Pemasangan

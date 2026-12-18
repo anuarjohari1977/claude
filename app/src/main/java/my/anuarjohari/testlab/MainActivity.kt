@@ -27,6 +27,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.webkit.CookieManager
 import android.webkit.HttpAuthHandler
+import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -41,10 +42,17 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import android.widget.Toolbar
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 
 /**
@@ -66,6 +74,9 @@ class MainActivity : Activity() {
     private var pendingDownload: (() -> Unit)? = null
     private val authTried = HashMap<String, Int>()
     private val main = Handler(Looper.getMainLooper())
+    /** Token rawak sesi: hanya halaman portal (asal yang sama) menerimanya, bukan halaman pratonton ujian. */
+    private val bridgeToken = UUID.randomUUID().toString()
+    private val mayaJobs = ConcurrentHashMap<String, Maya.Job>()
 
     private val portalUrl: String
         get() = prefs.getString(KEY_URL, null)?.takeIf { it.isNotBlank() } ?: BuildConfig.DEFAULT_URL
@@ -127,6 +138,8 @@ class MainActivity : Activity() {
         }
         content = FrameLayout(this)
         web = newWebView(isPopup = false)
+        // Jambatan Maya hanya pada WebView utama (bukan tetingkap pratonton yang memuatkan kod ujian).
+        web.addJavascriptInterface(Bridge(), "TestLabApp")
         content.addView(web, FrameLayout.LayoutParams(-1, -1))
         errorView = buildErrorView()
         content.addView(errorView, FrameLayout.LayoutParams(-1, -1))
@@ -226,7 +239,8 @@ class MainActivity : Activity() {
         // Nilai 'order' mesti positif; nilai negatif menyebabkan IllegalArgumentException dalam Menu Android.
         menu.add(0, M_MAYA, 1, "✦ Maya").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         menu.add(0, M_SYNC, 2, "Segerak storan (Box)")
-        menu.add(0, M_STORAGE, 3, "Tetapan storan & Box")
+        menu.add(0, M_BOX, 3, "Tetapan Box")
+        menu.add(0, M_MAYA_SETTINGS, 3, "Tetapan AI Maya (Claude)")
         menu.add(0, M_RELOAD, 4, "Muat semula")
         menu.add(0, M_HOME, 5, "Laman utama portal")
         menu.add(0, M_BROWSER, 6, "Buka dalam pelayar")
@@ -246,9 +260,10 @@ class MainActivity : Activity() {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
-            M_MAYA -> portalAction("mayaBtn", "Maya")
+            M_MAYA -> if (mayaKey().isBlank()) showMayaSettings(openAfter = true) else portalAction("mayaBtn", "Maya")
             M_SYNC -> portalAction("syncBtn", "Segerak")
-            M_STORAGE -> portalAction("tabs .tab[data-view=settings]", "Tetapan")
+            M_BOX -> showBoxSettings()
+            M_MAYA_SETTINGS -> showMayaSettings(openAfter = false)
             M_RELOAD -> (popup ?: web).reload()
             M_HOME -> { closePopup(); web.loadUrl(portalUrl) }
             M_BROWSER -> openExternal((popup ?: web).url ?: portalUrl)
@@ -289,7 +304,7 @@ class MainActivity : Activity() {
         val pad = dp(20)
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, dp(8), pad, 0) }
         box.addView(TextView(this).apply {
-            text = "Alamat portal TestLAB (contoh: https://testlab.kamk4u.link atau http://192.168.1.10:8080)"
+            text = "Alamat portal TestLAB (contoh: https://testlab.kami4u.link atau http://192.168.1.10:8080)"
             setTextColor(getColor(R.color.muted))
         })
         val input = EditText(this).apply {
@@ -419,6 +434,12 @@ class MainActivity : Activity() {
             } else {
                 toolbar.subtitle = url?.let { Uri.parse(it).host }
                 authTried.clear()
+                if (url != null && isPortalOrigin(Uri.parse(url))) {
+                    view.evaluateJavascript(
+                        "window.__TL_TOKEN=${JSONObject.quote(bridgeToken)};" +
+                            "window.dispatchEvent(new Event('testlab-bridge'));", null
+                    )
+                }
             }
         }
 
@@ -607,6 +628,228 @@ class MainActivity : Activity() {
         }
     }
 
+    // ------------------------------------------------------------------ AI Maya (kunci dalam app sahaja)
+    private fun mayaKey() = prefs.getString(KEY_MAYA, "") ?: ""
+    private fun mayaModel() = prefs.getString(KEY_MAYA_MODEL, null)?.takeIf { it.isNotBlank() } ?: Maya.DEFAULT_MODEL
+
+    private fun isPortalOrigin(u: Uri): Boolean {
+        val p = Uri.parse(portalUrl)
+        fun port(x: Uri) = if (x.port > 0) x.port else if (x.scheme == "https") 443 else 80
+        return u.scheme == p.scheme && u.host.equals(p.host, ignoreCase = true) && port(u) == port(p)
+    }
+
+    private fun notifyPortal(js: String) = main.post { web.evaluateJavascript(js, null) }
+
+    /** Dipanggil oleh JavaScript portal. Setiap kaedah memerlukan token sesi. */
+    inner class Bridge {
+        @JavascriptInterface
+        fun mayaReady(token: String): String = (token == bridgeToken && mayaKey().isNotBlank()).toString()
+
+        @JavascriptInterface
+        fun mayaModel(token: String): String = if (token == bridgeToken) mayaModel() else ""
+
+        @JavascriptInterface
+        fun mayaStart(token: String, id: String, payload: String): String {
+            if (token != bridgeToken) return "Token jambatan tidak sah"
+            val key = mayaKey()
+            if (key.isBlank()) return "Kunci API Claude belum dimasukkan (menu ⋮ › Tetapan AI Maya)"
+            val json = try { JSONObject(payload) } catch (e: Exception) { return "Data Maya tidak sah" }
+            val job = Maya.Job()
+            mayaJobs[id] = job
+            thread(name = "maya-$id") {
+                Maya.stream(key, mayaModel(), 8000, json, job) { ev ->
+                    notifyPortal("window.TestLabMaya&&TestLabMaya.onEvent(${JSONObject.quote(id)},$ev)")
+                }
+                mayaJobs.remove(id)
+            }
+            return "ok"
+        }
+
+        @JavascriptInterface
+        fun mayaStop(token: String, id: String) {
+            if (token == bridgeToken) mayaJobs[id]?.let { j -> thread { j.cancel() } }
+        }
+
+        @JavascriptInterface
+        fun openMayaSettings(token: String) {
+            if (token == bridgeToken) main.post { showMayaSettings(openAfter = false) }
+        }
+    }
+
+    private fun showMayaSettings(openAfter: Boolean) {
+        val pad = dp(20)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, dp(8), pad, 0) }
+        val has = mayaKey().isNotBlank()
+        box.addView(TextView(this).apply {
+            text = "Maya ialah pembantu AI TestLAB yang dikuasakan Claude. Kunci API disimpan dalam app ini sahaja " +
+                "(tidak dihantar ke server TestLAB). Dapatkan kunci di console.anthropic.com › API Keys. Penggunaan dicaj ke akaun Anthropic anda."
+            setTextColor(getColor(R.color.muted))
+        })
+        val key = EditText(this).apply {
+            hint = if (has) "•••••• tersimpan (kosongkan untuk kekal)" else "sk-ant-…"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine()
+        }
+        val model = EditText(this).apply { setText(mayaModel()); setSingleLine(); hint = Maya.DEFAULT_MODEL }
+        box.addView(TextView(this).apply { text = "Kunci API Claude"; setPadding(0, dp(12), 0, 0) })
+        box.addView(key)
+        box.addView(TextView(this).apply { text = "Model"; setPadding(0, dp(8), 0, 0) })
+        box.addView(model)
+        val status = TextView(this).apply { setTextColor(getColor(R.color.muted)); setPadding(0, dp(8), 0, 0) }
+        box.addView(status)
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("Tetapan AI Maya (Claude)")
+            .setView(box)
+            .setPositiveButton("Simpan & uji", null)
+            .setNeutralButton(if (has) "Buang kunci" else "Batal", null)
+            .setNegativeButton("Tutup", null)
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val k = key.text.toString().trim().ifEmpty { mayaKey() }
+                val m = model.text.toString().trim().ifEmpty { Maya.DEFAULT_MODEL }
+                if (k.isBlank()) { status.text = "Masukkan kunci API dahulu."; return@setOnClickListener }
+                status.text = "Menguji sambungan ke Claude…"
+                it.isEnabled = false
+                thread {
+                    val err = Maya.test(k, m)
+                    main.post {
+                        it.isEnabled = true
+                        if (err == null) {
+                            prefs.edit().putString(KEY_MAYA, k).putString(KEY_MAYA_MODEL, m).apply()
+                            notifyPortal("window.TestLabMaya&&TestLabMaya.onSettingsChanged()")
+                            toast("Maya sedia (model $m)")
+                            dlg.dismiss()
+                            if (openAfter) portalAction("mayaBtn", "Maya")
+                        } else status.text = "$err\n\nKunci tidak disimpan."
+                    }
+                }
+            }
+            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                if (has) {
+                    prefs.edit().remove(KEY_MAYA).apply()
+                    notifyPortal("window.TestLabMaya&&TestLabMaya.onSettingsChanged()")
+                    toast("Kunci API Maya dibuang dari app")
+                }
+                dlg.dismiss()
+            }
+        }
+        dlg.show()
+    }
+
+    // ------------------------------------------------------------------ Tetapan Box (disimpan di portal, sama seperti dalam Tetapan portal)
+    private fun portalApi(method: String, path: String, body: JSONObject? = null): Pair<Int, String> {
+        val url = portalUrl.trimEnd('/') + path
+        val c = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 15000
+            readTimeout = 60000
+            CookieManager.getInstance().getCookie(url)?.let { setRequestProperty("Cookie", it) }
+            setRequestProperty("Accept", "application/json")
+            if (body != null) { doOutput = true; setRequestProperty("Content-Type", "application/json") }
+        }
+        return try {
+            if (body != null) c.outputStream.use { it.write(body.toString().toByteArray()) }
+            val code = c.responseCode
+            val text = (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+            code to text
+        } finally { c.disconnect() }
+    }
+
+    private fun apiError(code: Int, text: String): String = when (code) {
+        401 -> "Sila log masuk ke portal dahulu."
+        404 -> "Portal ini belum menyokong tetapan Box. Naik taraf portal TestLAB dahulu (lihat README: naiktaraf.sh)."
+        else -> (try { JSONObject(text).optString("detail") } catch (_: Exception) { "" }).ifBlank { "HTTP $code" }
+    }
+
+    private fun showBoxSettings() {
+        toast("Membaca tetapan Box…")
+        thread {
+            val (code, text) = try { portalApi("GET", "/api/settings/storage") } catch (e: Exception) { -1 to (e.message ?: "") }
+            main.post {
+                if (code != 200) {
+                    AlertDialog.Builder(this).setTitle("Tetapan Box")
+                        .setMessage(if (code == -1) "Portal tidak dapat dicapai: $text" else apiError(code, text))
+                        .setPositiveButton("OK", null).show()
+                    return@post
+                }
+                boxDialog(JSONObject(text))
+            }
+        }
+    }
+
+    private fun boxDialog(cur: JSONObject) {
+        val pad = dp(20)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, dp(8), pad, 0) }
+        box.addView(TextView(this).apply {
+            text = "Tetapan ini disimpan di portal TestLAB dan sama seperti dalam Tetapan & Panduan › Box di portal."
+            setTextColor(getColor(R.color.muted))
+        })
+        val group = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
+        val rBox = RadioButton(this).apply { id = View.generateViewId(); text = "Box FHSB" }
+        val rDrive = RadioButton(this).apply { id = View.generateViewId(); text = "Google Drive" }
+        group.addView(rBox); group.addView(rDrive)
+        group.check(if (cur.optString("mode") == "gdrive") rDrive.id else rBox.id)
+        box.addView(TextView(this).apply { text = "Storan utama"; setPadding(0, dp(10), 0, 0) })
+        box.addView(group)
+        val url = EditText(this).apply {
+            setText(cur.optString("box_url"))
+            hint = "https://box.fhsbatwork.com.my/s/xxxxxxxx"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setSingleLine()
+        }
+        box.addView(TextView(this).apply { text = "Pautan kongsi Box"; setPadding(0, dp(8), 0, 0) })
+        box.addView(url)
+        val hasPw = cur.optBoolean("box_has_password")
+        val pw = EditText(this).apply {
+            hint = if (hasPw) "•••••• tersimpan (kosongkan untuk kekal)" else "(tiada)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine()
+        }
+        box.addView(TextView(this).apply { text = "Kata laluan pautan (jika ada)"; setPadding(0, dp(8), 0, 0) })
+        box.addView(pw)
+        val clear = CheckBox(this).apply { text = "Buang kata laluan tersimpan"; visibility = if (hasPw) View.VISIBLE else View.GONE }
+        box.addView(clear)
+        val status = TextView(this).apply { setTextColor(getColor(R.color.muted)); setPadding(0, dp(8), 0, 0) }
+        box.addView(status)
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("Tetapan Box")
+            .setView(box)
+            .setPositiveButton("Simpan & uji", null)
+            .setNegativeButton("Tutup", null)
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { btn ->
+                val mode = if (group.checkedRadioButtonId == rDrive.id) "gdrive" else "box"
+                val body = JSONObject().put("mode", mode).put("box_url", url.text.toString().trim())
+                when {
+                    pw.text.isNotEmpty() -> body.put("box_password", pw.text.toString())
+                    clear.isChecked -> body.put("box_password", "")
+                }
+                if (mode == "box" && url.text.isBlank()) { status.text = "Isi pautan Box dahulu."; return@setOnClickListener }
+                btn.isEnabled = false
+                status.text = "Menyimpan & menguji sambungan Box…"
+                thread {
+                    val (code, text) = try { portalApi("POST", "/api/settings/storage", body) } catch (e: Exception) { -1 to (e.message ?: "") }
+                    main.post {
+                        btn.isEnabled = true
+                        if (code != 200) { status.text = if (code == -1) "Portal tidak dapat dicapai: $text" else apiError(code, text); return@post }
+                        val st = JSONObject(text).getJSONObject("storage")
+                        notifyPortal("window.dispatchEvent(new Event('testlab-storage-changed'))")
+                        if (st.optString("backend") != "box") {
+                            toast("Disimpan. Storan utama: Google Drive"); dlg.dismiss()
+                        } else if (st.optBoolean("reachable")) {
+                            toast("Box disambung (" + (if (st.optBoolean("writable")) "baca & tulis" else "baca sahaja") + ")"); dlg.dismiss()
+                        } else {
+                            status.text = "Disimpan, tetapi Box tidak dapat dicapai:\n" + st.optString("error")
+                        }
+                    }
+                }
+            }
+        }
+        dlg.show()
+    }
+
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 
     companion object {
@@ -624,6 +867,9 @@ class MainActivity : Activity() {
         private const val M_CLOSE_POPUP = 8
         private const val M_MAYA = 9
         private const val M_SYNC = 10
-        private const val M_STORAGE = 11
+        private const val M_BOX = 11
+        private const val M_MAYA_SETTINGS = 12
+        private const val KEY_MAYA = "maya_key"
+        private const val KEY_MAYA_MODEL = "maya_model"
     }
 }
