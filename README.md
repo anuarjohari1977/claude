@@ -14,7 +14,7 @@ Ambil `TestLAB.apk` terkini di halaman **Releases** (tag `testlab-build-N`).
 - **Pratonton Web** dibuka dalam tetingkap dalam app; log masuk pelayan pratonton boleh diingati.
 - Pautan luar (Google Drive dan lain-lain) dibuka dalam pelayar telefon.
 - **Kemas kini automatik**: app menyemak release `testlab-build-N` terkini dan menawarkan untuk memasangnya.
-- **✦ Maya** di bar atas membuka pembantu AI Maya (Claude) dalam portal. **Kunci API Claude disimpan dalam app ini sahaja** (menu ⋮ › Tetapan AI Maya), tidak di server. App memanggil Claude terus dari telefon; portal hanya menyediakan arahan dan konteks (fail semasa, output ujian).
+- **✦ Maya** di bar atas membuka pembantu AI Maya (Claude). Dengan portal versi baharu, Maya dibuka sebagai panel dalam portal; dengan portal versi lama, app membuka skrin Maya sendiri yang tetap membaca fail dibuka & output ujian, dan menyimpan pembetulan ke portal. **Kunci API Claude disimpan dalam app ini sahaja** (menu ⋮ › Tetapan AI Maya), tidak di server. App memanggil Claude terus dari telefon; portal hanya menyediakan arahan dan konteks (fail semasa, output ujian).
 - **Tetapan Box** (menu ⋮): pautan kongsi Box, kata laluan dan storan utama (Box / Google Drive). Disimpan di portal, jadi sama seperti dalam Tetapan portal. Menu ⋮ › Segerak storan (Box) memuat turun fail terkini.
 - Menu ⋮: Muat semula, Laman utama, Buka dalam pelayar, Log keluar & kosongkan sesi, Semak kemas kini.
 

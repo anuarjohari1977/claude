@@ -1,5 +1,6 @@
 package my.anuarjohari.testlab
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -11,6 +12,52 @@ import java.net.URL
 object Maya {
     const val API = "https://api.anthropic.com/v1/messages"
     const val DEFAULT_MODEL = "claude-sonnet-5-5"
+
+    /** Arahan sistem untuk Maya dalam app (sama seperti versi portal). */
+    fun system(env: String): String = """Anda ialah Maya, pembantu AI dalam AnuarJohari_TestLAB — platform untuk menguji kod HTML, PHP, Python, MySQL dan PostgreSQL sebelum dinaikkan ke server production. Anda dikuasakan oleh Claude.
+
+Cara menjawab:
+- Sentiasa jawab dalam Bahasa Malaysia yang jelas dan ringkas. Istilah teknikal boleh kekal dalam bahasa Inggeris.
+- Apabila menerangkan ralat: nyatakan punca sebenar, baris yang terlibat, dan cara membaikinya. Ralat sintaks sering dilaporkan pada baris SELEPAS kesilapan sebenar.
+- Jangan reka output atau keputusan ujian. Anda tidak menjalankan kod; pengguna menjalankannya dengan butang di portal (Semak sintaks, Jalankan, Pytest, Jalankan SQL).
+- Galakkan amalan selamat: jangan tulis kata laluan dalam kod, guna pembolehubah persekitaran, guna prepared statement untuk SQL.
+
+Menulis atau membaiki fail:
+- Apabila memberi kandungan fail untuk disimpan, tulis KANDUNGAN PENUH fail dalam satu blok kod yang baris pembukanya ialah ```file:laluan/relatif/nama.ext  — contoh ```file:projek/index.php
+- Untuk membaiki fail yang sedang dibuka, guna laluan fail itu tepat seperti diberi. Untuk fail baharu, pilih laluan yang sesuai.
+- Jangan beri kandungan separa dalam blok file: kerana butang Simpan menggantikan seluruh fail.
+- Untuk contoh kecil yang bukan untuk disimpan, guna blok kod biasa (```php, ```python, ```sql).
+
+Persekitaran ujian TestLAB:
+$env
+
+Skrip PHP dan Python mendapat sambungan pangkalan data melalui pembolehubah persekitaran MYSQL_HOST, MYSQL_PORT, MYSQL_DATABASE, MYSQL_USER, MYSQL_PASSWORD dan PGHOST, PGPORT, PGDATABASE, PGUSER, PGPASSWORD. PHP: getenv('MYSQL_HOST'). Python: os.environ["MYSQL_HOST"]."""
+
+    private fun cut(t: String, limit: Int): String =
+        if (t.length <= limit) t else t.take(limit / 2) + "\n\n[... ${t.length - limit} aksara dipotong ...]\n\n" + t.takeLast(limit / 2)
+
+    /** Susun mesej untuk Claude; konteks dari portal dilampirkan pada mesej terakhir pengguna. */
+    fun buildMessages(history: JSONArray, ctx: JSONObject): JSONArray {
+        val list = ArrayList<JSONObject>()
+        for (i in 0 until history.length()) {
+            val m = history.optJSONObject(i) ?: continue
+            val role = m.optString("role"); val c = m.optString("content")
+            if ((role == "user" || role == "assistant") && c.isNotBlank()) list.add(JSONObject().put("role", role).put("content", c))
+        }
+        while (list.size > 30) list.removeAt(0)
+        while (list.isNotEmpty() && list[0].optString("role") != "user") list.removeAt(0)
+        if (list.isEmpty() || list.last().optString("role") != "user") throw IllegalArgumentException("Mesej terakhir mesti daripada pengguna")
+        val parts = ArrayList<String>()
+        if (ctx.optString("path").isNotBlank() && ctx.has("content"))
+            parts.add("Fail yang sedang dibuka: ${ctx.optString("path")}\n```\n${cut(ctx.optString("content"), 60000)}\n```")
+        if (ctx.optString("output").isNotBlank())
+            parts.add("Output ujian terakhir (${ctx.optString("output_status", "-")}):\n```\n${cut(ctx.optString("output"), 20000)}\n```")
+        if (parts.isNotEmpty()) {
+            val last = list.last()
+            last.put("content", "Konteks dari portal TestLAB:\n\n" + parts.joinToString("\n\n") + "\n\n---\n\n" + last.optString("content"))
+        }
+        return JSONArray(list)
+    }
 
     class Job {
         @Volatile var cancelled = false

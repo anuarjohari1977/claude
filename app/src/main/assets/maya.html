@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Maya</title>
+<style>
+:root { --bg:#0f1216; --panel:#161a20; --panel2:#1c2129; --line:#262c36; --line2:#323a46; --text:#dfe4ea; --muted:#8b95a3;
+  --accent:#f2b544; --bad:#ef6461; --ok:#4cc38a; --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body { display: flex; flex-direction: column; }
+button, textarea { font: inherit; color: inherit; }
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; background: var(--panel2); border: 1px solid var(--line2); border-radius: 8px; cursor: pointer; white-space: nowrap; }
+.btn.sm { height: 30px; padding: 0 10px; font-size: 13px; }
+.btn.primary { background: var(--accent); color: #1a1405; border-color: var(--accent); font-weight: 600; }
+.btn:disabled { opacity: .45; }
+.muted { color: var(--muted); }
+.log { flex: 1; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.empty { text-align: center; color: var(--muted); padding: 34px 16px; }
+.empty b { color: var(--text); }
+.av { display: inline-grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: linear-gradient(135deg,#7a5cc0,#c38df2); color: #fff; font-size: 24px; margin-bottom: 10px; }
+.msg { padding: 10px 12px; border-radius: 12px; overflow-wrap: anywhere; font-size: 14.5px; }
+.msg p { margin: 0 0 6px; } .msg p:last-child { margin: 0; }
+.msg ul { margin: 4px 0 8px; padding-left: 20px; }
+.msg .h { font-weight: 700; margin: 8px 0 4px; }
+.msg code { font-family: var(--mono); font-size: 12.5px; background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
+.msg.user { align-self: flex-end; background: #2b2442; border: 1px solid #45386a; max-width: 90%; }
+.msg.assistant { background: var(--panel); border: 1px solid var(--line); }
+.msg.error { border-color: rgba(239,100,97,.5); color: #ffb3b1; }
+.ctx { font: 11.5px var(--mono); color: #b9a8e6; margin-top: 4px; }
+.code { margin: 8px 0; border: 1px solid var(--line2); border-radius: 8px; overflow: hidden; background: #0b0d10; }
+.code.file { border-color: #7a5cc0; }
+.code-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px; background: var(--panel2); border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.code-head .grow { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); }
+.code pre { margin: 0; padding: 10px; font: 12px/1.5 var(--mono); overflow: auto; max-height: 320px; white-space: pre; }
+.quick { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px 0; border-top: 1px solid var(--line); background: var(--panel); }
+.opts { display: flex; flex-direction: column; gap: 2px; padding: 6px 12px; font-size: 12.5px; color: var(--muted); background: var(--panel); }
+.opts .mono { font-family: var(--mono); font-size: 11.5px; color: var(--text); }
+.input { display: flex; gap: 8px; padding: 8px 12px 12px; align-items: flex-end; background: var(--panel); }
+textarea { flex: 1; resize: none; min-height: 44px; max-height: 150px; background: var(--bg); border: 1px solid var(--line2); border-radius: 8px; padding: 9px 10px; outline: none; }
+textarea:focus { border-color: var(--accent); }
+.banner { margin: 10px 12px 0; padding: 9px 12px; border-radius: 8px; background: rgba(242,181,68,.1); border: 1px solid rgba(242,181,68,.35); font-size: 13px; }
+.spin { display: inline-block; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: s .7s linear infinite; vertical-align: -1px; }
+@keyframes s { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div id="banner" class="banner" hidden></div>
+<div class="log" id="log"></div>
+<div class="quick">
+  <button class="btn sm" data-q="explain">Terangkan ralat</button>
+  <button class="btn sm" data-q="fix">Baiki fail ini</button>
+  <button class="btn sm" data-q="new">Tulis fail baharu</button>
+  <button class="btn sm" data-q="security">Semak keselamatan</button>
+  <button class="btn sm" data-q="clear">＋ Perbualan baharu</button>
+</div>
+<div class="opts">
+  <label><input type="checkbox" id="optFile" checked> Sertakan fail yang dibuka di portal</label>
+  <label><input type="checkbox" id="optOut" checked> Sertakan output ujian terakhir</label>
+</div>
+<div class="input">
+  <textarea id="input" rows="2" placeholder="Tanya Maya…"></textarea>
+  <button class="btn primary" id="send">Hantar</button>
+  <button class="btn" id="stop" hidden>■</button>
+</div>
+<script>
+(() => {
+  "use strict";
+  const H = window.MayaHost;
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  let msgs = [];
+  try { msgs = JSON.parse(H.loadHistory() || "[]"); } catch { msgs = []; }
+  let busy = null;          // {id}
+  const saveHist = () => { try { H.saveHistory(JSON.stringify(msgs.slice(-40))); } catch { /* abaikan */ } };
+  const log = $("#log"), input = $("#input");
+
+  // ---------- markdown ringkas
+  function inline(t) {
+    return esc(t).replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
+      .replace(/(^|[\s(])_([^_\n]+)_(?=[\s.,)]|$)/g, "$1<i>$2</i>");
+  }
+  function prose(t) {
+    const out = []; let list = null;
+    for (const raw of t.split("\n")) {
+      const line = raw.trimEnd();
+      const li = line.match(/^\s*(?:[-*•]|\d+[.)])\s+(.*)$/);
+      if (li) { if (!list) { list = []; out.push(list); } list.push(inline(li[1])); continue; }
+      list = null;
+      const h = line.match(/^#{1,4}\s+(.*)$/);
+      if (h) out.push(`<div class="h">${inline(h[1])}</div>`); else if (line.trim()) out.push(`<p>${inline(line)}</p>`);
+    }
+    return out.map((x) => Array.isArray(x) ? "<ul>" + x.map((i) => `<li>${i}</li>`).join("") + "</ul>" : x).join("");
+  }
+  const codes = {};
+  function render(text, done) {
+    const parts = []; const re = /```([^\n`]*)\n([\s\S]*?)(```|$)/g; let last = 0, m;
+    while ((m = re.exec(text))) {
+      parts.push(prose(text.slice(last, m.index)));
+      const info = m[1].trim(), code = m[2], closed = m[3] === "```";
+      const isFile = info.startsWith("file:");
+      const path = isFile ? info.slice(5).trim().replace(/^\/+/, "") : "";
+      const id = "c" + Object.keys(codes).length;
+      codes[id] = { code, path };
+      const head = isFile
+        ? `<div class="code-head"><span class="grow">${esc(path)}</span>` +
+          (closed && done ? `<button class="btn sm primary" data-save="${id}">Simpan ke portal</button>` : `<span class="muted">${closed ? "" : "menulis…"}</span>`) +
+          `<button class="btn sm" data-copy="${id}">Salin</button></div>`
+        : `<div class="code-head"><span class="grow muted">${esc(info || "kod")}</span><button class="btn sm" data-copy="${id}">Salin</button></div>`;
+      parts.push(`<div class="code${isFile ? " file" : ""}">${head}<pre>${esc(code)}</pre></div>`);
+      last = re.lastIndex;
+      if (!closed) break;
+    }
+    if (last < text.length) parts.push(prose(text.slice(last)));
+    return parts.join("");
+  }
+  function draw() {
+    for (const k in codes) delete codes[k];
+    log.innerHTML = msgs.length ? "" : `<div class="empty"><div class="av">✦</div><br><b>Hai, saya Maya.</b>
+      <p>Saya boleh terangkan ralat ujian, membaiki kod, menulis skrip baharu, dan menjawab soalan tentang PHP, Python, SQL atau TestLAB.</p></div>`;
+    for (const m of msgs) {
+      const el = document.createElement("div");
+      el.className = "msg " + m.role + (m.error ? " error" : "");
+      el.innerHTML = m.role === "user" ? `<p>${esc(m.content).replace(/\n/g, "<br>")}</p>` + (m.ctx ? `<div class="ctx">${esc(m.ctx)}</div>` : "")
+        : m.error ? `<p>${esc(m.content)}</p>` : render(m.content, true);
+      log.appendChild(el);
+    }
+    log.scrollTop = log.scrollHeight;
+  }
+
+  // ---------- hantar
+  const pendingCtx = {};
+  window.onCtx = (rid, json) => { const f = pendingCtx[rid]; delete pendingCtx[rid]; if (f) f(typeof json === "string" ? JSON.parse(json || "{}") : json || {}); };
+  const getCtx = (file, out) => new Promise((res) => {
+    const rid = "x" + Date.now();
+    pendingCtx[rid] = res;
+    H.context(rid, file, out);
+    setTimeout(() => { if (pendingCtx[rid]) { delete pendingCtx[rid]; res({}); } }, 4000);
+  });
+  const handlers = {};
+  window.onEvent = (id, ev) => { const h = handlers[id]; if (h) h(typeof ev === "string" ? JSON.parse(ev) : ev); };
+
+  async function send(text, opts) {
+    text = (text || "").trim();
+    if (!text || busy) return;
+    if (H.ready() !== "true") { H.settings(); return; }
+    const o = opts || { file: $("#optFile").checked, output: $("#optOut").checked };
+    const ctx = await getCtx(!!o.file, !!o.output);
+    const label = [ctx.path ? "fail: " + ctx.path : "", ctx.output ? "output: " + (ctx.output_status || "ujian terakhir") : ""].filter(Boolean).join(" · ");
+    msgs.push({ role: "user", content: text, ctx: label });
+    const reply = { role: "assistant", content: "" };
+    msgs.push(reply);
+    draw();
+    const el = log.lastElementChild;
+    el.innerHTML = '<p class="muted"><span class="spin"></span> Maya sedang berfikir…</p>';
+    $("#send").hidden = true; $("#stop").hidden = false;
+    let pending = false;
+    const paint = () => { pending = false; el.innerHTML = render(reply.content, false); log.scrollTop = log.scrollHeight; };
+    const history = msgs.slice(0, -1).filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content }));
+    await new Promise((resolve) => {
+      const id = H.start(JSON.stringify({ messages: history, context: ctx }));
+      if (!id || id.startsWith("ERR:")) { reply.content = (id || "ERR: gagal").slice(4); reply.error = true; resolve(); return; }
+      busy = { id };
+      handlers[id] = (ev) => {
+        if (ev.t === "delta") { reply.content += ev.d; if (!pending) { pending = true; requestAnimationFrame(paint); } }
+        else if (ev.t === "err") { reply.content += (reply.content ? "\n\n" : "") + ev.d; reply.error = reply.content === ev.d; }
+        else if (ev.t === "end") { delete handlers[id]; resolve(); }
+      };
+    });
+    busy = null;
+    $("#send").hidden = false; $("#stop").hidden = true;
+    if (!reply.content) { reply.content = "Tiada jawapan diterima."; reply.error = true; }
+    saveHist(); draw();
+  }
+  $("#send").onclick = () => { const t = input.value; input.value = ""; send(t); };
+  $("#stop").onclick = () => { if (busy) { H.stop(busy.id); } };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && window.innerWidth > 700) { e.preventDefault(); $("#send").click(); } });
+  document.querySelectorAll("[data-q]").forEach((b) => (b.onclick = () => {
+    const q = b.dataset.q;
+    if (q === "explain") send("Terangkan ralat dalam output ujian terakhir dan cadangkan pembetulan.", { file: true, output: true });
+    else if (q === "fix") send("Semak dan baiki fail ini. Berikan kandungan penuh fail yang telah dibaiki.", { file: true, output: true });
+    else if (q === "security") send("Semak fail ini untuk isu keselamatan (SQL injection, XSS, kata laluan dalam kod) sebelum dinaikkan ke production.", { file: true, output: false });
+    else if (q === "new") { input.value = "Tulis fail baharu yang "; input.focus(); }
+    else if (q === "clear") { if (busy) H.stop(busy.id); msgs = []; saveHist(); draw(); }
+  }));
+
+  // ---------- simpan / salin
+  window.onSaved = (key, ok, msg) => {
+    const b = document.querySelector(`[data-save="${key}"]`);
+    if (b) { b.disabled = !!ok; b.textContent = ok ? "✔ Disimpan" : "Simpan ke portal"; }
+    H.toast(msg);
+  };
+  log.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.copy) H.copy(codes[b.dataset.copy].code);
+    else if (b.dataset.save) {
+      const c = codes[b.dataset.save];
+      b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+      H.save(b.dataset.save, c.path, c.code);
+    }
+  });
+
+  window.refreshReady = () => {
+    const r = H.ready() === "true";
+    $("#banner").hidden = r;
+    $("#banner").innerHTML = 'Kunci API Claude belum dimasukkan. <button class="btn sm primary" id="cfg">Tetapan AI Maya</button>';
+    const c = $("#cfg"); if (c) c.onclick = () => H.settings();
+  };
+  window.ask = (text) => send(text, { file: true, output: true });
+  refreshReady();
+  draw();
+})();
+</script>
+</body>
+</html>

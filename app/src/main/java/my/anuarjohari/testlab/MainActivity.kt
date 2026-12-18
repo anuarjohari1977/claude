@@ -48,7 +48,9 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import android.widget.Toolbar
+import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
@@ -70,6 +72,7 @@ class MainActivity : Activity() {
     private lateinit var errorView: LinearLayout
     private lateinit var errorText: TextView
     private var popup: WebView? = null
+    private var mayaView: WebView? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingDownload: (() -> Unit)? = null
     private val authTried = HashMap<String, Int>()
@@ -227,6 +230,7 @@ class MainActivity : Activity() {
     private fun handleBack() {
         val p = popup
         when {
+            mayaView != null -> closeMaya()
             p != null && p.canGoBack() -> p.goBack()
             p != null -> closePopup()
             web.canGoBack() -> web.goBack()
@@ -253,14 +257,15 @@ class MainActivity : Activity() {
 
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
         menu.removeItem(M_CLOSE_POPUP)
-        menu.findItem(M_MAYA)?.isVisible = popup == null
+        menu.findItem(M_MAYA)?.isVisible = popup == null && mayaView == null
+        if (mayaView != null) menu.add(0, M_CLOSE_POPUP, 0, "Tutup Maya").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         if (popup != null) menu.add(0, M_CLOSE_POPUP, 0, "Tutup tetingkap").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         return true
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
-            M_MAYA -> if (mayaKey().isBlank()) showMayaSettings(openAfter = true) else portalAction("mayaBtn", "Maya")
+            M_MAYA -> if (mayaKey().isBlank()) showMayaSettings(openAfter = true) else openMaya()
             M_SYNC -> portalAction("syncBtn", "Segerak")
             M_BOX -> showBoxSettings()
             M_MAYA_SETTINGS -> showMayaSettings(openAfter = false)
@@ -271,7 +276,7 @@ class MainActivity : Activity() {
             M_CLEAR -> confirmClear()
             M_UPDATE -> checkUpdate(silent = false)
             M_ABOUT -> showAbout()
-            M_CLOSE_POPUP -> closePopup()
+            M_CLOSE_POPUP -> if (mayaView != null) closeMaya() else closePopup()
             else -> return super.onOptionsItemSelected(item)
         }
         return true
@@ -291,8 +296,8 @@ class MainActivity : Activity() {
                 else -> AlertDialog.Builder(this)
                     .setTitle("$label belum tersedia")
                     .setMessage("Portal di ${Uri.parse(portalUrl).host} belum mempunyai ciri ini, atau anda belum log masuk.\n\n" +
-                        "Ciri Box dan AI Maya memerlukan server TestLAB dinaik taraf (AnuarJohari_TestLAB.zip terkini, " +
-                        "kemudian docker compose up -d --build).")
+                        "Naik taraf server TestLAB dengan arahan ini dalam folder pemasangan:\n\n" +
+                        "curl -fsSL https://raw.githubusercontent.com/anuarjohari1977/claude/testlab-portal/naiktaraf.sh | bash")
                     .setPositiveButton("OK", null)
                     .show()
             }
@@ -720,7 +725,8 @@ class MainActivity : Activity() {
                             notifyPortal("window.TestLabMaya&&TestLabMaya.onSettingsChanged()")
                             toast("Maya sedia (model $m)")
                             dlg.dismiss()
-                            if (openAfter) portalAction("mayaBtn", "Maya")
+                            if (openAfter) openMaya()
+                            mayaView?.evaluateJavascript("window.refreshReady&&refreshReady()", null)
                         } else status.text = "$err\n\nKunci tidak disimpan."
                     }
                 }
@@ -728,6 +734,7 @@ class MainActivity : Activity() {
             dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 if (has) {
                     prefs.edit().remove(KEY_MAYA).apply()
+                    mayaView?.evaluateJavascript("window.refreshReady&&refreshReady()", null)
                     notifyPortal("window.TestLabMaya&&TestLabMaya.onSettingsChanged()")
                     toast("Kunci API Maya dibuang dari app")
                 }
@@ -735,6 +742,135 @@ class MainActivity : Activity() {
             }
         }
         dlg.show()
+    }
+
+    // ------------------------------------------------------------------ Maya dalam app (berfungsi dengan portal lama dan baharu)
+    /** Portal baharu ada panel Maya sendiri (jambatan); portal lama → skrin Maya dalam app. */
+    private fun openMaya() {
+        closePopup()
+        val js = "(function(){return !!(document.querySelector('#mayaBtn')&&window.TestLabMaya&&window.__TL_TOKEN)})()"
+        web.evaluateJavascript(js) { r -> if (r == "true") portalAction("mayaBtn", "Maya") else openNativeMaya() }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun openNativeMaya() {
+        if (mayaView != null) return
+        val v = WebView(this).apply {
+            setBackgroundColor(getColor(R.color.bg))
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    openExternal(request.url.toString()); return true
+                }
+            }
+            addJavascriptInterface(MayaHost(), "MayaHost")
+            loadUrl("file:///android_asset/maya.html")
+        }
+        content.addView(v, FrameLayout.LayoutParams(-1, -1))
+        mayaView = v
+        title = "✦ Maya"
+        toolbar.subtitle = "Pembantu AI · Claude (${mayaModel()})"
+        invalidateOptionsMenu()
+    }
+
+    private fun closeMaya() {
+        val v = mayaView ?: return
+        mayaJobs.values.forEach { j -> thread { j.cancel() } }
+        mayaView = null
+        content.removeView(v)
+        v.destroy()
+        title = "AnuarJohari_TestLAB"
+        toolbar.subtitle = Uri.parse(web.url ?: portalUrl).host
+        invalidateOptionsMenu()
+    }
+
+    private fun mayaJs(js: String) = main.post { mayaView?.evaluateJavascript(js, null) }
+
+    /** Konteks dari portal: fail yang dibuka dalam editor dan output ujian terakhir (portal lama atau baharu). */
+    private val contextJs = "(function(){var o={};try{" +
+        "var cm=document.querySelector('#editorWrap .CodeMirror'),p=document.querySelector('#filePath');" +
+        "if(cm&&cm.CodeMirror&&p&&!/Tiada fail/.test(p.textContent)){o.path=p.textContent.trim();o.content=cm.CodeMirror.getValue();}" +
+        "var c=document.querySelector('#console');if(c&&!c.querySelector('.hint')&&c.innerText.trim()){o.output=c.innerText.slice(-20000);}" +
+        "var s=document.querySelector('#statusbar');if(s&&o.output){o.output_status=(s.querySelector('span')||s).innerText.trim();}" +
+        "}catch(e){}return JSON.stringify(o);})()"
+
+    private fun envSummary(): String = try {
+        val (code, text) = portalApi("GET", "/api/status")
+        if (code != 200) "(tidak diketahui)" else JSONObject(text).let { s ->
+            "- PHP " + s.optJSONObject("php")?.optString("version") + "\n- " + s.optJSONObject("python")?.optString("version") +
+                "\n- MySQL " + (s.optJSONObject("mysql")?.optString("version") ?: "?") +
+                "\n- PostgreSQL " + (s.optJSONObject("postgres")?.optString("version") ?: "?")
+        }
+    } catch (_: Exception) { "(tidak diketahui)" }
+
+    inner class MayaHost {
+        @JavascriptInterface fun ready(): String = mayaKey().isNotBlank().toString()
+        @JavascriptInterface fun settings() { main.post { showMayaSettings(openAfter = false) } }
+        @JavascriptInterface fun loadHistory(): String = prefs.getString("maya_history", "[]") ?: "[]"
+        @JavascriptInterface fun saveHistory(json: String) { prefs.edit().putString("maya_history", json).apply() }
+        @JavascriptInterface fun toast(msg: String) { main.post { this@MainActivity.toast(msg) } }
+
+        @JavascriptInterface
+        fun copy(text: String) {
+            main.post {
+                val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Maya", text))
+                this@MainActivity.toast("Disalin")
+            }
+        }
+
+        @JavascriptInterface
+        fun context(rid: String, withFile: Boolean, withOutput: Boolean) {
+            main.post {
+                web.evaluateJavascript(contextJs) { raw ->
+                    val o = try { JSONObject(JSONTokener(raw).nextValue() as String) } catch (_: Exception) { JSONObject() }
+                    if (!withFile) { o.remove("path"); o.remove("content") }
+                    if (!withOutput) { o.remove("output"); o.remove("output_status") }
+                    mayaJs("window.onCtx(${JSONObject.quote(rid)},${JSONObject.quote(o.toString())})")
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun start(json: String): String {
+            val key = mayaKey()
+            if (key.isBlank()) return "ERR:Kunci API Claude belum dimasukkan (menu ⋮ › Tetapan AI Maya)"
+            val req = try { JSONObject(json) } catch (_: Exception) { return "ERR:Data tidak sah" }
+            val msgs = try { Maya.buildMessages(req.optJSONArray("messages") ?: JSONArray(), req.optJSONObject("context") ?: JSONObject()) }
+                catch (e: Exception) { return "ERR:" + e.message }
+            val id = "n" + UUID.randomUUID().toString().take(8)
+            val job = Maya.Job()
+            mayaJobs[id] = job
+            thread(name = "maya-$id") {
+                val payload = JSONObject().put("system", Maya.system(envSummary())).put("messages", msgs)
+                Maya.stream(key, mayaModel(), 8000, payload, job) { ev -> mayaJs("window.onEvent(${JSONObject.quote(id)},$ev)") }
+                mayaJobs.remove(id)
+            }
+            return id
+        }
+
+        @JavascriptInterface fun stop(id: String) { mayaJobs[id]?.let { j -> thread { j.cancel() } } }
+
+        /** Simpan blok fail Maya ke workspace portal (PUT /api/file — ada dalam portal lama dan baharu). */
+        @JavascriptInterface
+        fun save(key: String, path: String, content: String) {
+            thread {
+                val (code, text) = try {
+                    portalApi("PUT", "/api/file", JSONObject().put("path", path).put("content", content).put("push", false))
+                } catch (e: Exception) { -1 to (e.message ?: "") }
+                val ok = code == 200
+                val msg = if (ok) "$path disimpan di portal. Tekan Semak sintaks atau Jalankan untuk menguji."
+                    else if (code == -1) "Gagal: portal tidak dapat dicapai ($text)" else "Gagal simpan: " + apiError(code, text)
+                mayaJs("window.onSaved(${JSONObject.quote(key)},$ok,${JSONObject.quote(msg)})")
+                if (ok) main.post {
+                    // Muat semula senarai fail portal dan buka fail yang disimpan
+                    web.evaluateJavascript("(function(){var r=document.querySelector('#refreshBtn');if(r)r.click();" +
+                        "setTimeout(function(){var p=${JSONObject.quote(path)};var n=[].slice.call(document.querySelectorAll('#tree .node.file'))" +
+                        ".filter(function(x){return (x.title||'').split('\\n')[0]===p})[0];if(n)n.click();},900);})()", null)
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------------ Tetapan Box (disimpan di portal, sama seperti dalam Tetapan portal)
@@ -758,7 +894,8 @@ class MainActivity : Activity() {
 
     private fun apiError(code: Int, text: String): String = when (code) {
         401 -> "Sila log masuk ke portal dahulu."
-        404 -> "Portal ini belum menyokong tetapan Box. Naik taraf portal TestLAB dahulu (lihat README: naiktaraf.sh)."
+        404 -> "Portal di ${Uri.parse(portalUrl).host} masih versi lama dan belum menyokong Box. Naik taraf server dengan arahan:\n\n" +
+            "curl -fsSL https://raw.githubusercontent.com/anuarjohari1977/claude/testlab-portal/naiktaraf.sh | bash"
         else -> (try { JSONObject(text).optString("detail") } catch (_: Exception) { "" }).ifBlank { "HTTP $code" }
     }
 
