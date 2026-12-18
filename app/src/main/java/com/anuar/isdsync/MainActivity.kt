@@ -728,7 +728,7 @@ $PRE
         setStatus("Simpan dataset & hantar ke Box…")
         Thread {
             Dataset.writePublic(this, name, bytes)
-            var box = Box.upload(this, name, bytes, "text/csv")
+            var box = "OK"   // snapshot hanya disimpan dalam telefon; Box guna satu fail ISD_Data.csv
             val doc = Dataset.ticketsDoc(store).put("by", Auth.session(this)?.optString("name"))
             val pc = try { Cloud.putJson(this, Cloud.TICKETS, doc) } catch (e: Exception) { -1 }
             if (box == "OK" && pc !in 200..299) box = "data tiket gagal dihantar ($pc)"

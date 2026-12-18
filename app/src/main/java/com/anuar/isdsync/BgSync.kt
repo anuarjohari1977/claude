@@ -199,6 +199,7 @@ object BgSync {
 
             // ---- 4) hantar ke Box supaya semua pengguna nampak ----
             val pc = try { Cloud.putJson(ctx, Cloud.TICKETS, Dataset.ticketsDoc(store).put("by", "Auto (latar belakang)")) } catch (_: Exception) { -1 }
+            try { val doc = Dataset.ticketsDoc(store); Dataset.saveAll(ctx, doc, Cloud.getJson(ctx, Cloud.UPDATES).first ?: JSONObject()) } catch (_: Exception) {}
             if (hadAny) newPurple.take(5).forEach { (id, sub) -> Notices.show(ctx, id.hashCode(), "Tiket baru ISD #$id", sub.ifBlank { "Tiket baru diterima" }) }
             return "OK ${union.size} tiket, butiran ${needIds.size}, Box $pc"
         } catch (e: Exception) {

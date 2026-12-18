@@ -22,6 +22,7 @@ object Dataset {
     const val DIR = "Download/ANUAR ISD/"
     const val TICKETS = "ISD_Tickets.csv"
     const val UPDATES = "ISD_Updates.csv"
+    const val BOX_CSV = "ISD_Data.csv"
     private val idRx = Regex("^\\d{4,8}$")
 
     fun col(cols: JSONObject?, key: String): String {
@@ -115,9 +116,9 @@ object Dataset {
     fun saveAll(c: Context, tickets: JSONObject, updates: JSONObject): String {
         val t = ticketsCsv(tickets, updates); val u = updatesCsv(tickets, updates)
         writePublic(c, TICKETS, t); writePublic(c, UPDATES, u)
-        var box = Box.upload(c, TICKETS, t, "text/csv")
-        val b2 = Box.upload(c, UPDATES, u, "text/csv")
-        if (box == "OK") box = b2
+        // Box: SATU fail CSV sahaja; semua CSV lama dibuang selepas fail baru berjaya dimuat naik
+        val box = Box.upload(c, BOX_CSV, t, "text/csv")
+        if (box == "OK") try { Cloud.deleteOtherCsv(c, BOX_CSV) } catch (_: Exception) {}
         return box
     }
 

@@ -620,12 +620,12 @@ function isdView(d){
    '<div class="zcvb">'+esc(v.x||'(tiada kandungan)')+(v.a&&v.a.length?'<div style="font-weight:600;margin-top:12px">Attachments</div>'+isdAtt(v.a):'')+'</div></div>').join('');
  let h='<div class="isd"><div class="zih"><div class="zic">🎫</div><div><div><span class="ziid">#'+esc(d.id)+'</span><span class="zisub">'+esc(t.subject||col(c,'SUBJECT'))+'</span></div>'+
   '<div class="zimeta">by <b>'+esc(rn)+'</b> on '+esc(t.created||'')+' | DueBy : <b>'+esc(t.due||col(c,'DUE'))+'</b>'+(ln>0&&d.ws!='CLOSE'?' <span class="zdl">( Delay by '+ln+' days )</span>':'')+'</div></div></div>'+
-  '<div class="zitabs"><span class="on" onclick="isdTab(this,\'d\')">Details</span><span onclick="isdTab(this,\'c\')">Conversations ('+(t.conv||[]).length+')</span><span onclick="isdTab(this,\'p\')">Properties</span><span onclick="isdTab(this,\'r\')">Pemohon</span></div>';
+  '<div class="zitabs"><span class="on" onclick="isdTab(this,\'d\')">Details</span>'+(META.admin?'<span onclick="isdTab(this,\'c\')">Conversations ('+(t.conv||[]).length+')</span>':'')+'<span onclick="isdTab(this,\'p\')">Properties</span><span onclick="isdTab(this,\'r\')">Pemohon</span></div>';
  h+='<div class="zipane on" data-k="d"><div class="zsec"><div class="zst">⌄ Description</div><div class="zsb">'+esc(t.desc||t.description||'-')+(t.att&&t.att.length?'<div style="font-weight:600;margin-top:12px">Attachments</div>'+isdAtt(t.att):'')+'</div></div>'+
-  '<div class="zsec"><div class="zst">Conversations — E-mail &amp; Notes</div><div class="zsb" style="white-space:normal">'+(conv||'<div class="zemp">Tiada notes / e-mel lagi (tiket baru di-acknowledge).</div>')+'</div></div>'+
+  (META.admin?'<div class="zsec"><div class="zst">Conversations — E-mail &amp; Notes</div><div class="zsb" style="white-space:normal">'+(conv||'<div class="zemp">Tiada notes / e-mel lagi (tiket baru di-acknowledge).</div>')+'</div></div>':'')+
   '<div class="zsec"><div class="zst">Properties — MAKLUMAT MASALAH ICT</div><div class="zsb" style="white-space:normal"><div class="zpg">'+isdRows(t.props)+'</div></div></div>'+
   '<div class="zsec"><div class="zst">Maklumat Pemohon</div><div class="zsb" style="white-space:normal">'+isdReq(rn,rm,req)+'</div></div>'+isdImgSec(d)+'</div>';
- h+='<div class="zipane" data-k="c">'+(conv||'<div class="zemp">Tiada notes / e-mel lagi.</div>')+'</div>';
+ if(META.admin) h+='<div class="zipane" data-k="c">'+(conv||'<div class="zemp">Tiada notes / e-mel lagi.</div>')+'</div>';
  h+='<div class="zipane" data-k="p"><div class="zph">MAKLUMAT MASALAH ICT</div><div class="zpg">'+isdRows(t.props)+'</div></div>';
  h+='<div class="zipane" data-k="r">'+isdReq(rn,rm,req)+'</div></div>';
  return h}

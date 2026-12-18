@@ -47,7 +47,10 @@ object Cloud {
         endpoints(c, name, link).forEachIndexed { idx, (url, cred) ->
             try {
                 val conn = URL(url).openConnection() as HttpURLConnection
-                conn.requestMethod = method
+                try { conn.requestMethod = method } catch (_: java.net.ProtocolException) {
+                    // PROPFIND tidak disokong terus oleh HttpURLConnection
+                    val f = HttpURLConnection::class.java.getDeclaredField("method"); f.isAccessible = true; f.set(conn, method)
+                }
                 conn.connectTimeout = 15000; conn.readTimeout = 60000
                 conn.setRequestProperty("X-Requested-With", "XMLHttpRequest")
                 conn.setRequestProperty("Cache-Control", "no-cache")
@@ -114,6 +117,24 @@ object Cloud {
         if (ifMatch != null) h["If-Match"] = ifMatch
         else if (create) h["If-None-Match"] = "*"
         return req(c, "PUT", name, bytes, mime, h).code
+    }
+
+    /** Senarai nama fail dalam folder Box (WebDAV PROPFIND). */
+    fun listNames(c: Context): List<String> {
+        val r = req(c, "PROPFIND", "", null, "application/xml", mapOf("Depth" to "1"))
+        val xml = r.body?.toString(Charsets.UTF_8) ?: return emptyList()
+        return Regex("<(?:\\w+:)?href>([^<]+)</(?:\\w+:)?href>", RegexOption.IGNORE_CASE).findAll(xml)
+            .map { java.net.URLDecoder.decode(it.groupValues[1].trimEnd('/').substringAfterLast('/'), "UTF-8") }
+            .filter { it.isNotBlank() }.distinct().toList()
+    }
+
+    /** Padam semua fail .csv di Box kecuali [keep]. */
+    fun deleteOtherCsv(c: Context, keep: String): Int {
+        var n = 0
+        listNames(c).filter { it.endsWith(".csv", true) && !it.equals(keep, true) }.forEach { f ->
+            try { if (req(c, "DELETE", f).code in 200..299) n++ } catch (_: Exception) {}
+        }
+        return n
     }
 
     /** Folder Box khas untuk gambar lampiran ISD. */

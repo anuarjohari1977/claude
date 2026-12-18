@@ -168,7 +168,9 @@ class ResultActivity : AppCompatActivity() {
                 .put("id", id).put("negeri", r.optString("negeri"))
                 .put("sekolah", r.optString("sekolah")).put("daerah", r.optString("daerah"))
                 .put("isu", r.optString("isu")).put("cols", clean)
-                .put("detail", r.optJSONObject("detail") ?: JSONObject())
+                .put("detail", (r.optJSONObject("detail") ?: JSONObject()).let { d ->
+                    // Conversations (E-mel & Notes ISD) hanya untuk Root & Admin-A
+                    if (Auth.isRootOrA(sess)) d else JSONObject(d.toString()).apply { remove("conv") } })
                 .put("p", id in pend || (pend.isEmpty() && over.isEmpty()))
                 .put("o", id in over || (r.optJSONObject("detail")?.optLong("dueMs") ?: 0L).let { it > 0 && it < System.currentTimeMillis() })
                 .put("ws", last?.optString("status")?.ifBlank { "OPEN" } ?: "OPEN")
