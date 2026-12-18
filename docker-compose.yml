@@ -1,0 +1,121 @@
+# =====================================================================
+#  AnuarJohari_TestLAB — Platform Pengujian Kod Sebelum Production
+#  Portal web (8080) + Pratonton PHP/HTML (8081) + MySQL + PostgreSQL
+#  Storan: folder Google Drive (disegerak ke ./workspace)
+# =====================================================================
+name: anuarjohari_testlab
+
+services:
+  # ---------- Portal web: UI, segerak Drive, jalankan Python/PHP/SQL ----------
+  portal:
+    build:
+      context: ./portal
+      args:
+        PYTHON_VERSION: ${PYTHON_VERSION:-3.12}
+    container_name: anuarjohari_testlab-portal
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      WORKSPACE_DIR: /workspace
+      DATA_DIR: /data
+      SECRETS_DIR: /secrets
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      PGHOST: postgres
+      PGPORT: 5432
+      PHP_RUNNER_URL: http://php-web:9000/
+      RUNNER_TOKEN: ${RUNNER_TOKEN:-testlab-internal-runner}
+    volumes:
+      - ./workspace:/workspace
+      - ./secrets:/secrets
+      - portal-data:/data
+    ports:
+      - "${PORTAL_PORT:-8080}:8000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  # ---------- Pelayan pratonton PHP + HTML (Apache, sama seperti production) ----------
+  php-web:
+    build:
+      context: ./php
+      args:
+        PHP_VERSION: ${PHP_VERSION:-8.3}
+    container_name: anuarjohari_testlab-php
+    restart: unless-stopped
+    # Hanya pembolehubah yang perlu (rahsia lain tidak didedahkan kepada skrip ujian)
+    environment:
+      PORTAL_USER: ${PORTAL_USER:-admin}
+      PORTAL_PASSWORD: ${PORTAL_PASSWORD}
+      PREVIEW_AUTH: ${PREVIEW_AUTH:-true}
+      RUNNER_TOKEN: ${RUNNER_TOKEN:-testlab-internal-runner}
+      TZ: ${TZ:-Asia/Kuala_Lumpur}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-testdb}
+      MYSQL_USER: ${MYSQL_USER:-tester}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      PGDATABASE: ${PGDATABASE:-testdb}
+      PGUSER: ${PGUSER:-tester}
+      PGPASSWORD: ${PGPASSWORD}
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      PGHOST: postgres
+      PGPORT: 5432
+    volumes:
+      - ./workspace:/var/www/html
+    ports:
+      - "${PREVIEW_PORT:-8081}:80"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  # ---------- MySQL ----------
+  mysql:
+    image: mysql:${MYSQL_VERSION:-8.4}
+    container_name: anuarjohari_testlab-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-testdb}
+      MYSQL_USER: ${MYSQL_USER:-tester}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      TZ: ${TZ:-Asia/Kuala_Lumpur}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./db-init/mysql:/docker-entrypoint-initdb.d:ro
+    # Buka port ke host hanya jika perlu alat luar (cth. DBeaver):
+    # ports: ["3307:3306"]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # ---------- PostgreSQL ----------
+  postgres:
+    image: postgres:${POSTGRES_VERSION:-16}
+    container_name: anuarjohari_testlab-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${PGDATABASE:-testdb}
+      POSTGRES_USER: ${PGUSER:-tester}
+      POSTGRES_PASSWORD: ${PGPASSWORD}
+      TZ: ${TZ:-Asia/Kuala_Lumpur}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./db-init/postgres:/docker-entrypoint-initdb.d:ro
+    # ports: ["5433:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  portal-data:
+  mysql-data:
+  pg-data:

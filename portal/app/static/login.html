@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AnuarJohari_TestLAB · Log Masuk</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="login-body">
+  <form class="login-card" method="post" action="/login">
+    <div class="brand big"><span class="logo">▲</span> AnuarJohari_TestLAB</div>
+    <p class="muted">Platform pengujian kod sebelum dinaikkan ke production</p>
+    <div id="err" class="alert" hidden>Nama pengguna atau kata laluan salah.</div>
+    <label>Nama pengguna<input name="username" autocomplete="username" required autofocus></label>
+    <label>Kata laluan<input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn primary wide" type="submit">Log masuk</button>
+    <div class="stack-tags"><span>HTML</span><span>PHP</span><span>Python</span><span>MySQL</span><span>PostgreSQL</span></div>
+  </form>
+<script>if (location.search.includes('ralat')) document.getElementById('err').hidden = false;</script>
+</body>
+</html>

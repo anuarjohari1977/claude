@@ -1,0 +1,12 @@
+# Pakej yang tersedia untuk skrip Python yang diuji (venv berasingan /opt/sandbox)
+# Tambah requirements.txt dalam folder projek anda & tekan "Pasang requirements" di portal.
+pytest
+requests
+PyMySQL
+cryptography
+mysql-connector-python
+psycopg[binary]
+psycopg2-binary
+SQLAlchemy
+python-dotenv
+flask

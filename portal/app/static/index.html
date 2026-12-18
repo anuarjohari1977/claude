@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AnuarJohari_TestLAB Portal</title>
+<link rel="stylesheet" href="/static/vendor/codemirror/codemirror-bundle.css">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="app">
+  <!-- ======== TOP BAR ======== -->
+  <header class="topbar">
+    <button class="btn ghost sm menu-btn" id="menuBtn" title="Fail">☰</button>
+    <div class="brand"><span class="logo">▲</span><span class="txt">AnuarJohari_TestLAB</span></div>
+    <div class="chips" id="chips">
+      <span class="chip" id="chipDrive"><i></i>Storan</span>
+      <span class="chip" id="chipPhp"><i></i>PHP</span>
+      <span class="chip" id="chipPy"><i></i>Python</span>
+      <span class="chip" id="chipMysql"><i></i>MySQL</span>
+      <span class="chip" id="chipPg"><i></i>PostgreSQL</span>
+      <span class="chip" id="chipMaya" hidden><i></i>Maya</span>
+    </div>
+    <button class="btn maya-btn" id="mayaBtn" title="Buka pembantu AI Maya" hidden>✦ Maya</button>
+    <button class="btn primary" id="syncBtn" title="Muat turun fail terkini">⟳ Segerak</button>
+    <a class="btn ghost sm" href="/logout" title="Log keluar">⏻</a>
+  </header>
+
+  <div class="main">
+    <!-- ======== SIDEBAR ======== -->
+    <aside class="sidebar" id="sidebar">
+      <div class="side-head">
+        <input type="text" id="filter" placeholder="Cari fail…">
+        <div class="row">
+          <button class="btn sm" id="newBtn">＋ Baru</button>
+          <button class="btn sm" id="uploadBtn">⇪ Muat naik</button>
+          <button class="btn sm" id="refreshBtn" title="Muat semula senarai">↻</button>
+        </div>
+        <input type="file" id="fileInput" multiple hidden>
+      </div>
+      <div class="tree" id="tree"></div>
+      <div class="dropzone" id="dropzone">Seret &amp; lepas fail di sini</div>
+      <div class="side-foot" id="sideFoot">—</div>
+    </aside>
+
+    <!-- ======== CONTENT ======== -->
+    <section class="content">
+      <nav class="tabs" id="tabs">
+        <button class="tab active" data-view="work">Editor &amp; Ujian</button>
+        <button class="tab" data-view="db">Pangkalan Data</button>
+        <button class="tab" data-view="history">Sejarah Ujian</button>
+        <button class="tab" data-view="settings">Tetapan &amp; Panduan</button>
+      </nav>
+
+      <!-- ---------- WORKBENCH ---------- -->
+      <div class="view active" id="view-work">
+        <div class="filebar">
+          <span class="badge" id="fileKind">—</span>
+          <span class="path" id="filePath">Tiada fail dipilih</span>
+          <span class="dirty" id="dirty" hidden>● belum disimpan</span>
+          <span style="flex:1"></span>
+          <button class="btn sm" id="saveBtn" disabled title="Ctrl+S">Simpan</button>
+          <button class="btn sm" id="pushBtn" disabled title="Simpan & muat naik ke storan">Simpan ke storan</button>
+          <button class="btn sm" id="dlBtn" disabled>Muat turun</button>
+          <button class="btn sm danger" id="delBtn" disabled>Padam</button>
+        </div>
+        <div class="actions" id="actions"><span class="muted">Pilih fail di sebelah kiri untuk mula menguji.</span></div>
+        <div class="split" id="split">
+          <div class="editor-wrap" id="editorWrap">
+            <div class="empty" id="emptyState">
+              <div><div class="big">▲</div>
+              <p id="emptyHint">Fail dari storan akan muncul di senarai kiri selepas <b>Segerak</b>.<br>
+              Anda juga boleh muat naik, cipta fail, atau minta <b>Maya</b> menulis skrip.</p></div>
+            </div>
+          </div>
+          <div class="out-pane">
+            <div class="out-tabs">
+              <button class="tab active" data-out="console">Output</button>
+              <button class="tab" data-out="preview">Pratonton Web</button>
+              <span class="spacer"></span>
+              <button class="btn ghost sm" id="clearOut">Kosongkan</button>
+            </div>
+            <div class="console" id="console"><span class="hint">Output ujian akan dipaparkan di sini secara langsung.</span></div>
+            <div class="preview" id="preview" hidden>
+              <div class="urlbar">
+                <input id="previewUrl" spellcheck="false">
+                <button class="btn sm" id="previewGo">Muat</button>
+                <button class="btn sm" id="previewOpen">Tab baharu ↗</button>
+              </div>
+              <iframe id="previewFrame" title="Pratonton"></iframe>
+            </div>
+            <div class="statusbar" id="statusbar"><span>Sedia</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ---------- DATABASE ---------- -->
+      <div class="view" id="view-db">
+        <div class="grid2">
+          <div>
+            <div class="card">
+              <h3>Pelayan</h3>
+              <div class="seg" id="engineSeg">
+                <button data-engine="mysql" class="on">MySQL</button>
+                <button data-engine="postgres">PostgreSQL</button>
+              </div>
+              <div class="muted" style="margin-top:8px;font-size:12px" id="engineInfo">—</div>
+            </div>
+            <div class="card">
+              <h3>Pangkalan data <span style="flex:1"></span><button class="btn ghost sm" id="dbRefresh">↻</button></h3>
+              <div class="row-flex"><input type="text" id="newDbName" placeholder="nama_db_baharu" style="flex:1;min-width:0"><button class="btn sm" id="createDb">Cipta</button></div>
+              <div class="list" id="dbList"></div>
+            </div>
+            <div class="card">
+              <h3>Jadual dalam <span class="mono" id="tblDbName" style="color:var(--sql)">—</span></h3>
+              <div class="list" id="tblList"><span class="muted">Pilih pangkalan data.</span></div>
+            </div>
+          </div>
+          <div class="db-right">
+            <div class="card" style="padding:10px">
+              <div class="row-flex" style="margin-bottom:8px">
+                <b>Konsol SQL</b><span class="muted mono" id="consoleTarget">—</span>
+                <span style="flex:1"></span>
+                <label class="chk"><input type="checkbox" id="dbStop" checked> Henti pada ralat</label>
+                <button class="btn primary sm" id="runSql">▶ Jalankan (Ctrl+Enter)</button>
+              </div>
+              <div class="sqlbox" id="sqlBox"></div>
+            </div>
+            <div class="db-console">
+              <div class="console" id="dbConsole"><span class="hint">Hasil pertanyaan dipaparkan di sini.</span></div>
+              <div class="statusbar" id="dbStatus"><span>Sedia</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ---------- HISTORY ---------- -->
+      <div class="view" id="view-history">
+        <div class="pane-scroll">
+          <div class="row-flex" style="margin-bottom:12px">
+            <h3 style="margin:0">Sejarah Ujian</h3><span class="muted" id="histCount"></span>
+            <span style="flex:1"></span>
+            <select id="histFilter"><option value="">Semua status</option><option value="lulus">Lulus</option><option value="gagal">Gagal</option><option value="tamat-masa">Tamat masa</option></select>
+            <button class="btn sm" id="histRefresh">↻ Muat semula</button>
+            <button class="btn sm danger" id="histClear">Kosongkan</button>
+          </div>
+          <div class="card" style="padding:0;overflow:auto">
+            <table class="grid"><thead><tr><th>#</th><th>Masa</th><th>Jenis</th><th>Mod</th><th>Sasaran</th><th>Tempoh</th><th>Kod</th><th>Status</th><th></th></tr></thead>
+            <tbody id="histBody"></tbody></table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ---------- SETTINGS ---------- -->
+      <div class="view" id="view-settings">
+        <div class="pane-scroll" id="settingsPane">
+          <div class="card">
+            <h3 id="storageTitle">Storan</h3>
+            <div class="kv" id="driveKv"></div>
+            <div id="driveHelp" style="margin-top:12px"></div>
+          </div>
+          <div class="card" id="boxCard">
+            <h3>Tetapan Box FHSB</h3>
+            <p class="muted" style="margin-top:0">Tetapan ini juga boleh diubah dari app Android (menu ⋮ › Tetapan Box).</p>
+            <div class="box-form">
+              <label>Storan utama
+                <select id="cfgMode"><option value="box">Box FHSB</option><option value="gdrive">Google Drive</option></select></label>
+              <label>Pautan kongsi Box
+                <input type="text" id="cfgBoxUrl" placeholder="https://box.fhsbatwork.com.my/s/xxxxxxxx" spellcheck="false"></label>
+              <label>Kata laluan pautan (jika ada)
+                <input type="password" id="cfgBoxPass" placeholder="(tiada)" autocomplete="new-password"></label>
+              <label class="chk" id="cfgBoxPassClearWrap" hidden><input type="checkbox" id="cfgBoxPassClear"> Buang kata laluan tersimpan</label>
+              <div class="row-flex"><button class="btn primary sm" id="cfgSave">Simpan &amp; uji sambungan</button><span class="muted" id="cfgMsg"></span></div>
+            </div>
+            <div id="boxTools">
+              <h3 style="margin-top:18px">Pindahan &amp; senarai fail Box</h3>
+              <p class="muted" style="margin-top:0">Salin fail dari folder Google Drive <b>testing-vm-storage</b> ke Box (laluan folder dikekalkan), kemudian tekan <b>Segerak Box</b>.</p>
+              <div class="row-flex">
+                <button class="btn primary sm" id="trDrive">⇄ Pindah Google Drive → Box</button>
+                <button class="btn sm" id="trWorkspace">⇪ Muat naik workspace → Box</button>
+                <button class="btn sm" id="boxSyncBtn">⟳ Segerak Box</button>
+                <button class="btn sm" id="boxListBtn">☰ Senarai fail Box</button>
+                <label class="chk"><input type="checkbox" id="trOverwrite"> Tulis ganti fail yang sudah ada</label>
+              </div>
+              <p class="muted" style="margin:8px 0 0;font-size:12.5px" id="trDriveNote"></p>
+              <div id="boxList"></div>
+            </div>
+          </div>
+          <div class="card">
+            <h3><span class="m-avatar">✦</span> AI Maya (Claude)</h3>
+            <p class="muted" style="margin:0" id="mayaInfo">Maya tersedia dalam <b>app Android TestLAB</b> sahaja. Kunci API Claude dimasukkan dalam app (menu ⋮ › Tetapan AI Maya) dan tidak disimpan di server ini.</p>
+          </div>
+          <div class="card">
+            <h3>Persekitaran ujian</h3>
+            <div class="kv" id="envKv"></div>
+          </div>
+          <div class="card">
+            <h3>Cara skrip anda sambung ke pangkalan data</h3>
+            <p class="muted" style="margin-top:0">Pembolehubah persekitaran ini disediakan automatik untuk skrip PHP &amp; Python. Gunakan <code>getenv()</code> / <code>os.environ</code> supaya kod yang sama boleh berjalan di production dengan nilai berbeza.</p>
+            <div class="row-flex" style="align-items:flex-start">
+              <div style="flex:1;min-width:280px"><b>PHP</b>
+<pre class="code">$pdo = new PDO(
+  'mysql:host='.getenv('MYSQL_HOST').';dbname='.getenv('MYSQL_DATABASE').';charset=utf8mb4',
+  getenv('MYSQL_USER'), getenv('MYSQL_PASSWORD'));
+
+$pg = new PDO(
+  'pgsql:host='.getenv('PGHOST').';dbname='.getenv('PGDATABASE'),
+  getenv('PGUSER'), getenv('PGPASSWORD'));</pre></div>
+              <div style="flex:1;min-width:280px"><b>Python</b>
+<pre class="code">import os, pymysql, psycopg
+my = pymysql.connect(host=os.environ["MYSQL_HOST"],
+    user=os.environ["MYSQL_USER"], password=os.environ["MYSQL_PASSWORD"],
+    database=os.environ["MYSQL_DATABASE"])
+
+pg = psycopg.connect()  # guna PGHOST, PGUSER, dsb.</pre></div>
+            </div>
+          </div>
+          <div class="card">
+            <h3>Aliran kerja disyorkan</h3>
+            <ol class="steps">
+              <li>Simpan skrip dalam Box (atau minta <b>Maya</b> menulisnya terus di portal).</li>
+              <li>Tekan <b>⟳ Segerak</b> — fail baharu/berubah dimuat turun ke workspace.</li>
+              <li>Pilih fail → <b>Semak sintaks</b> dahulu, kemudian <b>Jalankan</b> / <b>Pratonton Web</b>.</li>
+              <li>Untuk SQL: pilih MySQL atau PostgreSQL, pilih/cipta pangkalan data ujian, tekan <b>Jalankan SQL</b>.</li>
+              <li>Semak keputusan di tab <b>Sejarah Ujian</b>; muat turun laporan jika perlu.</li>
+              <li>Jika gagal, tekan <b>✦ Tanya Maya</b> pada bar status untuk penerangan dan pembetulan.</li>
+              <li>Hanya fail yang <span class="pill lulus">lulus</span> dinaikkan ke server production.</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======== AI MAYA ======== -->
+    <aside class="maya" id="maya" hidden>
+      <header class="maya-head">
+        <span class="m-avatar">✦</span>
+        <div class="grow"><b>Maya</b><div class="muted" style="font-size:11.5px">Pembantu AI · dikuasakan Claude</div></div>
+        <button class="btn ghost sm" id="mayaNew" title="Perbualan baharu">＋ Baharu</button>
+        <button class="btn ghost sm" id="mayaClose" title="Tutup">✕</button>
+      </header>
+      <div class="maya-log" id="mayaLog"></div>
+      <div class="maya-quick" id="mayaQuick">
+        <button class="btn sm" data-q="explain">Terangkan ralat</button>
+        <button class="btn sm" data-q="fix">Baiki fail ini</button>
+        <button class="btn sm" data-q="new">Tulis fail baharu</button>
+        <button class="btn sm" data-q="security">Semak keselamatan</button>
+      </div>
+      <div class="maya-ctx">
+        <label class="chk"><input type="checkbox" id="mayaFile" checked> Fail: <span class="mono" id="mayaFileLbl">-</span></label>
+        <label class="chk"><input type="checkbox" id="mayaOut" checked> Output: <span class="mono" id="mayaOutLbl">-</span></label>
+      </div>
+      <div class="maya-input">
+        <textarea id="mayaInput" rows="2" placeholder="Tanya Maya… (Enter untuk hantar, Shift+Enter baris baharu)"></textarea>
+        <button class="btn primary" id="mayaSend">Hantar</button>
+        <button class="btn danger" id="mayaStop" hidden>■ Henti</button>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script src="/static/vendor/codemirror/codemirror-bundle.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
