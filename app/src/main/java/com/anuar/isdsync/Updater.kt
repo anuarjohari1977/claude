@@ -51,6 +51,7 @@ class App : Application() {
         })
         Updater.schedule(this)
         Notices.schedule(this)
+        BgSync.schedule(this)
     }
 }
 

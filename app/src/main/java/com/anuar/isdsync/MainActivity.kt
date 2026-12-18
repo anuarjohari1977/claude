@@ -37,8 +37,9 @@ import java.util.Locale
 class MainActivity : AppCompatActivity() {
 
     companion object {
+        @Volatile var syncingNow = false
         const val HOME = "https://isd.moe.gov.my/"
-        const val HOME_VIEW = "https://isd.moe.gov.my/ui/home?view_type=my_view"
+        const val HOME_VIEW = IsdJs.HOME_VIEW
         const val MAX_PAGES = 30
         // nama dalaman, label, regex teks pautan di Home
         val LISTS = listOf(
@@ -53,6 +54,7 @@ class MainActivity : AppCompatActivity() {
 
     private var loginTried = false
     private var syncing = false
+        set(v) { field = v; syncingNow = v }
     private var listIdx = 0
     private var pageCount = 0
     private var noNewCount = 0
@@ -251,24 +253,7 @@ class MainActivity : AppCompatActivity() {
         val u = prefs.getString("u", "") ?: ""
         val p = prefs.getString("p", "") ?: ""
         val d = prefs.getString("d", "KPM") ?: "KPM"
-        val js = """
-(function(){
- var pw=document.querySelector('input[type=password]'); if(!pw) return 'NOFORM';
- var root=pw.form||document;
- var us=root.querySelector('input[name=username],#username,input[name=j_username]')||root.querySelector('input[type=text],input[type=email]');
- if(!us) return 'NOUSER';
- function setv(el,v){var s=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;s.call(el,v);
-  el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}
- setv(us,${q(u)}); setv(pw,${q(p)});
- var want=${q(d)}.toUpperCase();
- document.querySelectorAll('select').forEach(function(s){for(var j=0;j<s.options.length;j++){
-  if(s.options[j].text.trim().toUpperCase()==want){s.selectedIndex=j;s.dispatchEvent(new Event('change',{bubbles:true}));}}});
- var btn=null, bs=document.querySelectorAll('button,input[type=submit],input[type=button]');
- for(var k=0;k<bs.length;k++){var t=(bs[k].innerText||bs[k].value||'').trim().toLowerCase();if(t=='log in'||t=='login'||t=='sign in'){btn=bs[k];break;}}
- if(!btn) btn=root.querySelector('button[type=submit],input[type=submit]');
- setTimeout(function(){ if(btn) btn.click(); else if(pw.form) pw.form.submit(); },500);
- return 'OK';
-})();"""
+        val js = IsdJs.login(u, p, d)
         web.evaluateJavascript(js) { r ->
             if (r?.contains("OK") == true) { loginTried = true; setStatus("Login automatik…") }
             else if (r?.contains("NOFORM") == true) loginTried = true
@@ -391,81 +376,17 @@ $PRE
  }catch(err){ return 'ERR '+err.message; }
 })();"""
 
-    private fun detailsJs(ids: List<String>) = """
-(async function(ids){
- var ck=(document.cookie.match(/sdpcsrfcookie=([^;]+)/)||[])[1]||'';
- var HS=[{'Accept':'application/vnd.manageengine.sdp.v3+json','X-ZCSRF-TOKEN':'sdpcsrfparam='+ck,'X-Requested-With':'XMLHttpRequest'},
-         {'Accept':'application/vnd.manageengine.sdp.v3+json','X-ZCSRF-TOKEN':ck,'X-Requested-With':'XMLHttpRequest'}];
- var hk=0, out={}, done=0;
- async function api(p){ for(var t=0;t<HS.length;t++){ var k=(hk+t)%HS.length; try{
-   var r=await fetch(p,{credentials:'include',headers:HS[k]}); if(r.ok){ hk=k; return await r.json(); } if(r.status==404) return null;
-  }catch(e){} } return null; }
- function nm(o){ if(o==null) return ''; if(typeof o!='object') return String(o);
-  if(Array.isArray(o)) return o.map(nm).filter(Boolean).join(', ');
-  return String(o.display_value||o.name||o.value||o.email_id||''); }
- function plain(h){ return String(h||'').replace(/<(br|\/p|\/div|\/li|\/tr)[^>]*>/gi,'\n').replace(/<[^>]+>/g,' ')
-  .replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'")
-  .replace(/[ \t]+/g,' ').replace(/\n\s*\n+/g,'\n').trim(); }
- // label udf_* daripada _metainfo
- function labels(meta){ var m={}; (function walk(o,d){ if(!o||typeof o!='object'||d>8) return;
-   for(var k in o){ var v=o[k]; if(/^udf_/.test(k)&&v&&typeof v=='object'&&(v.display_name||v.name)) m[k]=v.display_name||v.name; walk(v,d+1); } })(meta,0); return m; }
- var LQ=labels(await api('/api/v3/requests/_metainfo'));
- var LU=labels(await api('/api/v3/users/_metainfo')); var LR=labels(await api('/api/v3/requesters/_metainfo'));
- for(var k in LR) if(!LU[k]) LU[k]=LR[k];
- function udf(o,L){ var a=[]; if(!o) return a; for(var k in o){ var v=nm(o[k]); a.push([L[k]||k.replace(/^udf_[a-z]+_/,'Medan '),v||'-']); } return a; }
- function att(list){ return (list||[]).map(function(x){return {n:x.name||'',s:nm(x.size),u:x.content_url||''}}); }
- var ucache={};
- async function user(q){ var rq=q.requester||{}, id=rq.id; var u=null;
-  if(id){ if(ucache[id]) return ucache[id];
-   var j=await api('/api/v3/users/'+id); u=j&&j.user; if(!u){ j=await api('/api/v3/requesters/'+id); u=j&&j.requester; } }
-  u=u||rq;
-  var a=[['Nama',nm(u.name)||nm(rq.name)],['E-mel',u.email_id||rq.email_id||''],['Employee ID',nm(u.employee_id)||'-'],
-   ['Department Name',nm(u.department)||'-'],['Phone',nm(u.phone)||'-'],['Mobile',nm(u.mobile)||'-'],
-   ['Additional Description',plain(u.description)||'-'],['Job title',nm(u.job_title)||'-'],['Reporting To',nm(u.reporting_to)||'-'],
-   ['Site',nm(u.site)||'-'],['Associated User Groups',nm(u.user_groups)||nm(u.associated_user_groups)||'-']];
-  a=a.concat(udf(u.udf_fields,LU)); if(id) ucache[id]=a; return a; }
- async function notes(id){ var j=await api('/api/v3/requests/'+id+'/notes?input_data='+encodeURIComponent(JSON.stringify({list_info:{row_count:50}})));
-  var L=(j&&j.notes)||[], o=[];
-  for(var i=0;i<L.length&&i<30;i++){ var n=L[i], d=n.description;
-   if(d==null&&n.id){ var x=await api('/api/v3/requests/'+id+'/notes/'+n.id); if(x&&x.note){ n=x.note; d=n.description; } }
-   o.push({k:'note',by:nm(n.created_by),t:nm(n.created_time),tm:+((n.created_time||{}).value||0),x:plain(d).slice(0,2500),a:att(n.attachments)}); }
-  return o; }
- async function convs(id){ var j=await api('/api/v3/requests/'+id+'/conversations'); var L=(j&&j.conversations)||[], o=[];
-  for(var i=0;i<L.length&&i<15;i++){ var c=L[i]; var t=c.description||c.content||'';
-   if(!t&&c.content_url){ var x=await api(c.content_url.replace(/^https?:\/\/[^\/]+/,'')); var cc=x&&(x.notification||x.conversation||x.content||x); t=cc&&(cc.description||cc.content)||''; }
-   o.push({k:'mail',by:nm(c.from)||nm(c.created_by)||nm(c.sender),to:nm(c.to),sub:c.subject||c.title||'',t:nm(c.created_time)||nm(c.sent_time),
-    tm:+(((c.created_time||c.sent_time)||{}).value||0),x:plain(t).slice(0,2500),a:att(c.attachments)}); }
-  return o; }
- async function one(id){ try{
-  var j=await api('/api/v3/requests/'+id); var q=j&&j.request; if(!q) return;
-  var P=[['Site',nm(q.site)],['Status',nm(q.status)],['Mode',nm(q.mode)],['Priority',nm(q.priority)],['Level',nm(q.level)],
-   ['Group',nm(q.group)],['Technician',nm(q.technician)],['Resolved By',nm(q.resolved_by)],['Request Type',nm(q.request_type)],
-   ['Category',nm(q.category)],['Subcategory',nm(q.subcategory)],['Item',nm(q.item)]]
-   .map(function(x){return [x[0],x[1]||'-']}).concat(udf(q.udf_fields,LQ))
-   .concat([['Impact',nm(q.impact)||'-'],['Urgency',nm(q.urgency)||'-'],['Created',nm(q.created_time)||'-'],['Due By',nm(q.due_by_time)||'-'],
-    ['Response DueBy Time',nm(q.first_response_due_by_time)||'-']]);
-  var ns=await notes(id), cs=[]; try{ cs=await convs(id); }catch(e){}
-  var conv=ns.concat(cs).sort(function(a,b){return (b.tm||0)-(a.tm||0)});
-  var desc=plain(q.description);
-  var pv=function(l){for(var i=0;i<P.length;i++) if(P[i][0].toLowerCase()==l.toLowerCase()&&P[i][1]!='-') return P[i][1]; return ''};
-  out[id]={v:2,subject:q.subject||'',site:nm(q.site),department:nm(q.department),group:nm(q.group),status:nm(q.status),
-   category:nm(q.category),requester:nm(q.requester),created:nm(q.created_time),due:nm(q.due_by_time),
-   dueMs:+((q.due_by_time||{}).value||0),description:desc.slice(0,600),desc:desc.slice(0,5000),
-   props:P,req:await user(q),conv:conv,nn:ns.length,att:att(q.attachments),
-   negeri:pv('Negeri'),daerah:pv('Daerah'),sekolah:pv('Nama Sekolah'),hasNotes:q.has_notes};
- }catch(e){} finally{ done++; try{AnuarBridge.prog(done,ids.length)}catch(e){} } }
- for(var i=0;i<ids.length;i+=4){ await Promise.all(ids.slice(i,i+4).map(one)); }
- AnuarBridge.details(JSON.stringify(out));
-})(${JSONArray(ids)});"""
+
 
 
     // ---------------- Proses salin (Pending + Overdue) ----------------
 
     private fun startSync() {
         if (syncing) return
+        if (BgSync.running) { toast("Salinan latar belakang sedang berjalan — cuba sebentar lagi"); return }
         if (!hasCreds()) { showAccountDialog(); return }
         syncing = true; listIdx = 0
-        needAll.clear(); summary.clear(); unreadFlags.clear()
+        needAll.clear(); summary.clear(); unreadFlags.clear(); times.clear()
         syncNextList()
     }
 
@@ -534,6 +455,7 @@ $PRE
 
     /** ID tiket → "U" jika baris dipaparkan sebagai belum dibaca / belum acknowledge dalam ISD. */
     private val unreadFlags = HashMap<String, Boolean>()
+    private val times = HashMap<String, JSONArray>()
 
     private fun absorb(o: JSONObject) {
         val h = o.optJSONArray("h")
@@ -575,41 +497,11 @@ $PRE
         } else finishList()
     }
 
-    private fun apiListJs(cands: List<String>, want: Int, approx: Boolean) = """
-(async function(cands,want,approx){
- var ck=(document.cookie.match(/sdpcsrfcookie=([^;]+)/)||[])[1]||'';
- var H={'Accept':'application/vnd.manageengine.sdp.v3+json','X-ZCSRF-TOKEN':'sdpcsrfparam='+ck,'X-Requested-With':'XMLHttpRequest'};
- function nm(o){return (o&&(o.name||o.display_value))||'';}
- async function page(f,start){
-  var li={list_info:{row_count:100,start_index:start,get_total_count:true,filter_by:{name:f},sort_field:'id',sort_order:'asc'}};
-  var r=await fetch('/api/v3/requests?input_data='+encodeURIComponent(JSON.stringify(li)),{credentials:'include',headers:H});
-  if(!r.ok) return null; return await r.json(); }
- var log=[], best=null;
- // cari juga nama penapis sebenar ISD (jika API membenarkan)
- try{ var kw=cands[0].toLowerCase().indexOf('overdue')>=0?/overdue/i:/pending|open/i;
-  var lf=await fetch('/api/v3/list_view_filters/show_all?input_data='+encodeURIComponent(JSON.stringify({module:'request'})),{credentials:'include',headers:H});
-  if(lf.ok){ var lj=await lf.json(); var ex=[]; (function walk(o,d){ if(!o||typeof o!='object'||d>6) return; if(typeof o.name=='string'&&kw.test(o.name+' '+(o.display_name||''))) ex.push(o.name); for(var k in o) walk(o[k],d+1); })(lj,0);
-   ex.forEach(function(n){ if(cands.indexOf(n)<0) cands.push(n); }); log.push('filters:'+ex.length); } }catch(e){}
- async function grab(f,tot,j){ var all=j.requests||[], st=101;
-   while(all.length<tot && st<3000){ var k=await page(f,st); if(!k||!k.requests||!k.requests.length) break; all=all.concat(k.requests); st+=100; }
-   var rows=all.map(function(q){return [String(q.id),q.subject||'',nm(q.requester),nm(q.technician)||nm(q.group),nm(q.due_by_time),nm(q.status),nm(q.created_time),nm(q.site),nm(q.priority),nm(q.group)]});
-   AnuarBridge.list(JSON.stringify({ok:true,f:f,approx:tot!=want,h:['ID','SUBJECT','REQUESTER','ASSIGNED TO','DUEBY DATE','STATUS','CREATED DATE','SITE','PRIORITY','GROUP'],r:rows,log:log})); }
- for(var i=0;i<cands.length;i++){ var f=cands[i];
-  try{ var j=await page(f,1); if(!j||!j.list_info){log.push(f+':x');continue}
-   var tot=j.list_info.total_count; log.push(f+':'+tot); if(!(tot>0)) continue;
-   if(want>0&&tot!=want){ if(!best||Math.abs(tot-want)<Math.abs(best[1]-want)) best=[f,tot,j]; continue; }
-   await grab(f,tot,j); return;
-  }catch(e){log.push(f+':'+e.message)} }
- if(approx&&best){ await grab(best[0],best[1],best[2]); return; }
- AnuarBridge.list(JSON.stringify({ok:false,log:log}));
-})(${JSONArray(cands)},$want,$approx);"""
+
 
     private fun tryApi(total: Int, approx: Boolean = false, cb: (Boolean) -> Unit) {
         val name = LISTS[listIdx].first
-        val cands = if (name == "overdue")
-            listOf("My_Overdue_Requests", "Overdue_User", "My_Overdue_System", "Overdue_System", "Overdue_Requests", "All_Overdue_Requests", "My_Overdue")
-        else listOf("My_Pending_Requests", "Pending_User", "My_Pending_System", "Pending_System", "Pending_Requests", "All_Pending_Requests", "My_Pending",
-            "My_Open_Requests", "Open_User", "Open_System", "My_Open_System", "All_Pending_User", "All_Requests_Pending")
+        val cands = IsdJs.cands(name)
         setStatus("${label()}: ambil " + (if (total >= 0) "$total " else "") + "tiket melalui API ISD…")
         var done = false
         val finish = { ok: Boolean -> runOnUiThread { if (!done) { done = true; onList = null; cb(ok) } } }
@@ -620,16 +512,22 @@ $PRE
                 runOnUiThread {
                     headers = (0 until h.length()).map { h.getString(it) }
                     rows.clear()
+                    val fl = o.optJSONArray("fl"); val tm = o.optJSONArray("tm")
                     for (i in 0 until r.length()) {
                         val a = r.getJSONArray(i); val cells = (0 until a.length()).map { a.getString(it) }
-                        if (idRx.matches(cells[0])) rows[cells[0]] = cells
+                        if (!idRx.matches(cells[0])) continue
+                        rows[cells[0]] = cells
+                        fl?.optString(i)?.let { v -> if (v == "U" || v == "") unreadFlags[cells[0]] = v == "U" }
+                        tm?.optJSONArray(i)?.let { t -> times[cells[0]] = t }
                     }
+                    // ingat nama penapis ISD yang tepat untuk salinan latar belakang
+                    if (!o.optBoolean("approx")) o.optString("f").takeIf { it.isNotBlank() }?.let { prefs.edit().putString("flt_$name", it).apply() }
                     setStatus("${label()}: ${rows.size}" + (if (total >= 0) " / $total" else "") + " tiket (API)")
                 }
                 finish(rows.size > 0 || r.length() > 0)
             } else finish(false)
         }
-        web.evaluateJavascript(apiListJs(cands, total, approx)) {}
+        web.evaluateJavascript(IsdJs.apiList(cands, total, approx)) {}
         handler.postDelayed({ finish(false) }, 60_000)
     }
 
@@ -656,6 +554,7 @@ $PRE
                 val rec = recs.optJSONObject(key) ?: JSONObject().put("first", now)
                 val wasUnread = rec.optBoolean("unread")
                 rec.put("id", key).put("cols", cols).put("last", now)
+                times[key]?.let { t -> if (t.optLong(0) > 0) rec.put("cMs", t.optLong(0)); if (t.optLong(1) > 0) rec.put("rMs", t.optLong(1)); if (t.optLong(2) > 0) rec.put("dMs", t.optLong(2)) }
                 unreadFlags[key]?.let { u ->
                     rec.put("unread", u)
                     if (wasUnread && !u) rec.put("ackAt", now)   // baru di-acknowledge
@@ -730,36 +629,18 @@ $PRE
         var done = false
         val finish = { s: String -> runOnUiThread { if (!done) { done = true; onDetails = null; cb(s) } } }
         onDetails = { s -> finish(s) }
-        web.evaluateJavascript(detailsJs(ids)) {}
+        web.evaluateJavascript(IsdJs.details(ids)) {}
         handler.postDelayed({ finish("{}") }, 300_000)
     }
 
     private fun classify(store: JSONObject, need0: List<String>, detStr: String, all: List<String>) {
         val recs = store.getJSONObject("records")
         val det = try { JSONObject(detStr) } catch (e: Exception) { JSONObject() }
-        all.forEach { id -> det.optJSONObject(id)?.let { recs.optJSONObject(id)?.put("detail", it) } }
+        val nowD = System.currentTimeMillis()
+        all.forEach { id -> det.optJSONObject(id)?.let { recs.optJSONObject(id)?.put("detail", it)?.put("detAt", nowD) } }
+        all.forEach { id -> recs.optJSONObject(id)?.let { r -> if (r.has("detail")) Derive.fromDetail(r) } }
         // Negeri / daerah / sekolah terus dari medan ISD (MAKLUMAT MASALAH ICT & maklumat pemohon) — tak perlu Claude
-        val ids = need0.filter { id ->
-            val r = recs.optJSONObject(id) ?: return@filter false
-            val d = r.optJSONObject("detail") ?: return@filter true
-            fun pv(a: org.json.JSONArray?, vararg ks: String): String {
-                if (a == null) return ""
-                for (i in 0 until a.length()) { val x = a.optJSONArray(i) ?: continue
-                    if (ks.any { it.equals(x.optString(0).trim(), true) }) { val v = x.optString(1).trim(); if (v.isNotEmpty() && v != "-") return v } }
-                return ""
-            }
-            val props = d.optJSONArray("props"); val req = d.optJSONArray("req")
-            val negRaw = pv(props, "Negeri").ifEmpty { pv(req, "State") }.ifEmpty { d.optString("site") }
-            val neg = Store.normNegeri(negRaw)
-            if (negRaw.isBlank()) return@filter true
-            r.put("negeri", neg)
-            val sek = pv(props, "Nama Sekolah").ifEmpty { pv(req, "School Name") }
-            val dae = pv(props, "Daerah").ifEmpty { pv(req, "Department", "Department (PPD)").removePrefix("PPD ").trim() }
-            if (sek.isNotEmpty()) r.put("sekolah", sek)
-            if (dae.isNotEmpty()) r.put("daerah", dae)
-            if (r.optString("isu").isBlank()) r.put("isu", listOf(pv(props, "Item"), d.optString("description")).filter { it.isNotBlank() && it != "-" }.joinToString(" — ").take(160))
-            false
-        }
+        val ids = need0.filter { id -> val r = recs.optJSONObject(id) ?: return@filter false; !Derive.fromDetail(r) }
         if (ids.isEmpty()) { Store.save(this, store); finalizeSync(store); return }
         val key = prefs.getString("apikey", "") ?: ""
         if (key.isBlank()) {

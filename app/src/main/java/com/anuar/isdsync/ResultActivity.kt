@@ -173,6 +173,8 @@ class ResultActivity : AppCompatActivity() {
                 .put("o", id in over || (r.optJSONObject("detail")?.optLong("dueMs") ?: 0L).let { it > 0 && it < System.currentTimeMillis() })
                 .put("ws", last?.optString("status")?.ifBlank { "OPEN" } ?: "OPEN")
                 .put("unread", r.optBoolean("unread")).put("first", r.optLong("first")).put("ackAt", r.optLong("ackAt"))
+                .put("rMs", r.optLong("rMs").takeIf { it > 0 } ?: (r.optJSONObject("detail")?.optLong("respMs") ?: 0L))
+                .put("cMs", r.optLong("cMs"))
                 .put("ups", mini))
         }
         return data

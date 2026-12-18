@@ -509,19 +509,24 @@ function show(v){view=v;document.querySelectorAll('.nv').forEach(x=>x.classList.
 // ---------------- TIKET ----------------
 function inList(d){return lst=='o'?d.o:d.p}
 function setList(x){lst=x;cur='Semua';ANIM=true;render();window.scrollTo(0,0)}
-const GRP=[['over','⚠ Overdue','#ff4d3d','Melebihi tarikh Due By'],['prog','⚙ In Progress','#f0a830','Sedang dilaksanakan / ada update'],['inc','📥 Incoming / Acknowledge','#3fa7ff','Baru diterima / belum diambil tindakan']];
+const GRP=[['over','⚠ Overdue','#ff4d3d','Lebih 48 jam selepas Responded Date'],['prog','⚙ In Progress','#f0a830','Dalam 48 jam selepas Responded Date'],['inc','📥 Incoming / Acknowledge','#a970ff','Tiket ungu ISD (belum acknowledge)']];
 let gsel='all';
-function grp(d){ const t=d.detail||{};
- if(d.unread) return 'inc';
- if(t.v&&t.nn===0&&!d.ups.length) return 'inc';            // baru di-acknowledge, belum ada notes ISD
- if(d.o) return 'over';
- if(t.v) return 'prog';
- const s=(col(d.cols,'STATUS')||'').toLowerCase();
- if(/ditugas|assign|baru|^new|^open/.test(s)&&!d.ups.length) return 'inc';
- if(/dilaksana|progress|proses|hold|tangguh|pending|tunggu/.test(s)||d.ups.length) return 'prog'; return 'inc' }
+function fmtDT(ms){const x=new Date(ms),p=n=>String(n).padStart(2,'0');return p(x.getDate())+'/'+p(x.getMonth()+1)+'/'+x.getFullYear()+' '+p(x.getHours())+':'+p(x.getMinutes())}
+function parseDT(v){const m=(v||'').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M)?)?/i); if(!m) return 0;
+ let h=+(m[4]||0); const ap=(m[6]||'').toUpperCase(); if(ap=='PM'&&h<12) h+=12; if(ap=='AM'&&h==12) h=0;
+ return new Date(+m[3],+m[2]-1,+m[1],h,+(m[5]||0)).getTime()}
+function respAt(d){const t=d.detail||{}; return d.rMs||t.respMs||parseDT(col(d.cols,'RESPOND'))||0}
+function baseAt(d){const t=d.detail||{}; return respAt(d)||d.cMs||t.createdMs||parseDT(col(d.cols,'CREATED'))||0}
+const H48=48*3600e3;
+function grp(d){ if(d.unread) return 'inc';          // hanya tiket ungu ISD
+ const b=baseAt(d); if(!b) return 'prog';
+ return (Date.now()-b<=H48)?'prog':'over' }
+function hrsTag(d){const b=baseAt(d); if(!b) return ''; const g=grp(d); if(g=='inc') return '';
+ const h=Math.round((Date.now()-b)/36e5);
+ return g=='prog'?'<span class="tg" style="background:#3a2a08;color:#ffc34d">⏱ '+Math.max(0,48-h)+'j lagi</span>':'<span class="tg o">⏱ +'+(h-48)+'j</span>'}
 let rsT=null; window.addEventListener('resize',()=>{clearTimeout(rsT); rsT=setTimeout(()=>{ if(view=='t'){ANIM=false;render()} moveInd() },250)});
 function setG(g){gsel=g;ANIM=true;render()}
-function ackTag(d){ if(grp(d)!='inc') return '';
+function ackTag(d){ if(grp(d)!='inc') return hrsTag(d);
  if(d.unread) return '<span class="tg ack0">🟣 BARU • BELUM ACK</span>';
  const recent=d.ackAt&&(Date.now()-d.ackAt<3*864e5);
  return '<span class="tg ack1">🔵 '+(recent?'BARU DI-ACKNOWLEDGE':'ACKNOWLEDGED')+'</span>'}
@@ -532,7 +537,7 @@ function cardHtml(d){
    '<span>'+wsb(d.ws)+' <span class="chip" style="background:'+CLR[s]+'">'+(d.negeri?s:'Belum dikelaskan')+'</span></span></div>'+
    '<div class="cb"><div class="cl"><div class="sek">'+esc(col(c,'SUBJECT')||d.sekolah)+'</div>'+
    (d.isu?'<div class="isu">'+esc(d.isu)+'</div>':'')+
-   '<div class="meta">'+(d.daerah?'📍 '+esc(d.daerah)+'<br>':'')+'👤 '+esc(col(c,'REQUESTER'))+'<br>⏰ Due: '+esc(col(c,'DUE'))+
+   '<div class="meta">'+(d.daerah?'📍 '+esc(d.daerah)+'<br>':'')+'👤 '+esc(col(c,'REQUESTER'))+'<br>⏰ Due: '+esc(col(c,'DUE'))+(respAt(d)?'<br>✅ Responded: '+esc(fmtDT(respAt(d))):'')+
    (lu?'<br>📝 '+esc(lu.d)+' • '+esc(lu.n):'')+'</div></div>'+lateBox(d)+'</div></div>' }
 function base(){return DATA}
 function render(){
@@ -551,7 +556,7 @@ function render(){
  const G={over:[],prog:[],inc:[]}; list.forEach(d=>G[grp(d)].push(d));
  el('gseg').innerHTML='<div class="gs2'+(gsel=='all'?' on':'')+'" style="'+(gsel=='all'?'background:#555':'')+'" onclick="setG(\'all\')">▦ Semua <b>'+list.length+'</b></div>'+
   GRP.map(g=>'<div class="gs2'+(gsel==g[0]?' on':'')+'" style="'+(gsel==g[0]?'background:'+g[2]:'')+'" onclick="setG(\''+g[0]+'\')"><i style="background:'+g[2]+'"></i>'+g[1]+' <b>'+G[g[0]].length+'</b></div>').join('');
- const sub=g=>g[0]!='inc'?g[3]:('🟣 '+G.inc.filter(d=>d.unread).length+' belum acknowledge • 🔵 '+G.inc.filter(d=>!d.unread).length+' sudah acknowledge');
+ const sub=g=>g[3];
  const hd=(g,k)=>'<div class="ghd" style="color:'+g[2]+'"><i style="background:'+g[2]+'"></i><span style="color:inherit">'+g[1]+'<br><small style="color:#999">'+sub(g)+'</small></span><b style="color:#fff">'+G[g[0]].length+'</b></div>';
  G.inc.sort((a,b)=>(b.unread?1:0)-(a.unread?1:0)||(b.first||0)-(a.first||0));
  const wide=true;
