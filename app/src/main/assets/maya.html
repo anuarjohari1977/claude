@@ -44,6 +44,22 @@ textarea:focus { border-color: var(--accent); }
 .banner { margin: 10px 12px 0; padding: 9px 12px; border-radius: 8px; background: rgba(242,181,68,.1); border: 1px solid rgba(242,181,68,.35); font-size: 13px; }
 .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: s .7s linear infinite; vertical-align: -1px; }
 @keyframes s { to { transform: rotate(360deg); } }
+/* Panel sempit (berlabuh di bawah senarai fail) */
+@media (max-width: 380px) {
+  body { font-size: 14px; }
+  .log { padding: 8px; gap: 8px; }
+  .msg { padding: 8px 10px; font-size: 13.5px; }
+  .quick { flex-wrap: nowrap; overflow-x: auto; padding: 6px 8px 0; scrollbar-width: none; }
+  .quick::-webkit-scrollbar { display: none; }
+  .quick .btn { flex: none; }
+  .opts { padding: 4px 8px; font-size: 12px; }
+  .input { padding: 6px 8px 8px; gap: 6px; }
+  .input .btn { padding: 0 10px; }
+  .code-head { flex-wrap: wrap; }
+  .code-head .grow { flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .empty { padding: 18px 8px; }
+  .empty p { font-size: 13px; }
+}
 </style>
 </head>
 <body>

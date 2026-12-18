@@ -230,6 +230,7 @@ class MainActivity : Activity() {
     private fun handleBack() {
         val p = popup
         when {
+            mayaView != null && mayaFull -> toggleMayaFull()
             mayaView != null -> closeMaya()
             p != null && p.canGoBack() -> p.goBack()
             p != null -> closePopup()
@@ -257,15 +258,18 @@ class MainActivity : Activity() {
 
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
         menu.removeItem(M_CLOSE_POPUP)
-        menu.findItem(M_MAYA)?.isVisible = popup == null && mayaView == null
-        if (mayaView != null) menu.add(0, M_CLOSE_POPUP, 0, "Tutup Maya").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        menu.findItem(M_MAYA)?.isVisible = popup == null
         if (popup != null) menu.add(0, M_CLOSE_POPUP, 0, "Tutup tetingkap").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         return true
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
-            M_MAYA -> if (mayaKey().isBlank()) showMayaSettings(openAfter = true) else openMaya()
+            M_MAYA -> when {
+                mayaView != null -> closeMaya()
+                mayaKey().isBlank() -> showMayaSettings(openAfter = true)
+                else -> openMaya()
+            }
             M_SYNC -> portalAction("syncBtn", "Segerak")
             M_BOX -> showBoxSettings()
             M_MAYA_SETTINGS -> showMayaSettings(openAfter = false)
@@ -276,7 +280,7 @@ class MainActivity : Activity() {
             M_CLEAR -> confirmClear()
             M_UPDATE -> checkUpdate(silent = false)
             M_ABOUT -> showAbout()
-            M_CLOSE_POPUP -> if (mayaView != null) closeMaya() else closePopup()
+            M_CLOSE_POPUP -> closePopup()
             else -> return super.onOptionsItemSelected(item)
         }
         return true
@@ -675,6 +679,14 @@ class MainActivity : Activity() {
             if (token == bridgeToken) mayaJobs[id]?.let { j -> thread { j.cancel() } }
         }
 
+        /** Portal baharu: butang Maya / "Tanya Maya" membuka panel Maya app ini. */
+        @JavascriptInterface
+        fun mayaOpenNative(token: String, question: String) {
+            if (token == bridgeToken) main.post {
+                if (mayaKey().isBlank()) showMayaSettings(openAfter = true) else openMaya(question.ifBlank { null })
+            }
+        }
+
         @JavascriptInterface
         fun openMayaSettings(token: String) {
             if (token == bridgeToken) main.post { showMayaSettings(openAfter = false) }
@@ -745,16 +757,76 @@ class MainActivity : Activity() {
     }
 
     // ------------------------------------------------------------------ Maya dalam app (berfungsi dengan portal lama dan baharu)
-    /** Portal baharu ada panel Maya sendiri (jambatan); portal lama → skrin Maya dalam app. */
-    private fun openMaya() {
+    // Panel Maya: berlabuh di ruang bawah senarai fail (bingkai kuning); ketik dua kali pada tab → skrin penuh.
+    private var mayaPanel: LinearLayout? = null
+    private var mayaFull = false
+    private var mayaPendingAsk: String? = null
+    private val repositionMaya = Runnable { positionMaya() }
+
+    private fun openMaya(question: String? = null) {
         closePopup()
-        val js = "(function(){return !!(document.querySelector('#mayaBtn')&&window.TestLabMaya&&window.__TL_TOKEN)})()"
-        web.evaluateJavascript(js) { r -> if (r == "true") portalAction("mayaBtn", "Maya") else openNativeMaya() }
+        if (mayaView != null) {
+            question?.let { q -> mayaJs("window.ask&&ask(${JSONObject.quote(q)})") }
+            return
+        }
+        mayaPendingAsk = question
+        openNativeMaya()
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
+    @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     private fun openNativeMaya() {
         if (mayaView != null) return
+        val accent = getColor(R.color.accent)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(getColor(R.color.bg))
+                setStroke(dp(2), accent)
+                cornerRadius = dp(12).toFloat()
+            }
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+            clipToOutline = true
+            elevation = dp(10).toFloat()
+        }
+        // Tab Maya: ketik dua kali untuk skrin penuh / kembali ke panel
+        val tab = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(getColor(R.color.panel))
+            setPadding(dp(12), dp(6), dp(4), dp(6))
+        }
+        tab.addView(TextView(this).apply {
+            text = "✦ Maya"
+            textSize = 15f
+            setTextColor(accent)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+        val hint = TextView(this).apply {
+            text = "  ketik 2× untuk skrin penuh"
+            textSize = 11.5f
+            setTextColor(getColor(R.color.muted))
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        tab.addView(hint, LinearLayout.LayoutParams(0, -2, 1f))
+        fun tabBtn(label: String, desc: String, onClick: () -> Unit) = TextView(this).apply {
+            text = label
+            textSize = 17f
+            setTextColor(getColor(R.color.text))
+            contentDescription = desc
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            setOnClickListener { onClick() }
+        }
+        val fullBtn = tabBtn("⤢", "Skrin penuh") { toggleMayaFull() }
+        tab.addView(fullBtn)
+        tab.addView(tabBtn("✕", "Tutup Maya") { closeMaya() })
+        val detector = android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: android.view.MotionEvent) = true
+            override fun onDoubleTap(e: android.view.MotionEvent): Boolean { toggleMayaFull(); return true }
+        })
+        tab.setOnTouchListener { _, ev -> detector.onTouchEvent(ev) }
+        panel.addView(tab, LinearLayout.LayoutParams(-1, -2))
+
         val v = WebView(this).apply {
             setBackgroundColor(getColor(R.color.bg))
             settings.javaScriptEnabled = true
@@ -763,23 +835,90 @@ class MainActivity : Activity() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     openExternal(request.url.toString()); return true
                 }
+                override fun onPageFinished(view: WebView, url: String?) {
+                    mayaPendingAsk?.let { q -> view.evaluateJavascript("window.ask&&ask(${JSONObject.quote(q)})", null) }
+                    mayaPendingAsk = null
+                }
             }
             addJavascriptInterface(MayaHost(), "MayaHost")
             loadUrl("file:///android_asset/maya.html")
         }
-        content.addView(v, FrameLayout.LayoutParams(-1, -1))
+        panel.addView(v, LinearLayout.LayoutParams(-1, 0, 1f))
         mayaView = v
-        title = "✦ Maya"
-        toolbar.subtitle = "Pembantu AI · Claude (${mayaModel()})"
+        mayaPanel = panel
+        mayaFull = false
+        panel.visibility = View.INVISIBLE
+        content.addView(panel, FrameLayout.LayoutParams(dp(300), dp(400)))
+        content.addOnLayoutChangeListener(mayaLayoutListener)
+        positionMaya()
         invalidateOptionsMenu()
     }
 
+    private val mayaLayoutListener = View.OnLayoutChangeListener { _, l, t, r, b, ol, ot, oR, ob ->
+        if (r - l != oR - ol || b - t != ob - ot) { main.removeCallbacks(repositionMaya); main.postDelayed(repositionMaya, 150) }
+    }
+
+    private fun toggleMayaFull() {
+        mayaFull = !mayaFull
+        positionMaya()
+    }
+
+    /** Letak panel Maya di ruang kosong bawah senarai fail portal (atau di bahagian bawah skrin jika panel fail tersembunyi). */
+    private fun positionMaya() {
+        val panel = mayaPanel ?: return
+        val hint = (((panel.getChildAt(0) as? LinearLayout)?.getChildAt(1)) as? TextView)
+        if (mayaFull) {
+            panel.layoutParams = FrameLayout.LayoutParams(-1, -1)
+            panel.visibility = View.VISIBLE
+            hint?.text = "  ketik 2× untuk kembali ke panel"
+            title = "✦ Maya"
+            toolbar.subtitle = "Pembantu AI · Claude (${mayaModel()})"
+            return
+        }
+        hint?.text = "  ketik 2× untuk skrin penuh"
+        title = "AnuarJohari_TestLAB"
+        toolbar.subtitle = Uri.parse(web.url ?: portalUrl).host
+        val geo = "(function(){var s=document.querySelector('.sidebar'),t=document.querySelector('#tree');" +
+            "var r=s?s.getBoundingClientRect():null;var n=t?t.querySelectorAll('.node'):[];" +
+            "var last=n.length?n[n.length-1].getBoundingClientRect().bottom:(t?t.getBoundingClientRect().top:0);" +
+            "var vis=!!(r&&r.width>40&&r.left>=-1&&getComputedStyle(s).transform==='none');" +
+            "return JSON.stringify({w:innerWidth,vis:vis,l:r?r.left:0,sw:r?r.width:0,b:r?r.bottom:0,last:last});})()"
+        web.evaluateJavascript(geo) { raw ->
+            val p = mayaPanel ?: return@evaluateJavascript
+            if (mayaFull) return@evaluateJavascript
+            val cw = content.width; val ch = content.height
+            if (cw == 0 || ch == 0) { main.postDelayed(repositionMaya, 100); return@evaluateJavascript }
+            val g = try { JSONObject(JSONTokener(raw).nextValue() as String) } catch (_: Exception) { JSONObject() }
+            val f = if (g.optDouble("w", 0.0) > 0) web.width / g.optDouble("w") else 1.0
+            val lp: FrameLayout.LayoutParams
+            if (g.optBoolean("vis")) {
+                val left = (g.optDouble("l") * f).toInt().coerceAtLeast(0)
+                val width = (g.optDouble("sw") * f).toInt().coerceIn(dp(220), cw)
+                val bottom = (g.optDouble("b") * f).toInt().coerceIn(dp(260), ch)
+                val minTop = (ch * 0.35).toInt()
+                val top = maxOf((g.optDouble("last") * f).toInt() + dp(10), minTop).coerceAtMost(bottom - dp(260))
+                lp = FrameLayout.LayoutParams(width, bottom - top).apply { leftMargin = left; topMargin = top; gravity = Gravity.TOP or Gravity.START }
+            } else {
+                // Telefon: panel fail portal tersembunyi → panel Maya di separuh bawah skrin
+                val h = (ch * 0.58).toInt()
+                lp = FrameLayout.LayoutParams(-1, h).apply { topMargin = ch - h; gravity = Gravity.TOP or Gravity.START }
+            }
+            p.layoutParams = lp
+            p.visibility = View.VISIBLE
+        }
+    }
+
     private fun closeMaya() {
-        val v = mayaView ?: return
+        val panel = mayaPanel ?: return
+        val v = mayaView
         mayaJobs.values.forEach { j -> thread { j.cancel() } }
+        content.removeOnLayoutChangeListener(mayaLayoutListener)
+        main.removeCallbacks(repositionMaya)
         mayaView = null
-        content.removeView(v)
-        v.destroy()
+        mayaPanel = null
+        mayaFull = false
+        content.removeView(panel)
+        v?.destroy()
         title = "AnuarJohari_TestLAB"
         toolbar.subtitle = Uri.parse(web.url ?: portalUrl).host
         invalidateOptionsMenu()
