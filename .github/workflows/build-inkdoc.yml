@@ -1,0 +1,52 @@
+name: Build ANUAR INKDOC APK
+
+on:
+  push:
+    branches: [inkdoc-app]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build APK
+        run: |
+          set -o pipefail
+          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+          mkdir -p out
+          cp app/build/outputs/apk/debug/app-debug.apk out/ANUAR-INKDOC.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: inkdoc-build-${{ github.run_number }}
+          name: ANUAR INKDOC build ${{ github.run_number }}
+          body: "APK ANUAR INKDOC (tulisan tangan → dokumen), dibina automatik daripada commit ${{ github.sha }}."
+          files: out/ANUAR-INKDOC.apk
+          make_latest: false
+
+      - name: Save build log
+        if: always()
+        run: |
+          mkdir -p /tmp/logs && cp build.log /tmp/logs/build.log 2>/dev/null || echo "no log" > /tmp/logs/build.log
+          cd /tmp/logs
+          grep -E "^e: |error:|FAILURE|What went wrong" -A3 build.log > errors.txt || true
+          echo "${{ job.status }} run ${{ github.run_number }} ${{ github.sha }}" > status.txt
+          git init -q && git checkout -q -b inkdoc-build-logs
+          git config user.name "github-actions" && git config user.email "actions@github.com"
+          git add -A && git commit -qm "INKDOC build log run ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" inkdoc-build-logs
