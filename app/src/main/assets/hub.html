@@ -359,6 +359,38 @@ body.light .gs2{background:#fffdf7;border-color:#dcc9a6;color:#5a4630}
 .tg.ack0{background:#3b2266;color:#d9b8ff}.tg.ack1{background:#16324f;color:#8cc8ff}
 .card.unr{background:linear-gradient(90deg,rgba(169,112,255,.16),rgba(169,112,255,.04))!important;border-color:rgba(169,112,255,.45)!important;box-shadow:0 0 0 1px rgba(169,112,255,.25),0 10px 30px rgba(80,40,140,.25)}
 body.light .tg.ack0{background:#ece0ff;color:#5b2d9c}body.light .tg.ack1{background:#dceefe;color:#1f5f99}
+
+/* ===== Paparan butiran gaya ISD ===== */
+.isd{margin-top:14px;background:#fff;color:#22272e;border-radius:14px;overflow:hidden;font-family:Roboto,Arial,sans-serif;box-shadow:0 6px 22px rgba(0,0,0,.3)}
+.isd .zih{display:flex;gap:12px;align-items:center;padding:14px 16px;border-bottom:1px solid #e6e8eb}
+.isd .zic{width:44px;height:44px;border-radius:50%;border:1px solid #e1e4e8;display:flex;align-items:center;justify-content:center;font-size:22px;flex:none}
+.isd .ziid{color:#1a73e8;border:1px solid #c9d7ee;border-radius:4px;padding:1px 6px;font-weight:600;margin-right:6px}
+.isd .zisub{font-size:16px;font-weight:500}
+.isd .zimeta{font-size:12px;color:#5f6368;margin-top:4px}.isd .zimeta b{color:#22272e}.isd .zdl{color:#d93025}
+.isd .zitabs{display:flex;gap:18px;padding:0 16px;border-bottom:1px solid #e6e8eb;font-size:13px;overflow-x:auto}
+.isd .zitabs span{padding:10px 0;cursor:pointer;color:#5f6368;white-space:nowrap;border-bottom:3px solid transparent}
+.isd .zitabs span.on{color:#1a73e8;border-bottom-color:#1a73e8}
+.isd .zipane{padding:14px 16px;display:none}.isd .zipane.on{display:block}
+.isd .zsec{border:1px solid #e6e8eb;border-radius:6px;margin-bottom:14px}
+.isd .zsec>.zst{background:#f7f8fa;padding:9px 12px;font-weight:600;font-size:13px;border-bottom:1px solid #e6e8eb}
+.isd .zsec>.zsb{padding:12px;font-size:13px;white-space:pre-wrap;line-height:1.55}
+.isd .zatt{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.isd .zatt span{border:1px solid #d5d9de;border-radius:4px;padding:6px 10px;font-size:12px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#fafbfc}
+.isd .zcv{border:1px solid #e6e8eb;border-radius:6px;margin:0 0 10px;overflow:hidden}
+.isd .zcvh{display:flex;gap:8px;align-items:center;padding:9px 12px;border-bottom:1px dashed #e6e8eb;font-size:12px;color:#5f6368;flex-wrap:wrap}
+.isd .zcvh b{color:#1a73e8}.isd .zcvb{padding:10px 12px;font-size:13px;white-space:pre-wrap;line-height:1.55}
+.isd .zcvs{font-size:12px;padding:6px 12px 0;color:#3c4043}
+.isd .zpg{display:grid;grid-template-columns:1fr;gap:0 26px}
+@media(min-width:760px){.isd .zpg{grid-template-columns:1fr 1fr}}
+.isd .zpr{display:flex;gap:12px;padding:7px 0;border-bottom:1px solid #f1f3f4;font-size:13px}
+.isd .zpr .zpk{width:46%;color:#5f6368;text-align:right;flex:none}.isd .zpr .zpv{font-weight:500;word-break:break-word}
+.isd .zph{font-weight:700;font-size:13px;padding:4px 0 8px;border-bottom:1px solid #e6e8eb;margin-bottom:6px;letter-spacing:.3px}
+.isd .zrq{display:flex;gap:12px;align-items:center;padding-bottom:10px;border-bottom:1px solid #e6e8eb;margin-bottom:6px}
+.isd .zrq .zav{width:46px;height:46px;border-radius:50%;background:#e8eaed;display:flex;align-items:center;justify-content:center;font-size:22px}
+.isd .zemp{color:#80868b;font-size:13px;padding:6px 0}
+
+.isd div,.isd span{text-align:left;box-shadow:none;animation:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+.isd .zsb{color:#22272e}
 </style></head><body>
 <div class="scrim" onclick="document.body.classList.remove('drawer')"></div>
 <aside id="side"></aside>
@@ -465,12 +497,17 @@ function inList(d){return lst=='o'?d.o:d.p}
 function setList(x){lst=x;cur='Semua';ANIM=true;render();window.scrollTo(0,0)}
 const GRP=[['over','⚠ Overdue','#ff4d3d','Melebihi tarikh Due By'],['prog','⚙ In Progress','#f0a830','Sedang dilaksanakan / ada update'],['inc','📥 Incoming / Acknowledge','#3fa7ff','Baru diterima / belum diambil tindakan']];
 let gsel='all';
-function grp(d){ if(d.o) return 'over'; if(d.unread) return 'inc'; const s=(col(d.cols,'STATUS')||'').toLowerCase();
+function grp(d){ const t=d.detail||{};
+ if(d.unread) return 'inc';
+ if(t.v&&t.nn===0&&!d.ups.length) return 'inc';            // baru di-acknowledge, belum ada notes ISD
+ if(d.o) return 'over';
+ if(t.v) return 'prog';
+ const s=(col(d.cols,'STATUS')||'').toLowerCase();
  if(/ditugas|assign|baru|^new|^open/.test(s)&&!d.ups.length) return 'inc';
  if(/dilaksana|progress|proses|hold|tangguh|pending|tunggu/.test(s)||d.ups.length) return 'prog'; return 'inc' }
 let rsT=null; window.addEventListener('resize',()=>{clearTimeout(rsT); rsT=setTimeout(()=>{ if(view=='t'){ANIM=false;render()} moveInd() },250)});
 function setG(g){gsel=g;ANIM=true;render()}
-function ackTag(d){ if(d.o||grp(d)!='inc') return '';
+function ackTag(d){ if(grp(d)!='inc') return '';
  if(d.unread) return '<span class="tg ack0">🟣 BARU • BELUM ACK</span>';
  const recent=d.ackAt&&(Date.now()-d.ackAt<3*864e5);
  return '<span class="tg ack1">🔵 '+(recent?'BARU DI-ACKNOWLEDGE':'ACKNOWLEDGED')+'</span>'}
@@ -514,6 +551,31 @@ function render(){
 }
 function kv(k,v){return v?'<div class="kv"><div class="k">'+esc(k)+'</div><div class="v">'+esc(v)+'</div></div>':''}
 function fmt(iso){const p=(iso||'').split('-');return p.length==3?p[2]+'/'+p[1]+'/'+p[0]:iso}
+
+function isdTab(b,k){const w=b.closest('.isd');w.querySelectorAll('.zitabs span').forEach(x=>x.classList.toggle('on',x==b));w.querySelectorAll('.zipane').forEach(x=>x.classList.toggle('on',x.dataset.k==k))}
+function isdAtt(a){return a&&a.length?'<div class="zatt">'+a.map(x=>'<span title="'+esc(x.n)+'">🖼 '+esc(x.n)+(x.s?' <small>('+esc(x.s)+')</small>':'')+'</span>').join('')+'</div>':''}
+function isdRows(a){return (a||[]).map(x=>'<div class="zpr"><div class="zpk">'+esc(x[0])+'</div><div class="zpv">'+esc(x[1]||'-')+'</div></div>').join('')}
+function isdView(d){
+ const t=d.detail||{}, c=d.cols||{}; const ln=lateDays(d);
+ if(!t.v) return '<div class="isd"><div class="zipane on"><div class="zemp">ℹ️ Butiran penuh ISD (Description, Conversations, Properties, Pemohon) akan dipaparkan selepas Salin Semua seterusnya oleh Root / Admin-A.</div>'+
+   (t.description?'<div class="zsec"><div class="zst">Description</div><div class="zsb">'+esc(t.description)+'</div></div>':'')+'</div></div>';
+ const req=t.req||[]; const rn=(req.find(x=>x[0]=='Nama')||[])[1]||t.requester||col(c,'REQUESTER'); const rm=(req.find(x=>x[0]=='E-mel')||[])[1]||'';
+ const conv=(t.conv||[]).map(v=>'<div class="zcv"><div class="zcvh">'+(v.k=='note'?'📝':'✉️')+' <b>'+esc(v.by||'-')+'</b> '+esc(v.t||'')+(v.k=='note'?' <span class="tg u">NOTA</span>':'')+(v.a&&v.a.length?' 📎':'')+'</div>'+
+   (v.k=='mail'?(v.to?'<div class="zcvs"><b>To:</b> '+esc(v.to)+'</div>':'')+(v.sub?'<div class="zcvs"><b>Subject:</b> '+esc(v.sub)+'</div>':''):'')+
+   '<div class="zcvb">'+esc(v.x||'(tiada kandungan)')+(v.a&&v.a.length?'<div style="font-weight:600;margin-top:12px">Attachments</div>'+isdAtt(v.a):'')+'</div></div>').join('');
+ let h='<div class="isd"><div class="zih"><div class="zic">🎫</div><div><div><span class="ziid">#'+esc(d.id)+'</span><span class="zisub">'+esc(t.subject||col(c,'SUBJECT'))+'</span></div>'+
+  '<div class="zimeta">by <b>'+esc(rn)+'</b> on '+esc(t.created||'')+' | DueBy : <b>'+esc(t.due||col(c,'DUE'))+'</b>'+(ln>0&&d.ws!='CLOSE'?' <span class="zdl">( Delay by '+ln+' days )</span>':'')+'</div></div></div>'+
+  '<div class="zitabs"><span class="on" onclick="isdTab(this,\'d\')">Details</span><span onclick="isdTab(this,\'c\')">Conversations ('+(t.conv||[]).length+')</span><span onclick="isdTab(this,\'p\')">Properties</span><span onclick="isdTab(this,\'r\')">Pemohon</span></div>';
+ h+='<div class="zipane on" data-k="d"><div class="zsec"><div class="zst">⌄ Description</div><div class="zsb">'+esc(t.desc||t.description||'-')+(t.att&&t.att.length?'<div style="font-weight:600;margin-top:12px">Attachments</div>'+isdAtt(t.att):'')+'</div></div>'+
+  '<div class="zsec"><div class="zst">Conversations — E-mail &amp; Notes</div><div class="zsb" style="white-space:normal">'+(conv||'<div class="zemp">Tiada notes / e-mel lagi (tiket baru di-acknowledge).</div>')+'</div></div>'+
+  '<div class="zsec"><div class="zst">Properties — MAKLUMAT MASALAH ICT</div><div class="zsb" style="white-space:normal"><div class="zpg">'+isdRows(t.props)+'</div></div></div>'+
+  '<div class="zsec"><div class="zst">Maklumat Pemohon</div><div class="zsb" style="white-space:normal">'+isdReq(rn,rm,req)+'</div></div></div>';
+ h+='<div class="zipane" data-k="c">'+(conv||'<div class="zemp">Tiada notes / e-mel lagi.</div>')+'</div>';
+ h+='<div class="zipane" data-k="p"><div class="zph">MAKLUMAT MASALAH ICT</div><div class="zpg">'+isdRows(t.props)+'</div></div>';
+ h+='<div class="zipane" data-k="r">'+isdReq(rn,rm,req)+'</div></div>';
+ return h}
+function isdReq(rn,rm,req){return '<div class="zrq"><div class="zav">👤</div><div><b>'+esc(rn||'-')+'</b><div style="font-size:12px;color:#5f6368">'+esc(rm)+'</div></div></div>'+
+ isdRows((req||[]).filter(x=>x[0]!='Nama'&&x[0]!='E-mel'))}
 function showModal(id){
  const d=DATA.find(x=>x.id==id); if(!d) return; curId=id; pending=[]; newSt=d.ws=='CLOSE'?'CLOSE':'OPEN';
  const s=st(d), c=d.cols||{}, t=d.detail||{};
@@ -522,8 +584,8 @@ function showModal(id){
  h+='<div class="mtop"><span class="mid">#'+esc(d.id)+(d.o?' <span class="tg o">OVERDUE</span>':'')+'</span><span id="mws">'+wsb(d.ws)+'</span><span class="chip" style="background:'+CLR[s]+'">'+(d.negeri?s:'Belum dikelaskan')+'</span></div>';
  h+=(ln!=null&&d.ws!='CLOSE'?kv('Hari lewat',ln>0?ln+' hari lewat dari Due By':(ln==0?'Due hari ini':(-ln)+' hari lagi')):'');
  h+=kv('Sekolah / Pejabat',d.sekolah)+kv('Daerah',d.daerah)+kv('Isu',d.isu);
- for(const k in c){ if(k.toUpperCase()!='ID') h+=kv(k,c[k]); }
- h+=kv('Jabatan',t.department)+kv('Kategori',t.category)+kv('Penerangan',t.description);
+ if(!(t&&t.v)) for(const k in c){ if(k.toUpperCase()!='ID') h+=kv(k,c[k]); }
+ h+=isdView(d);
  h+='<div class="btns"><div class="btn b1" onclick="closeModal()">← Kembali</div>'+(META.admin?'<div class="btn b2" onclick="Android.open(\''+esc(d.id)+'\')">Buka dalam ISD</div>':'')+'</div>';
  h+='<div class="up"><div class="uph"><span class="upt">📝 NOTES / UPDATE</span><span id="ucount" class="us"></span></div><div class="upb">'+
     '<div class="upgrid"><div class="upcol">'+

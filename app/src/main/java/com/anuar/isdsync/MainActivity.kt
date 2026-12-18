@@ -74,6 +74,8 @@ class MainActivity : AppCompatActivity() {
         fun details(json: String) { onDetails?.invoke(json) }
         @JavascriptInterface
         fun list(json: String) { onList?.invoke(json) }
+        @JavascriptInterface
+        fun prog(d: Int, t: Int) { setStatus("Ambil butiran penuh ISD: $d / $t tiket…") }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -390,24 +392,67 @@ $PRE
     private fun detailsJs(ids: List<String>) = """
 (async function(ids){
  var ck=(document.cookie.match(/sdpcsrfcookie=([^;]+)/)||[])[1]||'';
- var out={};
- function nm(o){return (o&&(o.name||o.display_value))||'';}
- async function get(id){
-  var hs=[{'Accept':'application/vnd.manageengine.sdp.v3+json','X-ZCSRF-TOKEN':'sdpcsrfparam='+ck,'X-Requested-With':'XMLHttpRequest'},
-          {'Accept':'application/vnd.manageengine.sdp.v3+json','X-ZCSRF-TOKEN':ck,'X-Requested-With':'XMLHttpRequest'},
-          {'Accept':'application/json','X-Requested-With':'XMLHttpRequest'}];
-  for(var k=0;k<hs.length;k++){ try{
-   var u='/api/v3/requests/'+id+(k==2?'?sdpcsrfparam='+encodeURIComponent(ck):'');
-   var r=await fetch(u,{credentials:'include',headers:hs[k]}); if(r.ok){ var j=await r.json(); if(j&&j.request) return j.request; }
-  }catch(e){} }
-  return null; }
+ var HS=[{'Accept':'application/vnd.manageengine.sdp.v3+json','X-ZCSRF-TOKEN':'sdpcsrfparam='+ck,'X-Requested-With':'XMLHttpRequest'},
+         {'Accept':'application/vnd.manageengine.sdp.v3+json','X-ZCSRF-TOKEN':ck,'X-Requested-With':'XMLHttpRequest'}];
+ var hk=0, out={}, done=0;
+ async function api(p){ for(var t=0;t<HS.length;t++){ var k=(hk+t)%HS.length; try{
+   var r=await fetch(p,{credentials:'include',headers:HS[k]}); if(r.ok){ hk=k; return await r.json(); } if(r.status==404) return null;
+  }catch(e){} } return null; }
+ function nm(o){ if(o==null) return ''; if(typeof o!='object') return String(o);
+  if(Array.isArray(o)) return o.map(nm).filter(Boolean).join(', ');
+  return String(o.display_value||o.name||o.value||o.email_id||''); }
+ function plain(h){ return String(h||'').replace(/<(br|\/p|\/div|\/li|\/tr)[^>]*>/gi,'\n').replace(/<[^>]+>/g,' ')
+  .replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'")
+  .replace(/[ \t]+/g,' ').replace(/\n\s*\n+/g,'\n').trim(); }
+ // label udf_* daripada _metainfo
+ function labels(meta){ var m={}; (function walk(o,d){ if(!o||typeof o!='object'||d>8) return;
+   for(var k in o){ var v=o[k]; if(/^udf_/.test(k)&&v&&typeof v=='object'&&(v.display_name||v.name)) m[k]=v.display_name||v.name; walk(v,d+1); } })(meta,0); return m; }
+ var LQ=labels(await api('/api/v3/requests/_metainfo'));
+ var LU=labels(await api('/api/v3/users/_metainfo')); var LR=labels(await api('/api/v3/requesters/_metainfo'));
+ for(var k in LR) if(!LU[k]) LU[k]=LR[k];
+ function udf(o,L){ var a=[]; if(!o) return a; for(var k in o){ var v=nm(o[k]); a.push([L[k]||k.replace(/^udf_[a-z]+_/,'Medan '),v||'-']); } return a; }
+ function att(list){ return (list||[]).map(function(x){return {n:x.name||'',s:nm(x.size),u:x.content_url||''}}); }
+ var ucache={};
+ async function user(q){ var rq=q.requester||{}, id=rq.id; var u=null;
+  if(id){ if(ucache[id]) return ucache[id];
+   var j=await api('/api/v3/users/'+id); u=j&&j.user; if(!u){ j=await api('/api/v3/requesters/'+id); u=j&&j.requester; } }
+  u=u||rq;
+  var a=[['Nama',nm(u.name)||nm(rq.name)],['E-mel',u.email_id||rq.email_id||''],['Employee ID',nm(u.employee_id)||'-'],
+   ['Department Name',nm(u.department)||'-'],['Phone',nm(u.phone)||'-'],['Mobile',nm(u.mobile)||'-'],
+   ['Additional Description',plain(u.description)||'-'],['Job title',nm(u.job_title)||'-'],['Reporting To',nm(u.reporting_to)||'-'],
+   ['Site',nm(u.site)||'-'],['Associated User Groups',nm(u.user_groups)||nm(u.associated_user_groups)||'-']];
+  a=a.concat(udf(u.udf_fields,LU)); if(id) ucache[id]=a; return a; }
+ async function notes(id){ var j=await api('/api/v3/requests/'+id+'/notes?input_data='+encodeURIComponent(JSON.stringify({list_info:{row_count:50}})));
+  var L=(j&&j.notes)||[], o=[];
+  for(var i=0;i<L.length&&i<30;i++){ var n=L[i], d=n.description;
+   if(d==null&&n.id){ var x=await api('/api/v3/requests/'+id+'/notes/'+n.id); if(x&&x.note){ n=x.note; d=n.description; } }
+   o.push({k:'note',by:nm(n.created_by),t:nm(n.created_time),tm:+((n.created_time||{}).value||0),x:plain(d).slice(0,2500),a:att(n.attachments)}); }
+  return o; }
+ async function convs(id){ var j=await api('/api/v3/requests/'+id+'/conversations'); var L=(j&&j.conversations)||[], o=[];
+  for(var i=0;i<L.length&&i<15;i++){ var c=L[i]; var t=c.description||c.content||'';
+   if(!t&&c.content_url){ var x=await api(c.content_url.replace(/^https?:\/\/[^\/]+/,'')); var cc=x&&(x.notification||x.conversation||x.content||x); t=cc&&(cc.description||cc.content)||''; }
+   o.push({k:'mail',by:nm(c.from)||nm(c.created_by)||nm(c.sender),to:nm(c.to),sub:c.subject||c.title||'',t:nm(c.created_time)||nm(c.sent_time),
+    tm:+(((c.created_time||c.sent_time)||{}).value||0),x:plain(t).slice(0,2500),a:att(c.attachments)}); }
+  return o; }
  async function one(id){ try{
-  var q=await get(id); if(!q) return;
-  var d=(q.description||'').replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim().slice(0,600);
-  out[id]={subject:q.subject||'',site:nm(q.site),department:nm(q.department),group:nm(q.group),status:nm(q.status),
-   category:nm(q.category),requester:nm(q.requester),created:nm(q.created_time),due:nm(q.due_by_time),description:d};
- }catch(e){} }
- for(var i=0;i<ids.length;i+=5){ await Promise.all(ids.slice(i,i+5).map(one)); }
+  var j=await api('/api/v3/requests/'+id); var q=j&&j.request; if(!q) return;
+  var P=[['Site',nm(q.site)],['Status',nm(q.status)],['Mode',nm(q.mode)],['Priority',nm(q.priority)],['Level',nm(q.level)],
+   ['Group',nm(q.group)],['Technician',nm(q.technician)],['Resolved By',nm(q.resolved_by)],['Request Type',nm(q.request_type)],
+   ['Category',nm(q.category)],['Subcategory',nm(q.subcategory)],['Item',nm(q.item)]]
+   .map(function(x){return [x[0],x[1]||'-']}).concat(udf(q.udf_fields,LQ))
+   .concat([['Impact',nm(q.impact)||'-'],['Urgency',nm(q.urgency)||'-'],['Created',nm(q.created_time)||'-'],['Due By',nm(q.due_by_time)||'-'],
+    ['Response DueBy Time',nm(q.first_response_due_by_time)||'-']]);
+  var ns=await notes(id), cs=[]; try{ cs=await convs(id); }catch(e){}
+  var conv=ns.concat(cs).sort(function(a,b){return (b.tm||0)-(a.tm||0)});
+  var desc=plain(q.description);
+  var pv=function(l){for(var i=0;i<P.length;i++) if(P[i][0].toLowerCase()==l.toLowerCase()&&P[i][1]!='-') return P[i][1]; return ''};
+  out[id]={v:2,subject:q.subject||'',site:nm(q.site),department:nm(q.department),group:nm(q.group),status:nm(q.status),
+   category:nm(q.category),requester:nm(q.requester),created:nm(q.created_time),due:nm(q.due_by_time),
+   dueMs:+((q.due_by_time||{}).value||0),description:desc.slice(0,600),desc:desc.slice(0,5000),
+   props:P,req:await user(q),conv:conv,nn:ns.length,att:att(q.attachments),
+   negeri:pv('Negeri'),daerah:pv('Daerah'),sekolah:pv('Nama Sekolah'),hasNotes:q.has_notes};
+ }catch(e){} finally{ done++; try{AnuarBridge.prog(done,ids.length)}catch(e){} } }
+ for(var i=0;i<ids.length;i+=4){ await Promise.all(ids.slice(i,i+4).map(one)); }
  AnuarBridge.details(JSON.stringify(out));
 })(${JSONArray(ids)});"""
 
@@ -426,7 +471,7 @@ $PRE
 
     private fun syncNextList() {
         if (listIdx >= LISTS.size) { afterAll(); return }
-        rows.clear(); headers = emptyList(); pageCount = 0; noNewCount = 0; openTries = 0; apiTried = false
+        rows.clear(); headers = emptyList(); pageCount = 0; noNewCount = 0; openTries = 0; apiTried = false; apiFallback = false; viaApi = false
         setStatus("Membuka ${label()}…")
         afterLoad = { handler.postDelayed({ clickList() }, 3000) }
         web.loadUrl(HOME_VIEW)
@@ -442,10 +487,22 @@ $PRE
         }
     }
 
+    private var apiFallback = false
     private fun skipList(msg: String) {
-        toast(msg); summary += "${label()}: gagal"
+        if (!apiFallback) {
+            // Sandaran: senarai Home tak dapat dibaca → ambil terus melalui API ISD
+            apiFallback = true
+            setStatus("${label()}: cuba melalui API ISD…")
+            tryApi(-1) { ok ->
+                if (ok && rows.isNotEmpty()) { viaApi = true; finishList() }
+                else { toast(msg); summary += "${label()}: gagal (${msg.substringAfter(": ").take(60)})"; listIdx++; syncNextList() }
+            }
+            return
+        }
+        toast(msg); summary += "${label()}: gagal (${msg.substringAfter(": ").take(60)})"
         listIdx++; syncNextList()
     }
+    private var viaApi = false
 
     private fun parseJs(raw: String?): JSONObject? = try {
         if (raw == null || raw == "null") null else JSONObject(JSONTokener(raw).nextValue() as String)
@@ -519,7 +576,7 @@ $PRE
  var log=[];
  for(var i=0;i<cands.length;i++){ var f=cands[i];
   try{ var j=await page(f,1); if(!j||!j.list_info){log.push(f+':x');continue}
-   var tot=j.list_info.total_count; log.push(f+':'+tot); if(tot!=want) continue;
+   var tot=j.list_info.total_count; log.push(f+':'+tot); if(want>=0?tot!=want:!(tot>0)) continue;
    var all=j.requests||[], st=101;
    while(all.length<tot && st<3000){ var k=await page(f,st); if(!k||!k.requests||!k.requests.length) break; all=all.concat(k.requests); st+=100; }
    var rows=all.map(function(q){return [String(q.id),q.subject||'',nm(q.requester),nm(q.technician)||nm(q.group),nm(q.due_by_time),nm(q.status),nm(q.created_time),nm(q.site),nm(q.priority),nm(q.group)]});
@@ -533,7 +590,7 @@ $PRE
         val cands = if (name == "overdue")
             listOf("My_Overdue_Requests", "Overdue_User", "My_Overdue_System", "Overdue_System")
         else listOf("My_Pending_Requests", "Pending_User", "My_Pending_System", "Pending_System", "My_Open_Requests", "Open_User", "Open_System")
-        setStatus("${label()}: ambil $total tiket melalui API ISD…")
+        setStatus("${label()}: ambil " + (if (total >= 0) "$total " else "") + "tiket melalui API ISD…")
         var done = false
         val finish = { ok: Boolean -> runOnUiThread { if (!done) { done = true; onList = null; cb(ok) } } }
         onList = { json ->
@@ -547,7 +604,7 @@ $PRE
                         val a = r.getJSONArray(i); val cells = (0 until a.length()).map { a.getString(it) }
                         if (idRx.matches(cells[0])) rows[cells[0]] = cells
                     }
-                    setStatus("${label()}: ${rows.size} / $total tiket (API)")
+                    setStatus("${label()}: ${rows.size}" + (if (total >= 0) " / $total" else "") + " tiket (API)")
                 }
                 finish(rows.size > 0 || r.length() > 0)
             } else finish(false)
@@ -591,7 +648,7 @@ $PRE
             store.put("cur_$name", ids)
         }
         Store.save(this, store)
-        summary += "${label()}: ${ids.length()}"
+        summary += "${label()}: ${ids.length()}" + if (viaApi) " (API)" else ""
         listIdx++
         syncNextList()
     }
@@ -644,7 +701,8 @@ $PRE
         Store.save(this, store)
         if (union.isEmpty()) { syncing = false; setStatus("Tiada tiket dijumpai"); return }
         val need = needAll.filter { it in union }
-        if (need.isEmpty()) finalizeSync(store) else fetchDetails(need) { det -> classify(store, need, det) }
+        // Ambil butiran penuh ISD (Properties, Pemohon, Notes/Conversations) untuk SEMUA tiket semasa
+        fetchDetails(union.toList()) { det -> classify(store, need, det, union.toList()) }
     }
 
     private fun fetchDetails(ids: List<String>, cb: (String) -> Unit) {
@@ -653,13 +711,36 @@ $PRE
         val finish = { s: String -> runOnUiThread { if (!done) { done = true; onDetails = null; cb(s) } } }
         onDetails = { s -> finish(s) }
         web.evaluateJavascript(detailsJs(ids)) {}
-        handler.postDelayed({ finish("{}") }, 90_000)
+        handler.postDelayed({ finish("{}") }, 300_000)
     }
 
-    private fun classify(store: JSONObject, ids: List<String>, detStr: String) {
+    private fun classify(store: JSONObject, need0: List<String>, detStr: String, all: List<String>) {
         val recs = store.getJSONObject("records")
         val det = try { JSONObject(detStr) } catch (e: Exception) { JSONObject() }
-        ids.forEach { id -> det.optJSONObject(id)?.let { recs.getJSONObject(id).put("detail", it) } }
+        all.forEach { id -> det.optJSONObject(id)?.let { recs.optJSONObject(id)?.put("detail", it) } }
+        // Negeri / daerah / sekolah terus dari medan ISD (MAKLUMAT MASALAH ICT & maklumat pemohon) — tak perlu Claude
+        val ids = need0.filter { id ->
+            val r = recs.optJSONObject(id) ?: return@filter false
+            val d = r.optJSONObject("detail") ?: return@filter true
+            fun pv(a: org.json.JSONArray?, vararg ks: String): String {
+                if (a == null) return ""
+                for (i in 0 until a.length()) { val x = a.optJSONArray(i) ?: continue
+                    if (ks.any { it.equals(x.optString(0).trim(), true) }) { val v = x.optString(1).trim(); if (v.isNotEmpty() && v != "-") return v } }
+                return ""
+            }
+            val props = d.optJSONArray("props"); val req = d.optJSONArray("req")
+            val negRaw = pv(props, "Negeri").ifEmpty { pv(req, "State") }.ifEmpty { d.optString("site") }
+            val neg = Store.normNegeri(negRaw)
+            if (negRaw.isBlank()) return@filter true
+            r.put("negeri", neg)
+            val sek = pv(props, "Nama Sekolah").ifEmpty { pv(req, "School Name") }
+            val dae = pv(props, "Daerah").ifEmpty { pv(req, "Department", "Department (PPD)").removePrefix("PPD ").trim() }
+            if (sek.isNotEmpty()) r.put("sekolah", sek)
+            if (dae.isNotEmpty()) r.put("daerah", dae)
+            if (r.optString("isu").isBlank()) r.put("isu", listOf(pv(props, "Item"), d.optString("description")).filter { it.isNotBlank() && it != "-" }.joinToString(" — ").take(160))
+            false
+        }
+        if (ids.isEmpty()) { Store.save(this, store); finalizeSync(store); return }
         val key = prefs.getString("apikey", "") ?: ""
         if (key.isBlank()) {
             Store.save(this, store)
