@@ -1,5 +1,7 @@
 package com.anuar.isdsync
 
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.RequestBody.Companion.toRequestBody
 import android.content.Context
 import android.net.Uri
 import android.util.Base64
@@ -119,13 +121,28 @@ object Cloud {
         return req(c, "PUT", name, bytes, mime, h).code
     }
 
-    /** Senarai nama fail dalam folder Box (WebDAV PROPFIND). */
+    /** Senarai nama fail dalam folder Box (WebDAV PROPFIND melalui OkHttp — HttpURLConnection tidak sokong PROPFIND). */
     fun listNames(c: Context): List<String> {
-        val r = req(c, "PROPFIND", "", null, "application/xml", mapOf("Depth" to "1"))
-        val xml = r.body?.toString(Charsets.UTF_8) ?: return emptyList()
-        return Regex("<(?:\\w+:)?href>([^<]+)</(?:\\w+:)?href>", RegexOption.IGNORE_CASE).findAll(xml)
-            .map { java.net.URLDecoder.decode(it.groupValues[1].trimEnd('/').substringAfterLast('/'), "UTF-8") }
-            .filter { it.isNotBlank() }.distinct().toList()
+        val cli = okhttp3.OkHttpClient.Builder().connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build()
+        val body = """<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:displayname/></d:prop></d:propfind>"""
+            .toRequestBody("application/xml".toMediaTypeOrNull())
+        for ((url, cred) in endpoints(c, "")) {
+            try {
+                val b = okhttp3.Request.Builder().url(url).method("PROPFIND", body).header("Depth", "1")
+                    .header("X-Requested-With", "XMLHttpRequest").header("Accept-Encoding", "identity")
+                if (cred != null) b.header("Authorization", "Basic " + Base64.encodeToString(cred.toByteArray(), Base64.NO_WRAP))
+                cli.newCall(b.build()).execute().use { r ->
+                    if (r.code != 207 && r.code !in 200..299) { lastError = "PROPFIND ${r.code}"; return@use }
+                    val xml = r.body?.string() ?: return@use
+                    val names = Regex("<(?:\\w+:)?href>([^<]+)</(?:\\w+:)?href>", RegexOption.IGNORE_CASE).findAll(xml)
+                        .map { java.net.URLDecoder.decode(it.groupValues[1].trimEnd('/').substringAfterLast('/'), "UTF-8") }
+                        .filter { it.isNotBlank() }.distinct().toList()
+                    if (names.isNotEmpty()) return names
+                }
+            } catch (e: Exception) { lastError = "PROPFIND: ${e.message}" }
+        }
+        return emptyList()
     }
 
     /** Padam semua fail .csv di Box kecuali [keep]. */
