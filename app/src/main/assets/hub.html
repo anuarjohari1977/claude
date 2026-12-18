@@ -427,6 +427,7 @@ body.light .sv.rbt{color:#5a4a2a;border-color:#c9a85c}
 #imgbox .ibar b{background:#e2392d;padding:8px 14px;border-radius:10px;cursor:pointer}
 #imgbox .iwrap{position:absolute;top:56px;bottom:0;left:0;right:0;overflow:auto;touch-action:pinch-zoom pan-x pan-y;display:flex;align-items:flex-start;justify-content:center}
 #imgbox img{max-width:100%;height:auto}
+#shrinkbar{display:none;position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:95;background:#1d2633;color:#fff;padding:10px 16px;border-radius:12px;font:13px sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.5)}
 </style></head><body>
 <div class="scrim" onclick="document.body.classList.remove('drawer')"></div>
 <aside id="side"></aside>
@@ -507,13 +508,14 @@ function closeM(id){el(id).style.display='none'}
 
 function init(d,m,u,n){
  DATA=d; META=m; USERS=u; NOTICES=n;
+ if(!window.__mc){ window.__mc=1; masterCompact(); }
  el('me').textContent=META.name+' • '+META.roleName;
  el('pinName').textContent=META.name; el('pn').value=META.name||''; el('pinRole').textContent=META.roleName+' • '+META.phone;
  el('scope').textContent='Skop: '+META.scope+' • Kemas kini ISD: '+META.last+(META.note?' • '+META.note:'');
  el('offline').innerHTML=META.online===false?'<div class="off">⚠ Tiada sambungan ke Box — memaparkan data simpanan terakhir.</div>':'';
  el('adm').innerHTML=META.admin?'<span class="hb" onclick="Android.isd()">🌐 Skrin ISD</span><span class="hb rs" onclick="Android.resync()">⟳ Salin Semula</span>':'<span class="hb" onclick="Android.reload()">⟳ Muat semula</span>';
  let nav='<div class="nv" data-v="t">🎫 Tiket</div>';
- if(META.admin) nav+='<div class="nv" data-v="a">📊 Analisis</div><div class="nv" data-v="u">👥 Pengguna'+(USERS.filter(x=>!x.active).length?'<span class="badge">'+USERS.filter(x=>!x.active).length+'</span>':'')+'</div>';
+ if(META.master) nav+='<div class="nv" data-v="a">📊 Analisis</div>'; if(META.admin) nav+='<div class="nv" data-v="u">👥 Pengguna'+(USERS.filter(x=>!x.active).length?'<span class="badge">'+USERS.filter(x=>!x.active).length+'</span>':'')+'</div>';
  if(META.root) nav+='<div class="nv" data-v="m">🗺️ Peta</div>';
  nav+='<div class="nv" data-v="n">🔔 Notifikasi'+(unread().length?'<span class="badge">'+unread().length+'</span>':'')+'</div>';
  el('nav').innerHTML=nav;
@@ -525,7 +527,7 @@ function show(v){view=v;document.querySelectorAll('.nv').forEach(x=>x.classList.
  ['t','a','u','n','m'].forEach(x=>el('v_'+x).classList.toggle('on',x==v));
  ANIM=true;
  if(v=='m'){ if(META.root) mapView(); }
- if(v=='t')render(); if(v=='a')analysis(); if(v=='u')users(); if(v=='n')notices(); window.scrollTo(0,0)
+ if(v=='a'&&!META.master) v='t'; if(v=='t')render(); if(v=='a')analysis(); if(v=='u')users(); if(v=='n')notices(); window.scrollTo(0,0)
  setTitle(v); moveInd(); animateView(v)}
 
 // ---------------- TIKET ----------------
@@ -613,6 +615,13 @@ function showIsdImg(src,t){ if(!src){Android.msg('Gambar tidak dapat dibuka');re
  let o=el('imgbox'); if(!o){o=document.createElement('div');o.id='imgbox';document.body.appendChild(o)}
  o.innerHTML='<div class="ibar"><span>'+esc(t)+'</span><b onclick="closeImg()">✕ Tutup</b></div><div class="iwrap"><img src="'+src+'"></div>'; o.style.display='block'}
 function closeImg(){const o=el('imgbox'); if(o) o.style.display='none'}
+function shrinkBox(){ if(!META.master) return; Android.msg('Mula mengecilkan gambar Box…'); Android.shrinkBox() }
+function boxShrinkProg(i,n,saved){ let b=el('shrinkbar'); if(!b){b=document.createElement('div');b.id='shrinkbar';document.body.appendChild(b)}
+ b.style.display='block'; b.textContent='🗜 Kecilkan gambar Box: '+i+' / '+n+' • jimat '+(saved/1048576).toFixed(1)+' MB' }
+function boxShrinkDone(n,c,mb){ const b=el('shrinkbar'); if(b) b.style.display='none'; Android.msg('Siap: '+c+' daripada '+n+' gambar dikecilkan • jimat '+mb+' MB') }
+/* Master Root: paparan & tulisan lebih kecil */
+function masterCompact(){ try{ if(!META.master) return; const vp=el('vp'); if(!vp) return;
+ const w=Math.round(window.innerWidth/0.82); vp.setAttribute('content','width='+w+',user-scalable=yes,minimum-scale=0.25,maximum-scale=4'); }catch(e){} }
 function isdTab(b,k){const w=b.closest('.isd');w.querySelectorAll('.zitabs span').forEach(x=>x.classList.toggle('on',x==b));w.querySelectorAll('.zipane').forEach(x=>x.classList.toggle('on',x.dataset.k==k))}
 function isdAtt(a){return a&&a.length?'<div class="zatt">'+a.map(x=>'<span title="'+esc(x.n)+'">🖼 '+esc(x.n)+(x.s?' <small>('+esc(x.s)+')</small>':'')+'</span>').join('')+'</div>':''}
 function isdRows(a){return (a||[]).map(x=>'<div class="zpr"><div class="zpk">'+esc(x[0])+'</div><div class="zpv">'+esc(x[1]||'-')+'</div></div>').join('')}
@@ -949,12 +958,13 @@ function buildChrome(){
  const it=(v,label,bd,red)=>'<div class="sb-it" data-v="'+v+'" title="'+label+'" onclick="show(\''+v+'\');document.body.classList.remove(\'drawer\')">'+svg(v)+'<span class="lb">'+label+'</span>'+(bd?'<span class="bd'+(red?' r':'')+'">'+bd+'</span>':'')+'</div>';
  let h='<div class="sb-logo"><div class="lg">'+svg('home')+'</div><div><b>ANUAR ISD</b><span>Pemantauan tiket ISD</span></div><div class="sbt" id="sbt" onclick="toggleRail()" title="Kecilkan / besarkan menu">⟨</div></div>';
  h+='<div class="sb-nav" id="sbnav"><div class="sind" id="sind"></div><div class="sb-sec">PANTAU</div>'+it('t','Tiket',open,true);
- if(META.admin) h+=it('a','Analisis');
+ if(META.master) h+=it('a','Analisis');
  if(META.root) h+=it('m','Peta');
  h+='<div class="sb-sec">URUS</div>';
  if(META.admin) h+=it('u','Pengguna',pend,true);
  h+=it('n','Notifikasi',un,true)+'</div>';
  if(META.admin) h+='<div class="sb-sec">ISD</div><div class="sb-it" title="Skrin ISD" onclick="Android.isd()">'+svg('isd')+'<span class="lb">Skrin ISD</span></div><div class="sb-it" title="Salin Semula" onclick="Android.resync()">'+svg('rs')+'<span class="lb">Salin Semula</span></div>';
+ if(META.master) h+='<div class="sb-it" title="Kecilkan gambar Box" onclick="shrinkBox()"><span style="font-size:18px;width:22px;text-align:center">🗜</span><span class="lb">Kecilkan gambar Box</span></div>';
  h+='<div class="sb-card"><small>Tiket OPEN dalam skop</small><b class="cu">'+open+'</b><i>'+(DATA.length-open)+' daripada '+DATA.length+' telah CLOSE</i></div>';
  h+='<div class="sb-sw"><span>Kaca gelap</span><span class="sw'+(THEME=='glass'?' on':'')+'" onclick="setGlass(THEME!=\'glass\')"></span></div>';
  h+='<div class="sb-user" onclick="openM(\'pinM\')"><div class="av">'+esc(inits(META.name))+'</div><div><b>'+esc(META.name)+'</b><span>'+esc(META.roleName)+'</span></div></div>';

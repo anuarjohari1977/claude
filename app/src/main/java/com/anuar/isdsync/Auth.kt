@@ -167,6 +167,12 @@ object Auth {
         } catch (e: Exception) { e.message }
     }
 
+    /** Adakah pengguna semasa Master Root? */
+    fun isMaster(c: Context): Boolean = try {
+        val s = session(c); val us = Cloud.getJson(c, Cloud.USERS).first?.optJSONObject("users")
+        s != null && us != null && role(s) == "ROOT" && masterPhone(us) == s.optString("phone")
+    } catch (_: Exception) { false }
+
     /** Master Root: ditanda "master", atau Root yang paling awal didaftarkan. */
     fun masterPhone(us: JSONObject): String? {
         var best: String? = null; var t = Long.MAX_VALUE

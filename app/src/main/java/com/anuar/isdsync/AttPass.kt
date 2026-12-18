@@ -90,9 +90,9 @@ class AttPass(private val c: Context, private val web: WebView, private val h: H
         ex.execute {
             try {
                 val b64 = dataUrl.substringAfter(",", "")
-                val bytes = Base64.decode(b64, Base64.DEFAULT)
+                val bytes = Img.shrink(Base64.decode(b64, Base64.DEFAULT))   // kecilkan sebelum simpan ke Box
                 File(cacheDir(c), key).writeBytes(bytes)
-                val code = Cloud.putAtt(c, key, bytes, mime.ifBlank { "image/jpeg" })
+                val code = Cloud.putAtt(c, key, bytes, "image/jpeg")
                 if (code in 200..299) h.post {
                     val id = owner[key] ?: return@post
                     val r = recsRef.optJSONObject(id) ?: return@post

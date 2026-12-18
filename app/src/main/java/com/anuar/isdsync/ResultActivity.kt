@@ -31,6 +31,7 @@ class ResultActivity : AppCompatActivity() {
     private var photoFile: File? = null
     private val dir by lazy { File(filesDir, "updates").apply { mkdirs() } }
     @Volatile private var tickets = JSONObject()
+    @Volatile private var isMaster = false
     @Volatile private var updates = JSONObject()
     private var sess: JSONObject? = null
 
@@ -219,7 +220,8 @@ class ResultActivity : AppCompatActivity() {
             updates = Cloud.getJson(this, Cloud.UPDATES).first ?: JSONObject()
             val users = if (Auth.isRootOrA(sess)) Auth.listUsers(this) else JSONArray()
             val notices = try { Notices.list(this) } catch (_: Exception) { JSONArray() }
-            val m = meta().put("online", online)
+            isMaster = Auth.isMaster(this)
+            val m = meta().put("online", online).put("master", isMaster)
             js("init(${safe(buildData())},${safe(m)},${safe(users)},${safe(notices)})")
         }.start()
     }
@@ -338,6 +340,29 @@ class ResultActivity : AppCompatActivity() {
                 js("setThumbs(${safe(out)})")
             }.start()
         }
+        /** Master Root sahaja: kecilkan semua gambar dalam folder Box ATTACHMENT. */
+        @JavascriptInterface fun shrinkBox() {
+            if (!isMaster) { toast("Hanya Master Root"); return }
+            Thread {
+                val files = Cloud.listNames(this@ResultActivity, Cloud.ATT_LINK).filter { it.startsWith("ISD_") }
+                var done = 0; var saved = 0L; var changed = 0
+                for (n in files) {
+                    done++
+                    runOnUiThread { web.evaluateJavascript("boxShrinkProg($done,${files.size},$saved)", null) }
+                    val b = Cloud.getAtt(this@ResultActivity, n) ?: continue
+                    val r = Img.shrink(b)
+                    if (r !== b && r.size < b.size) {
+                        if (Cloud.putAtt(this@ResultActivity, n, r, "image/jpeg") in 200..299) {
+                            saved += (b.size - r.size); changed++
+                            try { java.io.File(AttPass.cacheDir(this@ResultActivity), n).writeBytes(r) } catch (_: Exception) {}
+                        }
+                    }
+                }
+                val mb = String.format(Locale.US, "%.1f", saved / 1048576.0)
+                runOnUiThread { web.evaluateJavascript("boxShrinkDone(${files.size},$changed,${JSONObject.quote(mb)})", null) }
+            }.start()
+        }
+
         /** Gambar lampiran ISD (dari cache / Box) → lakaran kecil untuk paparan. */
         @JavascriptInterface fun isdImgs(id: String) {
             Thread {
