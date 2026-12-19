@@ -431,6 +431,10 @@ body.light .sv.rbt{color:#5a4a2a;border-color:#c9a85c}
 #imgbox .iwrap{position:absolute;top:56px;bottom:0;left:0;right:0;overflow:auto;touch-action:pinch-zoom pan-x pan-y;display:flex;align-items:flex-start;justify-content:center}
 #imgbox img{max-width:100%;height:auto}
 #shrinkbar{display:none;position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:95;background:#1d2633;color:#fff;padding:10px 16px;border-radius:12px;font:13px sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.5)}
+.vmode{display:flex;align-items:center;gap:8px;padding:12px 12px 0}.vlb{font-size:13px;opacity:.7;margin-right:2px}
+.vbt{padding:7px 14px;border-radius:20px;border:1px solid rgba(255,255,255,.18);font-size:13px;font-weight:600;cursor:pointer;opacity:.75}
+.vbt.on{background:#e2392d;border-color:#e2392d;color:#fff;opacity:1;box-shadow:0 4px 14px rgba(226,57,45,.35)}
+body.light .vbt{border-color:#cdbf9f}body.light .vbt.on{color:#fff}
 </style></head><body>
 <div class="scrim" onclick="document.body.classList.remove('drawer')"></div>
 <aside id="side"></aside>
@@ -445,6 +449,7 @@ body.light .sv.rbt{color:#5a4a2a;border-color:#c9a85c}
 
 <div class="ptitle" id="ptitle"><h2></h2><p></p></div>
 <div class="view on" id="v_t">
+ <div class="vmode" id="vmode"></div>
  <div class="gseg" id="gseg"></div>
  <div class="stats" id="stats"></div>
  <div class="tabs" id="tabs"></div>
@@ -581,12 +586,13 @@ function render(){
  const q=el('q').value.toLowerCase();
  const list=W.filter(d=>(wf=='Semua'||(wf=='CLOSE'?d.ws=='CLOSE':d.ws!='CLOSE'))&&(!q||JSON.stringify(d).toLowerCase().indexOf(q)>=0));
  const G={over:[],prog:[],inc:[]}; list.forEach(d=>G[grp(d)].push(d));
+ drawVMode();
  el('gseg').innerHTML='<div class="gs2'+(gsel=='all'?' on':'')+'" style="'+(gsel=='all'?'background:#555':'')+'" onclick="setG(\'all\')">▦ Semua <b>'+list.length+'</b></div>'+
   GRP.map(g=>'<div class="gs2'+(gsel==g[0]?' on':'')+'" style="'+(gsel==g[0]?'background:'+g[2]:'')+'" onclick="setG(\''+g[0]+'\')"><i style="background:'+g[2]+'"></i>'+g[1]+' <b>'+G[g[0]].length+'</b></div>').join('');
  const sub=g=>g[3];
  const hd=(g,k)=>'<div class="ghd" style="color:'+g[2]+'"><i style="background:'+g[2]+'"></i><span style="color:inherit">'+g[1]+'<br><small style="color:#999">'+sub(g)+'</small></span><b style="color:#fff">'+G[g[0]].length+'</b></div>';
  G.inc.sort((a,b)=>(b.unread?1:0)-(a.unread?1:0)||(b.first||0)-(a.first||0));
- const wide=true;
+ const wide=VMODE=='kan';
  let h='';
  if(!list.length) h='<div class="empty">Tiada tiket</div>';
  else if(gsel=='all'&&wide) h='<div class="kan">'+GRP.map(g=>'<div class="kcol">'+hd(g)+(G[g[0]].length?G[g[0]].map(cardHtml).join(''):'<div class="empty" style="padding:20px">Tiada tiket</div>')+'</div>').join('')+'</div>';
@@ -595,6 +601,10 @@ function render(){
  el('list').innerHTML=h;
  if(ANIM){stagger(el('list'));countUp(el('stats'))}
 }
+let VMODE=(function(){try{return localStorage.getItem('vmode')||'kan'}catch(e){return 'kan'}})();
+function setVMode(m){VMODE=m; try{localStorage.setItem('vmode',m)}catch(e){} drawVMode(); render()}
+function drawVMode(){const v=el('vmode'); if(!v) return;
+ v.innerHTML='<span class="vlb">Paparan:</span><div class="vbt'+(VMODE=='kan'?' on':'')+'" onclick="setVMode(\'kan\')">▦ 3 Lajur</div><div class="vbt'+(VMODE=='list'?' on':'')+'" onclick="setVMode(\'list\')">☰ Senarai</div>'}
 function kv(k,v){return v?'<div class="kv"><div class="k">'+esc(k)+'</div><div class="v">'+esc(v)+'</div></div>':''}
 function fmt(iso){const p=(iso||'').split('-');return p.length==3?p[2]+'/'+p[1]+'/'+p[0]:iso}
 
