@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.anuar.docfix.Screen
 import com.anuar.docfix.data.Prefs
+import com.anuar.docfix.data.Updater
 import com.anuar.docfix.ui.components.GlowText
 import com.anuar.docfix.ui.components.HudCard
 import com.anuar.docfix.ui.theme.Mono
@@ -45,6 +47,7 @@ fun HomeScreen(onOpen: (Screen) -> Unit) {
     val prefs = remember { Prefs(ctx) }
     val hasKey = prefs.apiKey.isNotBlank()
     val t = rememberInfiniteTransition(label = "pulse")
+    LaunchedEffect(Unit) { Updater.autoCheck(ctx) }
     val pulse by t.animateFloat(0.35f, 1f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "p")
 
     Column(
@@ -90,7 +93,7 @@ fun HomeScreen(onOpen: (Screen) -> Unit) {
 
         Spacer(Modifier.height(28.dp))
         Text(
-            "v1.0 · KHAIRUL ANUAR JOHARI", color = Neon.Dim.copy(alpha = 0.7f), fontFamily = Mono,
+            "build ${Updater.currentBuild} · KHAIRUL ANUAR JOHARI", color = Neon.Dim.copy(alpha = 0.7f), fontFamily = Mono,
             fontSize = 10.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
         )
     }

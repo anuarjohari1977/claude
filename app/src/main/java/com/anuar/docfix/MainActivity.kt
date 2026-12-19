@@ -18,6 +18,7 @@ import androidx.core.content.IntentCompat
 import com.anuar.docfix.ui.HomeScreen
 import com.anuar.docfix.ui.SettingsScreen
 import com.anuar.docfix.ui.components.FuturisticBackground
+import com.anuar.docfix.ui.components.UpdateDialogs
 import com.anuar.docfix.ui.doc.DocRepairScreen
 import com.anuar.docfix.ui.image.ImageRepairScreen
 import com.anuar.docfix.ui.theme.DocFixTheme
@@ -53,6 +54,7 @@ class MainActivity : ComponentActivity() {
                             )
                             Screen.SETTINGS -> SettingsScreen(onBack = { screen = Screen.HOME })
                         }
+                        UpdateDialogs()
                     }
                 }
             }

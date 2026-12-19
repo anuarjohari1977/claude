@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
@@ -24,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import com.anuar.docfix.data.Box
 import com.anuar.docfix.data.ClaudeClient
 import com.anuar.docfix.data.Prefs
+import com.anuar.docfix.data.Updater
 import com.anuar.docfix.ui.components.*
 import com.anuar.docfix.ui.theme.Mono
 import com.anuar.docfix.ui.theme.Neon
@@ -173,6 +175,17 @@ fun SettingsScreen(onBack: () -> Unit) {
                     listOf("Bahasa Melayu", "English").forEach { l ->
                         NeonChip(l, lang == l, Neon.Magenta) { lang = l }
                     }
+                }
+            }
+
+            HudCard(Modifier.fillMaxWidth(), accent = Neon.Green) {
+                SectionLabel("KEMAS KINI APPS", Neon.Green)
+                Spacer(Modifier.height(6.dp))
+                Text("Versi semasa: build ${Updater.currentBuild}", color = Neon.Text, fontFamily = Mono, fontSize = 12.sp)
+                Text("Apps menyemak kemas kini secara automatik setiap kali dibuka.", color = Neon.Dim, fontSize = 11.sp)
+                Spacer(Modifier.height(8.dp))
+                NeonButton("SEMAK KEMAS KINI", icon = Icons.Filled.SystemUpdate, accent = Neon.Green, compact = true) {
+                    Updater.check(ctx, manual = true)
                 }
             }
 
