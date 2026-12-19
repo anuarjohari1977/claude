@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.anuar.docfix.ai.CheckMode
@@ -19,6 +20,8 @@ import com.anuar.docfix.data.str
 import com.anuar.docfix.doc.*
 import com.anuar.docfix.util.FileUtil
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -49,13 +52,126 @@ class DocViewModel(app: Application) : AndroidViewModel(app) {
     var snapBusy by mutableStateOf(false)
         private set
 
+    // ------------------------------------------------------------------ PERUBAHAN & BUILD
+    /** Semua perubahan semasa (dikira semula secara automatik). */
+    var changes by mutableStateOf<List<Change>>(emptyList())
+        private set
+    /** Fail selepas dibaiki (format sama dengan asal). */
+    var built by mutableStateOf<ByteArray?>(null)
+        private set
+    var builtBusy by mutableStateOf(false)
+        private set
+    /** Kotak PDF: "c<id>" = perubahan, "p<id>" = komen belum diterima → (halaman, kotak). */
+    var pdfMarks by mutableStateOf<Map<String, Pair<Int, List<android.graphics.RectF>>>>(emptyMap())
+        private set
+    var buildBackup by mutableStateOf<ByteArray?>(null)
+        private set
+
+    init {
+        viewModelScope.launch {
+            snapshotFlow { Triple(doc, blocks.toList(), comments.toList()) }
+                .collectLatest { (d, bl, cs) ->
+                    if (d == null) { changes = emptyList(); built = null; pdfMarks = emptyMap(); return@collectLatest }
+                    delay(300)
+                    builtBusy = true
+                    try {
+                        val ch = withContext(Dispatchers.Default) { Changes.collect(bl, cs) }
+                        changes = ch
+                        val anyChange = bl.any { it.text != it.original }
+                        built = if (anyChange) withContext(Dispatchers.Default) {
+                            try { DocExporter.export(d, bl) } catch (_: Throwable) { null }
+                        } else d.bytes
+                        if (d.type == DocType.PDF && !d.needsOcr) {
+                            val byId = bl.associateBy { it.id }
+                            val q = ch.map { Triple("c${it.id}", it.page, it.before) } +
+                                cs.filter { it.status == CommentStatus.PENDING && it.original.isNotEmpty() }
+                                    .map { Triple("p${it.id}", Changes.pageOf(byId[it.blockId]), it.original) }
+                            pdfMarks = withContext(Dispatchers.IO) {
+                                try { Changes.locatePdf(d.bytes, q) } catch (_: Throwable) { emptyMap() }
+                            }
+                        } else pdfMarks = emptyMap()
+                    } finally {
+                        builtBusy = false
+                    }
+                }
+        }
+    }
+
+    /** BUILD: tulis fail yang telah dibaiki ke lokasi asal (telefon atau Box), kemudian jadikan ia dokumen asal baharu. */
+    fun buildReplaceOriginal() {
+        val d = doc ?: return
+        val src = source ?: run { message = "Fail ini tiada lokasi asal. Guna SIMPAN SALINAN BAHARU atau SIMPAN KE BOX."; return }
+        viewModelScope.launch {
+            busy = "BUILD: mengemas kini fail asal…"
+            try {
+                val bytes = exportDoc()
+                withContext(Dispatchers.IO) { writeTo(src, bytes, d.mime) }
+                buildBackup = d.bytes
+                rebase(bytes)
+                message = "✓ BUILD siap — fail asal dikemas kini (${if (src.uri != null) "telefon" else "Box: ${src.boxPath}"})."
+            } catch (e: Exception) {
+                message = "BUILD gagal: ${e.message}. Cuba SIMPAN SALINAN BAHARU."
+            } finally {
+                busy = null
+            }
+        }
+    }
+
+    /** Pulihkan fail asal sebelum BUILD terakhir. */
+    fun undoBuild() {
+        val backup = buildBackup ?: return
+        val d = doc ?: return
+        val src = source ?: return
+        viewModelScope.launch {
+            busy = "Memulihkan fail asal…"
+            try {
+                withContext(Dispatchers.IO) { writeTo(src, backup, d.mime) }
+                buildBackup = null
+                rebase(backup)
+                message = "✓ Fail asal dipulihkan."
+            } catch (e: Exception) {
+                message = "Gagal pulihkan: ${e.message}"
+            } finally {
+                busy = null
+            }
+        }
+    }
+
+    private fun writeTo(src: Source, bytes: ByteArray, mime: String) {
+        val uri = src.uri
+        if (uri != null) {
+            val os = try { ctx.contentResolver.openOutputStream(uri, "wt") } catch (_: Exception) { null }
+                ?: ctx.contentResolver.openOutputStream(uri, "w")
+                ?: throw Exception("Tiada kebenaran menulis ke fail asal")
+            os.use { it.write(bytes) }
+        } else if (src.boxPath != null) {
+            Box.upload(prefs.boxLink, prefs.boxPass, src.boxPath, bytes, mime)
+        }
+    }
+
+    /** Jadikan [bytes] dokumen asal baharu; sejarah komen dikekalkan sebagai rekod. */
+    private suspend fun rebase(bytes: ByteArray) {
+        val d = doc ?: return
+        val nd = withContext(Dispatchers.IO) {
+            if (d.type == DocType.PDF) {
+                // PDF: teks lama masih tersembunyi di bawah kotak putih, jadi kekalkan blok semasa sebagai asal baharu
+                LoadedDoc(d.name, d.type, bytes, d.mime, blocks.map { it.copy(original = it.text) }, d.previews, d.needsOcr)
+            } else DocLoader.load(ctx, d.name, d.mime, bytes)
+        }
+        val history = comments.map { it.copy(blockId = -1) }
+        doc = nd
+        blocks.clear(); blocks.addAll(nd.blocks)
+        comments.clear(); comments.addAll(history.filter { it.status != CommentStatus.PENDING })
+        selectedCommentId = null
+    }
+
     /** Dokumen komen / rujukan (Skrin 2). */
     var refDoc by mutableStateOf<LoadedDoc?>(null)
         private set
 
     val isDiagram get() = doc?.type == DocType.DIAGRAM_IMAGE || doc?.type == DocType.DIAGRAM_TEXT
 
-    fun open(uri: Uri) = load(false) {
+    fun open(uri: Uri) = load(false, Source(uri, null)) {
         Triple(FileUtil.displayName(ctx, uri), FileUtil.mime(ctx, uri) ?: "", FileUtil.readBytes(ctx, uri))
     }
 
@@ -64,9 +180,15 @@ class DocViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Buka fail yang dimuat turun dari Box. [ref] = true untuk Skrin 2 (dokumen komen). */
-    fun openBytes(name: String, bytes: ByteArray, ref: Boolean) = load(ref) { Triple(name, "", bytes) }
+    fun openBytes(name: String, bytes: ByteArray, ref: Boolean, boxPath: String? = null) =
+        load(ref, if (ref) null else Source(null, boxPath)) { Triple(name, "", bytes) }
 
-    private fun load(ref: Boolean, source: () -> Triple<String, String, ByteArray>) {
+    /** Lokasi asal fail Skrin 1 (untuk BUILD: ganti fail asal). */
+    data class Source(val uri: Uri?, val boxPath: String?)
+    var source by mutableStateOf<Source?>(null)
+        private set
+
+    private fun load(ref: Boolean, src: Source? = null, source: () -> Triple<String, String, ByteArray>) {
         viewModelScope.launch {
             busy = if (ref) "Membuka dokumen komen…" else "Membuka dokumen…"
             try {
@@ -80,6 +202,8 @@ class DocViewModel(app: Application) : AndroidViewModel(app) {
                     else "Dokumen komen dimuatkan. Tekan BAIKI IKUT KOMEN."
                 } else {
                     loadDoc(loaded)
+                    this@DocViewModel.source = src
+                    buildBackup = null
                     message = when {
                         loaded.needsOcr -> "PDF ini imej imbasan. Tekan butang semakan AI — Claude akan membaca teksnya dahulu."
                         loaded.type == DocType.DIAGRAM_IMAGE -> "Diagram dimuatkan. Tekan SEMAKAN PENUH untuk analisis AI."
@@ -130,6 +254,7 @@ class DocViewModel(app: Application) : AndroidViewModel(app) {
 
 
     fun openText(name: String, text: String) {
+        source = null
         loadDoc(DocLoader.fromText(name, text))
         message = "Teks dimuatkan — sedia untuk disemak."
     }

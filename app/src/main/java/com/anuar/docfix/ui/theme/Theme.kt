@@ -22,6 +22,8 @@ object Neon {
     val Text = Color(0xFFE0FFEE)
     val Dim = Color(0xFF7BA892)
     val Terminal = Color(0xFF000A04)
+    val Before = Color(0xFFE8A33D)    // kotak SEBELUM (jingga)
+    val After = Color(0xFF4A7FD1)     // kotak SELEPAS (biru)
 }
 
 val Mono = FontFamily.Monospace

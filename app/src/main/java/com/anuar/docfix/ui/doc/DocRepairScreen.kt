@@ -47,6 +47,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -137,7 +144,16 @@ fun DocRepairScreen(onBack: () -> Unit, onSettings: () -> Unit, vm: DocViewModel
             title = if (forRef) "BOX › DOKUMEN KOMEN" else "BOX › DOKUMEN DIBAIKI",
             accent = if (forRef) Neon.Magenta else Neon.Cyan,
             onDismiss = { boxFor = 0 },
-            onPick = { name, bytes -> boxFor = 0; vm.openBytes(name, bytes, forRef) }
+            onPick = { name, path, bytes -> boxFor = 0; vm.openBytes(name, bytes, forRef, if (forRef) null else path) }
+        )
+    }
+
+    var showBuild by remember { mutableStateOf(false) }
+    if (showBuild && vm.doc != null) {
+        BuildDialog(
+            vm = vm,
+            onDismiss = { showBuild = false },
+            onSaveCopy = { exportKind = 0; saveLauncher.launch(vm.exportTarget()) }
         )
     }
 
@@ -261,7 +277,7 @@ fun DocRepairScreen(onBack: () -> Unit, onSettings: () -> Unit, vm: DocViewModel
                     onSettings = onSettings
                 )
             } else {
-                ActionBar(vm)
+                ActionBar(vm) { showBuild = true }
                 SplitPane(
                     first = { DocumentPane(vm) },
                     second = { CommentPane(vm, onOpenRef = { refLauncher.launch(arrayOf("*/*")) }, onOpenRefBox = { boxFor = 2 }) }
@@ -286,7 +302,7 @@ fun DocRepairScreen(onBack: () -> Unit, onSettings: () -> Unit, vm: DocViewModel
 }
 
 @Composable
-private fun ActionBar(vm: DocViewModel) {
+private fun ActionBar(vm: DocViewModel, onBuild: () -> Unit) {
     val enabled = vm.busy == null
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp),
@@ -296,6 +312,10 @@ private fun ActionBar(vm: DocViewModel) {
             "BAIKI IKUT KOMEN", icon = Icons.Filled.TaskAlt, accent = Neon.Green, filled = true,
             enabled = enabled && vm.refDoc != null, compact = true
         ) { vm.runCheck(CheckMode.RUJUKAN) }
+        NeonButton(
+            "BUILD", icon = Icons.Filled.Build, accent = Neon.After, filled = vm.changes.any { it.status != "CADANGAN" },
+            enabled = enabled, compact = true
+        ) { onBuild() }
         NeonButton("PANTAS", icon = Icons.Filled.Bolt, accent = Neon.Amber, enabled = enabled, compact = true) { vm.runCheck(CheckMode.QUICK) }
         NeonButton("SEMAK AYAT", icon = Icons.Filled.TextFields, accent = Neon.Cyan, enabled = enabled, compact = true) { vm.runCheck(CheckMode.AYAT) }
         NeonButton("AYAT + PERKATAAN", icon = Icons.Filled.Spellcheck, accent = Neon.Violet, enabled = enabled, compact = true) { vm.runCheck(CheckMode.AYAT_PERKATAAN) }
@@ -380,13 +400,17 @@ private fun PaneFrame(
 @Composable
 private fun DocumentPane(vm: DocViewModel) {
     val d = vm.doc ?: return
-    // 0 = ASAL (rupa fail sebenar), 1 = TEKS (blok boleh edit), 2 = BAHARU (rupa fail selepas dibaiki)
+    // 0 = ASAL, 1 = TEKS (edit), 2 = BAHARU, 3 = BANDING (sebelum/selepas)
     var mode by remember(d) { mutableIntStateOf(if (d.needsOcr && d.type != DocType.PDF) 1 else 0) }
+    var compareIndex by remember(d) { mutableIntStateOf(0) }
+    var showList by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<DocBlock?>(null) }
     val listState = rememberLazyListState()
     val pendingByBlock = vm.comments.filter { it.status == CommentStatus.PENDING }.groupBy { it.blockId }
     val selected = vm.comments.firstOrNull { it.id == vm.selectedCommentId }
-    val changed = vm.blocks.count { it.text != it.original }
+    val changes = vm.changes
+    val applied = changes.filter { it.status != "CADANGAN" }
+    val changesByBlock = applied.groupBy { it.blockId }
 
     LaunchedEffect(vm.selectedCommentId) {
         val c = selected ?: return@LaunchedEffect
@@ -397,60 +421,69 @@ private fun DocumentPane(vm: DocViewModel) {
         }
     }
 
-    // Jana fail "BAHARU" apabila mod BAHARU dipilih (dikira semula jika blok berubah)
-    var newBytes by remember(d) { mutableStateOf<ByteArray?>(null) }
-    var newBusy by remember { mutableStateOf(false) }
-    val blocksKey = vm.blocks.toList()
-    LaunchedEffect(mode, blocksKey) {
-        if (mode == 2) {
-            newBusy = true
-            newBytes = try { vm.exportDoc() } catch (_: Throwable) { null }
-            newBusy = false
-        }
+    // Penanda kotak untuk mod ASAL (jingga) dan BAHARU (biru)
+    val pendingMarks = vm.comments.filter { it.status == CommentStatus.PENDING && it.original.isNotEmpty() }.map {
+        val pm = vm.pdfMarks["p${it.id}"]
+        MarkSpec("p${it.id}", it.original, 0, pm?.first ?: -1, pm?.second ?: emptyList())
+    }
+    val beforeMarks = applied.map {
+        val pm = vm.pdfMarks["c${it.id}"]
+        MarkSpec("c${it.id}", it.before, 1, pm?.first ?: it.page, pm?.second ?: emptyList())
+    }
+    val afterMarks = applied.map {
+        val pm = vm.pdfMarks["c${it.id}"]
+        MarkSpec("c${it.id}", it.after, 2, pm?.first ?: it.page, pm?.second ?: emptyList())
     }
 
     PaneFrame(
         "SKRIN 1 · DOKUMEN DIBAIKI",
-        "${d.name} · ${vm.blocks.size} blok · $changed diubah",
-        Neon.Cyan,
-        trailing = {
-            NeonChip("ASAL", mode == 0) { mode = 0 }
-            Spacer(Modifier.width(4.dp))
-            NeonChip("TEKS", mode == 1) { mode = 1 }
-            Spacer(Modifier.width(4.dp))
-            NeonChip("BAHARU", mode == 2, Neon.Green) { mode = 2 }
-        }
+        "${d.name} · ${applied.size} perubahan" + if (vm.builtBusy) " · mengira…" else "",
+        Neon.Cyan
     ) {
-        when {
-            mode == 0 -> OriginalDocView(d.type, d.bytes, d.blocks, d.previews)
-            mode == 2 -> {
-                val nb = newBytes
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically
+        ) {
+            NeonChip("ASAL", mode == 0) { mode = 0 }
+            NeonChip("TEKS", mode == 1) { mode = 1 }
+            NeonChip("BAHARU", mode == 2, Neon.After) { mode = 2 }
+            NeonChip("BANDING ${if (changes.isNotEmpty()) "(${changes.size})" else ""}", mode == 3, Neon.Before) { mode = 3 }
+            NeonChip("≡ SENARAI PERUBAHAN", false, Neon.Green) { showList = true }
+        }
+        when (mode) {
+            0 -> OriginalDocView(d.type, d.bytes, d.blocks, d.previews, marks = pendingMarks + beforeMarks)
+            2 -> {
+                val nb = vm.built
                 when {
-                    newBusy -> BusyBar("Menjana dokumen selepas dibaiki…")
-                    changed == 0 -> Text(
-                        "Belum ada perubahan. Terima pembetulan di Skrin 2 dahulu.",
-                        color = Neon.Dim, fontSize = 13.sp, modifier = Modifier.padding(16.dp)
-                    )
+                    nb == null && vm.builtBusy -> BusyBar("Menjana dokumen selepas dibaiki…")
                     nb == null -> Text("Gagal menjana pratonton dokumen baharu.", color = Neon.Red, modifier = Modifier.padding(16.dp))
-                    else -> OriginalDocView(d.type, nb, vm.blocks.toList(), d.previews)
+                    else -> OriginalDocView(d.type, nb, vm.blocks.toList(), d.previews, marks = afterMarks)
                 }
             }
-            vm.blocks.isEmpty() -> Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    if (d.needsOcr || d.type == DocType.DIAGRAM_IMAGE)
-                        "Teks belum dibaca.\nTekan SEMAKAN PENUH — Claude akan membaca dan menyemak."
-                    else "Tiada teks dalam dokumen ini.",
-                    color = Neon.Dim, textAlign = TextAlign.Center, fontSize = 13.sp
-                )
-            }
-            else -> LazyColumn(
+            3 -> ChangeCompare(vm, compareIndex) { compareIndex = it }
+            else -> if (vm.blocks.isEmpty()) {
+                Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        if (d.needsOcr || d.type == DocType.DIAGRAM_IMAGE)
+                            "Teks belum dibaca.\nTekan SEMAKAN PENUH — Claude akan membaca dan menyemak."
+                        else "Tiada teks dalam dokumen ini.",
+                        color = Neon.Dim, textAlign = TextAlign.Center, fontSize = 13.sp
+                    )
+                }
+            } else LazyColumn(
                 state = listState, modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 itemsIndexed(vm.blocks, key = { _, b -> b.id }) { _, b ->
-                    BlockCard(b, pendingByBlock[b.id].orEmpty(), selected) { editing = b }
+                    BlockCard(b, pendingByBlock[b.id].orEmpty(), changesByBlock[b.id].orEmpty(), selected) { editing = b }
                 }
             }
+        }
+    }
+
+    if (showList) {
+        ChangeListDialog(changes, onDismiss = { showList = false }) { idx ->
+            showList = false; compareIndex = idx; mode = 3
         }
     }
 
@@ -465,26 +498,115 @@ private fun DocumentPane(vm: DocViewModel) {
     }
 }
 
+/** Senarai semua perubahan — tekan untuk lihat SEBELUM/SELEPAS. */
 @Composable
-private fun BlockCard(b: DocBlock, pending: List<DocComment>, selected: DocComment?, onClick: () -> Unit) {
+private fun ChangeListDialog(changes: List<com.anuar.docfix.doc.Change>, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.fillMaxWidth(0.95f).fillMaxHeight(0.88f).clip(RoundedCornerShape(16.dp))
+                .background(Neon.Panel).border(1.dp, Neon.Green.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+        ) {
+            HudTopBar("SENARAI PERUBAHAN", "${changes.size} perubahan · tekan untuk banding", onDismiss)
+            if (changes.isEmpty()) {
+                Text("Belum ada perubahan.", color = Neon.Dim, modifier = Modifier.padding(16.dp))
+            }
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(changes, key = { _, c -> c.id }) { i, c ->
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Neon.Bg.copy(alpha = 0.6f))
+                            .border(1.dp, (if (c.status == "CADANGAN") Neon.Before else Neon.After).copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                            .clickable { onPick(i) }.padding(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${i + 1}.", color = Neon.Green, fontFamily = Mono, fontSize = 12.sp)
+                            Spacer(Modifier.width(6.dp))
+                            TagPill(c.title, Neon.Green)
+                            Spacer(Modifier.width(6.dp))
+                            TagPill(c.status, when (c.status) { "DITERIMA" -> Neon.After; "MANUAL" -> Neon.Violet; else -> Neon.Before })
+                            Spacer(Modifier.weight(1f))
+                            Text(c.label, color = Neon.Dim, fontFamily = Mono, fontSize = 10.sp, maxLines = 1)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        DiffTerminal(c.label, c.before, c.after)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BlockCard(
+    b: DocBlock,
+    pending: List<DocComment>,
+    applied: List<com.anuar.docfix.doc.Change>,
+    selected: DocComment?,
+    onClick: () -> Unit
+) {
     val isSel = selected?.blockId == b.id
     val modified = b.text != b.original
     val accent = when {
         isSel -> Neon.Amber
-        pending.isNotEmpty() -> Neon.Magenta
-        modified -> Neon.Green
+        pending.isNotEmpty() -> Neon.Before
+        modified -> Neon.After
         else -> Neon.Cyan.copy(alpha = 0.6f)
+    }
+    // Kotak: jingga = perlu dibaiki (belum diterima), biru = telah ditukar
+    val boxes = remember(b.text, pending, applied, selected?.id) {
+        val out = mutableListOf<Triple<Int, Int, Color>>()
+        for (c in pending) {
+            if (c.original.isEmpty()) continue
+            var i = b.text.indexOf(c.original)
+            if (i < 0) i = b.text.indexOf(c.original, ignoreCase = true)
+            if (i >= 0) out += Triple(i, i + c.original.length, if (c.id == selected?.id) Neon.Amber else Neon.Before)
+        }
+        for (ch in applied) {
+            if (ch.after.isEmpty()) continue
+            val i = b.text.indexOf(ch.after)
+            if (i >= 0) out += Triple(i, i + ch.after.length, Neon.After)
+        }
+        out
     }
     HudCard(Modifier.fillMaxWidth(), accent = accent, selected = isSel, onClick = onClick, contentPadding = 12.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(b.label.uppercase(), color = Neon.Cyan, fontFamily = Mono, fontSize = 10.sp)
             Spacer(Modifier.weight(1f))
-            if (pending.isNotEmpty()) TagPill("${pending.size} ISU", Neon.Magenta)
-            if (modified) { Spacer(Modifier.width(4.dp)); TagPill("DIUBAH", Neon.Green) }
+            if (pending.isNotEmpty()) TagPill("${pending.size} ISU", Neon.Before)
+            if (modified) { Spacer(Modifier.width(4.dp)); TagPill("DITUKAR", Neon.After) }
         }
         Spacer(Modifier.height(4.dp))
-        Text(highlight(b.text, pending, selected), color = Neon.Text, fontSize = 14.sp, lineHeight = 20.sp)
+        BoxedText(b.text, boxes)
     }
+}
+
+/** Teks dengan kotak penanda di sekeliling julat tertentu (seperti penanda dalam dokumen). */
+@Composable
+private fun BoxedText(text: String, boxes: List<Triple<Int, Int, Color>>) {
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    Text(
+        text, color = Neon.Text, fontSize = 14.sp, lineHeight = 21.sp,
+        onTextLayout = { layout = it },
+        modifier = Modifier.drawBehind {
+            val l = layout ?: return@drawBehind
+            val stroke = 2.dp.toPx()
+            for ((s, e, c) in boxes) {
+                if (s < 0 || e > text.length || s >= e) continue
+                for (line in l.getLineForOffset(s)..l.getLineForOffset(e - 1)) {
+                    val ls = maxOf(s, l.getLineStart(line))
+                    val le = minOf(e, l.getLineEnd(line, visibleEnd = true))
+                    if (le <= ls) continue
+                    val x1 = l.getHorizontalPosition(ls, true)
+                    val x2 = l.getHorizontalPosition(le, true)
+                    val top = l.getLineTop(line)
+                    val bottom = l.getLineBottom(line)
+                    val tl = Offset(minOf(x1, x2) - 3f, top)
+                    val sz = Size(kotlin.math.abs(x2 - x1) + 6f, bottom - top)
+                    drawRect(c.copy(alpha = 0.16f), tl, sz)
+                    drawRect(c, tl, sz, style = Stroke(stroke))
+                }
+            }
+        }
+    )
 }
 
 private fun highlight(text: String, pending: List<DocComment>, selected: DocComment?): AnnotatedString =
@@ -1026,6 +1148,60 @@ private fun diffHighlight(orig: String, now: String): AnnotatedString = buildAnn
     while (s < orig.length - p && s < now.length - p && orig[orig.length - 1 - s] == now[now.length - 1 - s]) s++
     val end = now.length - s
     if (end > p) addStyle(SpanStyle(background = Neon.Green.copy(alpha = 0.28f), color = Neon.Green), p, end)
+}
+
+// ============================================================ BUILD
+@Composable
+private fun BuildDialog(vm: DocViewModel, onDismiss: () -> Unit, onSaveCopy: () -> Unit) {
+    val d = vm.doc ?: return
+    val applied = vm.changes.filter { it.status != "CADANGAN" }
+    val src = vm.source
+    val idle = vm.busy == null && !vm.builtBusy
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Neon.PanelHi,
+        icon = { Icon(Icons.Filled.Build, null, tint = Neon.After) },
+        title = { Text("BUILD DOKUMEN", fontFamily = Mono, color = Neon.After, fontSize = 16.sp) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "${applied.size} perubahan akan dimasukkan ke dalam ${d.name}. Format fail kekal (${d.type.label}).",
+                    color = Neon.Text, fontSize = 13.sp
+                )
+                if (applied.isEmpty()) Text("Belum ada perubahan diterima — terima pembetulan di Skrin 2 dahulu.", color = Neon.Amber, fontSize = 12.sp)
+                Text(
+                    "Lokasi fail asal: " + when {
+                        src?.uri != null -> "telefon"
+                        src?.boxPath != null -> "Box › ${src.boxPath}"
+                        else -> "tiada (fail dikongsi / teks OCR)"
+                    },
+                    color = Neon.Dim, fontFamily = Mono, fontSize = 11.sp
+                )
+                NeonButton(
+                    "GANTI FAIL ASAL", Modifier.fillMaxWidth(), Icons.Filled.Build, Neon.After, filled = true,
+                    enabled = src != null && applied.isNotEmpty() && idle
+                ) { onDismiss(); vm.buildReplaceOriginal() }
+                NeonButton("SIMPAN SALINAN BAHARU", Modifier.fillMaxWidth(), Icons.Filled.Save, Neon.Cyan, enabled = applied.isNotEmpty() && idle) {
+                    onDismiss(); onSaveCopy()
+                }
+                NeonButton("SIMPAN KE BOX", Modifier.fillMaxWidth(), Icons.Filled.CloudUpload, Neon.Green, enabled = applied.isNotEmpty() && idle) {
+                    onDismiss(); vm.saveToBox(0)
+                }
+                if (vm.buildBackup != null) {
+                    NeonButton("PULIHKAN FAIL ASAL (BATAL BUILD)", Modifier.fillMaxWidth(), Icons.AutoMirrored.Filled.Undo, Neon.Amber, enabled = idle) {
+                        onDismiss(); vm.undoBuild()
+                    }
+                }
+                Text(
+                    "GANTI FAIL ASAL menulis terus ke fail asal, kemudian fail itu menjadi dokumen ASAL baharu. " +
+                        "Salinan sebelum BUILD disimpan dalam apps supaya boleh dipulihkan.",
+                    color = Neon.Dim, fontSize = 11.sp, lineHeight = 15.sp
+                )
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("TUTUP", color = Neon.Dim, fontFamily = Mono) } }
+    )
 }
 
 // ============================================================ MERMAID

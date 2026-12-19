@@ -129,6 +129,14 @@ class PdfPageRenderer(ctx: Context, bytes: ByteArray) : Closeable {
 
     val pageCount: Int get() = renderer.pageCount
 
+    /** Lebar halaman dalam unit point (untuk skala kotak penanda). */
+    @Synchronized
+    fun pageWidth(index: Int): Float {
+        if (closed || index < 0 || index >= renderer.pageCount) return 595f
+        val p = renderer.openPage(index)
+        try { return p.width.toFloat() } finally { p.close() }
+    }
+
     /** Nisbah tinggi/lebar halaman (untuk ruang letak sebelum dipapar). */
     @Synchronized
     fun aspect(index: Int): Float {

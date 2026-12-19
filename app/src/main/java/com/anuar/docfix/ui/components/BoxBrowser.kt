@@ -40,7 +40,7 @@ fun BoxBrowserDialog(
     title: String,
     accent: Color,
     onDismiss: () -> Unit,
-    onPick: (name: String, bytes: ByteArray) -> Unit
+    onPick: (name: String, path: String, bytes: ByteArray) -> Unit
 ) {
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
@@ -93,7 +93,7 @@ fun BoxBrowserDialog(
                             busy = "Memuat turun ${e.name}…"; error = null
                             try {
                                 val bytes = withContext(Dispatchers.IO) { Box.download(prefs.boxLink, prefs.boxPass, e.path) }
-                                onPick(e.name, bytes)
+                                onPick(e.name, e.path, bytes)
                             } catch (ex: Exception) {
                                 error = ex.message
                             } finally {
