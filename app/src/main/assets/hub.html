@@ -452,6 +452,14 @@ body.light .vbt{border-color:#cdbf9f}body.light .vbt.on{color:#fff}
 .crim{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.crim img{width:84px;height:84px;object-fit:cover;border-radius:8px;cursor:pointer;background:#333}.crim .fc{font-size:12px;padding:6px 8px;background:rgba(255,255,255,.08);border-radius:8px;cursor:pointer}
 .crhist{margin:6px 14px;font-size:13px;opacity:.9}.crhist .ok{color:#2ecc55}.crhist .no{color:#ff5d4d}.crwait{padding:10px;opacity:.8}
 body.light .crc,body.light .crp{background:#fffaf0;border-color:#e3d6b8}body.light .crb span{background:#efe6d2}
+.crtop{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.crst{display:flex;gap:8px;flex-wrap:wrap}.crsi{min-width:86px;padding:8px 12px;border-radius:14px;border:1.5px solid var(--c);background:rgba(255,255,255,.04);text-align:center;cursor:pointer;opacity:.6}
+.crsi b{display:block;font-size:24px;line-height:1.1;color:var(--c)}.crsi span{font-size:11px;opacity:.85}.crsi.has{opacity:1;box-shadow:0 0 14px -4px var(--c)}.crsi.on{background:var(--c)}.crsi.on b,.crsi.on span{color:#111}
+.crsi.has b{animation:accb2 1.2s ease-in-out infinite}@keyframes accb2{50%{filter:brightness(1.6)}}
+.psel{padding:8px 12px;border-radius:12px;background:rgba(255,255,255,.08);color:inherit;border:1px solid rgba(255,255,255,.2);font:inherit;margin-right:6px}
+.psel option{color:#111}.psvg{width:100%;height:auto;display:block}.pgrid{display:grid;grid-template-columns:1fr;gap:0}@media(min-width:900px){.pgrid{grid-template-columns:1fr 1fr}}
+.psum{margin:6px 0 0;padding-left:20px;line-height:1.7;font-size:14px}.ptw{overflow-x:auto}
+body.light .psvg text{fill:#333}
 </style></head><body>
 <div class="scrim" onclick="document.body.classList.remove('drawer')"></div>
 <aside id="side"></aside>
@@ -479,6 +487,7 @@ body.light .crc,body.light .crp{background:#fffaf0;border-color:#e3d6b8}body.lig
 <div class="view" id="v_n"></div>
 <div class="view" id="v_m"></div>
 <div class="view" id="v_r"></div>
+<div class="view" id="v_p"></div>
 
 <div id="upv" onclick="if(event.target.id=='upv')closeM('upv')"><div class="mbox" id="upvb"></div></div>
 <div id="topbtn" onclick="toMenu()">⬆ Menu</div>
@@ -550,11 +559,11 @@ function init(d,m,u,n){
  if(META.tab=='notice'){META.tab='';show('n')} else { show(view); setTimeout(noticePopup,600) }
 }
 function show(v){view=v;document.querySelectorAll('.nv').forEach(x=>x.classList.toggle('on',x.dataset.v==v));
- if(v=='r'&&!META.admin) v='t';
- ['t','a','u','n','m','r'].forEach(x=>el('v_'+x).classList.toggle('on',x==v));
+ if(v=='r'&&!META.admin) v='t'; if(v=='p'&&!META.master) v='t';
+ ['t','a','u','n','m','r','p'].forEach(x=>el('v_'+x).classList.toggle('on',x==v));
  ANIM=true;
  if(v=='m'){ if(META.root) mapView(); }
- if(v=='a'&&!META.master) v='t'; if(v=='t')render(); if(v=='a')analysis(); if(v=='u')users(); if(v=='n')notices(); if(v=='r')closeReqs(); window.scrollTo(0,0)
+ if(v=='a'&&!META.master) v='t'; if(v=='t')render(); if(v=='a')analysis(); if(v=='u')users(); if(v=='n')notices(); if(v=='r')closeReqs(); if(v=='p')perf(); window.scrollTo(0,0)
  setTitle(v); moveInd(); animateView(v)}
 
 // ---------------- TIKET ----------------
@@ -626,6 +635,108 @@ function drawVMode(){const v=el('vmode'); if(!v) return;
  v.innerHTML='<span class="vlb">Paparan:</span><div class="vbt'+(VMODE=='kan'?' on':'')+'" onclick="setVMode(\'kan\')">▦ 3 Lajur</div><div class="vbt'+(VMODE=='list'?' on':'')+'" onclick="setVMode(\'list\')">☰ Senarai</div>'+
  (META.admin?(n=>'<div class="accbt'+(n?' blink':'')+'" onclick="show(\'r\')">✅ Accept Ticket'+(n?' <b>'+n+'</b>':'')+'</div>')(crPending().length):'')}
 
+
+// ---------------- LAPORAN PRESTASI BULANAN (Master Root) ----------------
+let PIDX=0;
+function periodOf(i){ const n=new Date(); let y=n.getFullYear(), m=n.getMonth(); if(n.getDate()>=25) m+=1; m-=i;
+ const s=new Date(y,m-1,25,0,0,0), e=new Date(y,m,24,23,59,59,999); return [s.getTime(),e.getTime(),s,e]}
+const MN=['Jan','Feb','Mac','Apr','Mei','Jun','Jul','Ogo','Sep','Okt','Nov','Dis'];
+function pLabel(i){const p=periodOf(i);return '25 '+MN[p[2].getMonth()]+' '+p[2].getFullYear()+' – 24 '+MN[p[3].getMonth()]+' '+p[3].getFullYear()}
+function avg(a){a=a.filter(x=>x!=null&&isFinite(x));return a.length?a.reduce((x,y)=>x+y,0)/a.length:null}
+function f1(x,u){return x==null?'-':(Math.round(x*10)/10)+(u||'')}
+function pc0(a,b){return b?Math.round(a*100/b):null}
+function pcs(x){return x==null?'-':x+'%'}
+function slaCol(x){return x==null?'#777':x>=80?'#2ecc55':x>=50?'#f5c518':'#ff3b3b'}
+function perfStat(t){ // metrik setiap tiket
+ const start=t.r||t.c||0; const ups=(t.ups||[]).slice().sort((a,b)=>a.t-b.t);
+ const cl=ups.find(u=>u.s=='CLOSE'); const closeT=cl?cl.t:0;
+ const first=ups.find(u=>!u.dec); const closer=(t.cr&&t.cr.st=='APPROVED'&&t.cr.n)?t.cr.n:(cl?cl.n:'');
+ return {start, created:t.c||start, respH:(t.c&&t.r&&t.r>=t.c)?(t.r-t.c)/36e5:null, firstT:first?first.t:0,
+  actH:(first&&start)?Math.max(0,(first.t-start)/36e5):null, closeT, closer,
+  repD:(closeT&&start)?Math.max(0,(closeT-start)/864e5):null, sla:(closeT&&start)?((closeT-start)<=3*864e5):null,
+  onTime:(closeT&&t.due)?closeT<=t.due:null}}
+function svgBars(rows,opt){ // rows: [label,[v1,v2..]] ; opt.colors, opt.max, opt.pct
+ const W=420,bh=24,gap=10,lw=118,H=rows.length*(bh*(rows[0]?rows[0][1].length:1)+gap)+10;
+ const mx=opt.max||Math.max(1,...rows.flatMap(r=>r[1].map(v=>v||0)));
+ let y=6, g='';
+ rows.forEach(r=>{ g+='<text x="0" y="'+(y+bh*r[1].length/2+4)+'" fill="#ccc" font-size="13">'+esc(String(r[0]).slice(0,16))+'</text>';
+  r[1].forEach((v,k)=>{const w=Math.max(2,(W-lw-48)*(v||0)/mx); const c=typeof opt.colors=='function'?opt.colors(v,r,k):opt.colors[k];
+   g+='<rect x="'+lw+'" y="'+y+'" width="'+w+'" height="'+(bh-4)+'" rx="5" fill="'+c+'"/><text x="'+(lw+w+6)+'" y="'+(y+bh-8)+'" fill="#eee" font-size="13" font-weight="700">'+(v==null?'-':v)+(opt.pct?'%':'')+'</text>'; y+=bh});
+  y+=gap});
+ return '<svg viewBox="0 0 '+W+' '+H+'" class="psvg">'+g+'</svg>'}
+function svgDaily(s,e,rec,clo){ const days=Math.round((e-s)/864e5)+1, W=640,H=170,pad=24, bw=(W-pad*2)/days;
+ const R=new Array(days).fill(0),C=new Array(days).fill(0); rec.forEach(t=>{const i=Math.floor((t-s)/864e5); if(i>=0&&i<days)R[i]++}); clo.forEach(t=>{const i=Math.floor((t-s)/864e5); if(i>=0&&i<days)C[i]++});
+ const mx=Math.max(1,...R,...C); let g='';
+ for(let i=0;i<days;i++){const x=pad+i*bw; const hr=(H-40)*R[i]/mx, hc=(H-40)*C[i]/mx;
+  g+='<rect x="'+(x+1)+'" y="'+(H-20-hr)+'" width="'+(bw/2-1)+'" height="'+hr+'" fill="#5fb0ff"/><rect x="'+(x+bw/2)+'" y="'+(H-20-hc)+'" width="'+(bw/2-1)+'" height="'+hc+'" fill="#2ecc55"/>';
+  if(i%5==0){const d=new Date(s+i*864e5); g+='<text x="'+x+'" y="'+(H-5)+'" fill="#999" font-size="10">'+d.getDate()+'/'+(d.getMonth()+1)+'</text>'}}
+ return '<svg viewBox="0 0 '+W+' '+H+'" class="psvg">'+g+'<text x="'+pad+'" y="12" fill="#5fb0ff" font-size="11">■ Diterima</text><text x="'+(pad+80)+'" y="12" fill="#2ecc55" font-size="11">■ Selesai (CLOSE)</text></svg>'}
+function perf(){
+ const PF=META.perf||[], [ps,pe]=periodOf(PIDX), now=Date.now(), endRef=Math.min(pe,now);
+ const T=PF.map(t=>({t,m:perfStat(t),s:(ALLST.indexOf(t.neg)>=0?t.neg:'Lain-lain')}));
+ const inP=x=>x>=ps&&x<=pe;
+ const rec=T.filter(x=>inP(x.m.created)), clo=T.filter(x=>x.m.closeT&&inP(x.m.closeT));
+ const openEnd=T.filter(x=>x.m.created&&x.m.created<=pe&&(!x.m.closeT||x.m.closeT>pe));
+ const breach=openEnd.filter(x=>x.m.start&&endRef-x.m.start>3*864e5);
+ const acted=T.filter(x=>(x.t.ups||[]).some(u=>inP(u.t)));
+ // --- negeri
+ const SR=ALLST.map(sn=>{const r=rec.filter(x=>x.s==sn), c=clo.filter(x=>x.s==sn), o=openEnd.filter(x=>x.s==sn), b=breach.filter(x=>x.s==sn);
+  if(!r.length&&!c.length&&!o.length&&sn=='Lain-lain') return null;
+  const sla=pc0(c.filter(x=>x.m.sla).length,c.length), ot=pc0(c.filter(x=>x.m.onTime).length,c.filter(x=>x.m.onTime!=null).length);
+  return {sn,r:r.length,c:c.length,o:o.length,b:b.length,sla,ot,resp:avg(r.map(x=>x.m.respH)),act:avg(acted.filter(x=>x.s==sn).map(x=>x.m.actH)),rep:avg(c.map(x=>x.m.repD))}}).filter(Boolean);
+ const tot={r:rec.length,c:clo.length,o:openEnd.length,b:breach.length,sla:pc0(clo.filter(x=>x.m.sla).length,clo.length),ot:pc0(clo.filter(x=>x.m.onTime).length,clo.filter(x=>x.m.onTime!=null).length),
+  resp:avg(rec.map(x=>x.m.respH)),act:avg(acted.map(x=>x.m.actH)),rep:avg(clo.map(x=>x.m.repD))};
+ // --- pengguna
+ const U={};
+ T.forEach(x=>{ const seen={}; (x.t.ups||[]).filter(u=>inP(u.t)&&!u.dec).forEach(u=>{const k=u.n||'-'; const p=U[k]=U[k]||{n:k,neg:new Set(),tk:new Set(),u:0,act:[],cl:0,sla:0,ot:0,otn:0,rep:[]};
+   p.u++; p.tk.add(x.t.id); p.neg.add(x.s); if(!seen[k]){seen[k]=1; const ft=(x.t.ups||[]).filter(z=>z.n==k&&!z.dec).sort((a,b)=>a.t-b.t)[0]; if(ft&&x.m.start) p.act.push(Math.max(0,(ft.t-x.m.start)/36e5))}})});
+ clo.forEach(x=>{const k=x.m.closer||'-'; const p=U[k]=U[k]||{n:k,neg:new Set(),tk:new Set(),u:0,act:[],cl:0,sla:0,ot:0,otn:0,rep:[]};
+  p.neg.add(x.s); p.tk.add(x.t.id); p.cl++; if(x.m.sla)p.sla++; if(x.m.onTime!=null){p.otn++; if(x.m.onTime)p.ot++} if(x.m.repD!=null)p.rep.push(x.m.repD)});
+ const UR=Object.values(U).map(p=>{const sla=pc0(p.sla,p.cl), ot=pc0(p.ot,p.otn), a=avg(p.act);
+  const aS=a==null?null:Math.max(0,Math.round(100-a/72*100)); const parts=[[sla,.5],[ot,.3],[aS,.2]].filter(z=>z[0]!=null);
+  const sc=(p.cl&&parts.length)?Math.round(parts.reduce((q,z)=>q+z[0]*z[1],0)/parts.reduce((q,z)=>q+z[1],0)):null;
+  return {n:p.n,neg:[...p.neg].join(', '),tk:p.tk.size,u:p.u,act:a,cl:p.cl,sla,ot,rep:avg(p.rep),sc}}).sort((a,b)=>(b.sc??-1)-(a.sc??-1)||b.cl-a.cl||b.u-a.u);
+ // --- isu
+ const I={}; T.filter(x=>inP(x.m.created)||(x.m.closeT&&inP(x.m.closeT))).forEach(x=>{const k=x.t.item||x.t.cat||'(tiada kategori)'; const q=I[k]=I[k]||{k,r:0,c:0,sla:0,rep:[],neg:new Set()};
+  if(inP(x.m.created))q.r++; if(x.m.closeT&&inP(x.m.closeT)){q.c++; if(x.m.sla)q.sla++; if(x.m.repD!=null)q.rep.push(x.m.repD)} q.neg.add(x.s)});
+ const IR=Object.values(I).sort((a,b)=>b.r-a.r||b.c-a.c);
+ // --- ringkasan
+ const withSla=SR.filter(x=>x.sla!=null); const best=withSla.slice().sort((a,b)=>b.sla-a.sla)[0], worst=withSla.slice().sort((a,b)=>a.sla-b.sla)[0];
+ const S=[];
+ S.push('Tempoh laporan: '+pLabel(PIDX)+(pe>now?' (tempoh semasa, data sehingga hari ini)':'')+'.');
+ S.push(tot.r+' tiket diterima, '+tot.c+' tiket diselesaikan (CLOSE), '+tot.o+' masih OPEN pada akhir tempoh.');
+ S.push('Pematuhan SLA 3 hari: '+pcs(tot.sla)+' daripada tiket yang diselesaikan'+(tot.ot!=null?'; ketepatan masa (sebelum Due By): '+pcs(tot.ot):'')+'.');
+ S.push('Purata respon ISD: '+f1(tot.resp,' jam')+' • purata tindakan pertama pasukan: '+f1(tot.act,' jam')+' • purata masa pembaikan: '+f1(tot.rep,' hari')+'.');
+ if(best&&worst&&best!==worst) S.push('Negeri terbaik (SLA): '+best.sn+' ('+best.sla+'%) • perlu perhatian: '+worst.sn+' ('+worst.sla+'%).');
+ if(tot.b) S.push('⚠ '+tot.b+' tiket OPEN telah melebihi SLA 3 hari ('+SR.filter(x=>x.b).map(x=>x.sn+' '+x.b).join(', ')+').');
+ if(IR[0]) S.push('Isu paling kerap: '+IR[0].k+' ('+IR[0].r+' tiket diterima).');
+ if(UR[0]&&UR[0].sc!=null) S.push('Prestasi pengguna tertinggi: '+UR[0].n+' (skor '+UR[0].sc+').');
+ // --- spesifikasi PDF
+ const secs=[{title:'Ringkasan',head:['#','Perkara'],rows:S.map((x,i)=>[i+1,x])},
+  {title:'1. Prestasi mengikut Negeri',head:['Negeri','Diterima','Selesai','OPEN akhir tempoh','OPEN > 3 hari','SLA 3 hari','Tepat masa','Respon ISD (jam)','Tindakan pertama (jam)','Pembaikan (hari)'],
+   rows:SR.map(x=>[x.sn,x.r,x.c,x.o,x.b,pcs(x.sla),pcs(x.ot),f1(x.resp),f1(x.act),f1(x.rep)]).concat([['JUMLAH',tot.r,tot.c,tot.o,tot.b,pcs(tot.sla),pcs(tot.ot),f1(tot.resp),f1(tot.act),f1(tot.rep)]])},
+  {title:'2. Prestasi mengikut Pengguna',head:['Pengguna','Negeri','Tiket ditangani','Bil update','Tindakan pertama (jam)','Tiket selesai','SLA 3 hari','Tepat masa','Pembaikan (hari)','Skor'],
+   rows:UR.length?UR.map(x=>[x.n,x.neg,x.tk,x.u,f1(x.act),x.cl,pcs(x.sla),pcs(x.ot),f1(x.rep),x.sc==null?'-':x.sc]):[['Tiada aktiviti dalam tempoh ini','','','','','','','','','']]},
+  {title:'3. Analisis Isu',head:['Isu / Item','Negeri','Diterima','Selesai','SLA 3 hari','Pembaikan (hari)'],rows:IR.length?IR.map(x=>[x.k,[...x.neg].join(', '),x.r,x.c,pcs(pc0(x.sla,x.c)),f1(avg(x.rep))]):[['Tiada data','','','','','']]},
+  {title:'4. Tiket OPEN melebihi SLA 3 hari',head:['ID','Negeri','Daerah','Sekolah','Sejak','Hari'],rows:breach.length?breach.sort((a,b)=>a.m.start-b.m.start).map(x=>[x.t.id,x.s,x.t.dae||'',x.t.sek||x.t.sub||'',fmtDT(x.m.start),Math.floor((endRef-x.m.start)/864e5)]):[['Tiada','','','','','']]}];
+ SPEC={file:'ISD_Prestasi_'+new Date(ps).toISOString().slice(0,7),title:'Laporan Prestasi Bulanan ISD',sub:'Tempoh '+pLabel(PIDX)+' • SLA 3 hari • Dijana '+new Date().toLocaleString('en-GB')+' oleh '+META.name,sections:secs};
+ // --- paparan
+ let h='<div class="bar"><select class="psel" onchange="PIDX=+this.value;perf()">'+Array.from({length:12},(_,i)=>'<option value="'+i+'"'+(i==PIDX?' selected':'')+'>'+pLabel(i)+(i==0?' (semasa)':'')+'</option>').join('')+'</select>'+
+  '<span class="hb" onclick="Android.pdf(JSON.stringify(SPEC),\'save\')">⬇ PDF</span><span class="hb rs" onclick="Android.pdf(JSON.stringify(SPEC),\'share\')">↗ Kongsi</span></div>';
+ h+='<div class="stats">'+[['Diterima',tot.r,'#5fb0ff'],['Selesai',tot.c,'#2ecc55'],['OPEN',tot.o,'#ff6b6b'],['> SLA 3 hari',tot.b,'#ff3b3b'],['SLA 3 hari',pcs(tot.sla),slaCol(tot.sla)],['Tepat masa',pcs(tot.ot),slaCol(tot.ot)],['Pembaikan',f1(tot.rep,' h'),'#f5c518']].map(a=>'<div class="stat"><b style="color:'+a[2]+'">'+a[1]+'</b><span>'+a[0]+'</span></div>').join('')+'</div>';
+ h+='<div class="sec"><h3>📝 Ringkasan</h3><ul class="psum">'+S.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>';
+ h+='<div class="pgrid"><div class="sec"><h3>Diterima vs Selesai mengikut Negeri</h3>'+svgBars(SR.map(x=>[x.sn,[x.r,x.c]]),{colors:['#5fb0ff','#2ecc55']})+'<div class="us">■ biru = diterima • ■ hijau = selesai</div></div>'+
+  '<div class="sec"><h3>Pematuhan SLA 3 hari mengikut Negeri</h3>'+svgBars(SR.map(x=>[x.sn,[x.sla]]),{max:100,pct:true,colors:v=>slaCol(v)})+'<div class="us">Hijau ≥ 80% • Kuning 50–79% • Merah &lt; 50%</div></div></div>';
+ h+='<div class="sec"><h3>Aliran harian dalam tempoh</h3>'+svgDaily(ps,pe,rec.map(x=>x.m.created),clo.map(x=>x.m.closeT))+'</div>';
+ h+='<div class="pgrid"><div class="sec"><h3>Skor prestasi pengguna</h3>'+(UR.filter(x=>x.sc!=null).length?svgBars(UR.filter(x=>x.sc!=null).slice(0,10).map(x=>[x.n,[x.sc]]),{max:100,colors:v=>slaCol(v)}):'<div class="us">Tiada data</div>')+
+  '<div class="us">Skor = 50% SLA 3 hari + 30% tepat masa + 20% kepantasan tindakan pertama</div></div>'+
+  '<div class="sec"><h3>Isu paling kerap</h3>'+(IR.length?svgBars(IR.slice(0,8).map(x=>[x.k,[x.r,x.c]]),{colors:['#a970ff','#2ecc55']}):'<div class="us">Tiada data</div>')+'<div class="us">■ ungu = diterima • ■ hijau = selesai</div></div></div>';
+ secs.slice(1).forEach(sc=>{h+='<div class="sec"><h3>'+esc(sc.title)+'</h3><div class="ptw"><table><tr>'+sc.head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr>'+
+  sc.rows.map(r=>'<tr>'+r.map((v,i)=>{const hd=sc.head[i]||''; const isP=/SLA|Tepat/.test(hd)&&/%$/.test(String(v));
+   return '<td'+(isP?' style="color:'+slaCol(parseInt(v))+';font-weight:700"':'')+'>'+esc(v)+'</td>'}).join('')+'</tr>').join('')+'</table></div></div>'});
+ h+='<div class="us" style="padding:8px 14px 20px">Definisi: Respon ISD = Created → Responded Date. Tindakan pertama = Responded Date → update pertama dalam app. Pembaikan = Responded Date → status CLOSE. SLA = CLOSE dalam 3 hari. Tepat masa = CLOSE sebelum Due By.</div>';
+ el('v_p').innerHTML=back()+h }
+
 // ---------------- PERMOHONAN TUTUP TIKET (Request Close) ----------------
 function crPending(){return DATA.filter(d=>d.cr&&d.cr.st=='PENDING').sort((a,b)=>(a.cr.time||0)-(b.cr.time||0))}
 function crBtn(d){ if(META.admin||d.ws=='CLOSE') return '';
@@ -647,10 +758,14 @@ function onCloseReq(data,msg){ DATA=data; Android.msg(msg||'Disimpan'); if(el('c
  buildChrome(); ANIM=false; if(view=='r') closeReqs(); else render() }
 function crDecide(id,ok){ const r=(el('crr_'+id)||{}).value||''; if(!ok&&!r.trim()){Android.msg('Nyatakan sebab permohonan ditolak');return}
  const b=el('crc_'+id); if(b) b.innerHTML='<div class="crwait">Memproses…</div>'; Android.decideClose(id,ok?'1':'0',r.trim()) }
-function closeReqs(){ const P=crPending();
+let CRF='';
+function closeReqs(){ let P=crPending();
  const hist=DATA.filter(d=>d.cr&&d.cr.st!='PENDING').sort((a,b)=>(b.cr.dAt||0)-(a.cr.dAt||0)).slice(0,20);
- let h='<div class="crhd"><div><b>'+P.length+'</b> permohonan menunggu kelulusan</div></div>';
- if(!P.length) h+='<div class="empty">Tiada permohonan CLOSE buat masa ini</div>';
+ const SC={}; P.forEach(d=>{SC[st(d)]=(SC[st(d)]||0)+1});
+ let h='<div class="crhd crtop"><div><b>'+P.length+'</b> permohonan menunggu kelulusan</div><div class="crst">'+
+  ALLST.filter(x=>x!='Lain-lain'||SC[x]).map(x=>'<div class="crsi'+(CRF==x?' on':'')+(SC[x]?' has':'')+'" style="--c:'+(CLR[x]||'#888')+'" onclick="CRF=(CRF==\''+x+'\'?\'\':\''+x+'\');closeReqs()"><b>'+(SC[x]||0)+'</b><span>'+esc(x)+'</span></div>').join('')+'</div></div>';
+ const P0=P; P=CRF?P0.filter(d=>st(d)==CRF):P0;
+ if(!P.length) h+='<div class="empty">'+(CRF?'Tiada permohonan CLOSE untuk '+esc(CRF):'Tiada permohonan CLOSE buat masa ini')+'</div>';
  const names=[];
  h+=P.map(d=>{ const c=d.cols||{}, r=d.cr, ln=lateDays(d);
   const ups=JSON.parse(Android.getUpdates(d.id)||'[]').slice(0,4);
@@ -1020,14 +1135,14 @@ function mapTable(){
 }
 
 // ================= KROM KACA MERAH: sidebar, bar atas, animasi =================
-const ICO={r:'<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.6 2.6L16 9.6"/>',t:'<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',a:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+const ICO={p:'<path d="M4 19h16M6 16l4-5 3 3 5-7"/><circle cx="18" cy="7" r="1.6"/>',r:'<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.6 2.6L16 9.6"/>',t:'<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',a:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
  m:'<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/>',u:'<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M16 4.5a3 3 0 0 1 0 6M21 20c0-2.6-1.6-4.6-4-5.2"/>',
  n:'<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0"/>',isd:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>',
  rs:'<path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/>',out:'<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',s:'<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
  home:'<path d="M3 11 12 4l9 7v9h-6v-6H9v6H3z"/>',menu:'<path d="M4 7h16M4 12h16M4 17h16"/>'};
 function svg(k){return '<svg viewBox="0 0 24 24">'+ICO[k]+'</svg>'}
 const VT={t:['Tiket','Semua aduan ISD dalam skop anda, ikut negeri dan status kerja'],a:['Analisis','Status kerja, prestasi pengguna dan tiket lewat'],
- u:['Pengguna','Lulus, aktifkan dan tetapkan peranan pengguna'],m:['Peta','Lokasi sekolah mengikut negeri dan daerah'],n:['Notifikasi','Makluman kepada pasukan dan status penghantaran'],r:['Permohonan Tutup Tiket','Semak dan luluskan permohonan CLOSE daripada Admin-B dan pengguna negeri']};
+ u:['Pengguna','Lulus, aktifkan dan tetapkan peranan pengguna'],m:['Peta','Lokasi sekolah mengikut negeri dan daerah'],n:['Notifikasi','Makluman kepada pasukan dan status penghantaran'],p:['Laporan Prestasi Bulanan','Prestasi negeri & pengguna • SLA 3 hari • tempoh 25 hb – 24 hb'],r:['Permohonan Tutup Tiket','Semak dan luluskan permohonan CLOSE daripada Admin-B dan pengguna negeri']};
 function greet(){const h=new Date().getHours();return h<12?'Selamat pagi':h<14?'Selamat tengah hari':h<19?'Selamat petang':'Selamat malam'}
 function inits(n){return (n||'?').split(/\s+/).filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase()}
 function buildChrome(){
@@ -1036,6 +1151,7 @@ function buildChrome(){
  let h='<div class="sb-logo"><div class="lg">'+svg('home')+'</div><div><b>ANUAR ISD</b><span>Pemantauan tiket ISD</span></div><div class="sbt" id="sbt" onclick="toggleRail()" title="Kecilkan / besarkan menu">⟨</div></div>';
  h+='<div class="sb-nav" id="sbnav"><div class="sind" id="sind"></div><div class="sb-sec">PANTAU</div>'+it('t','Tiket',open,true);
  if(META.master) h+=it('a','Analisis');
+ if(META.master) h+=it('p','Prestasi Bulanan');
  if(META.root) h+=it('m','Peta');
  h+='<div class="sb-sec">URUS</div>';
  if(META.admin) h+=it('r','Accept Ticket',crPending().length,true);

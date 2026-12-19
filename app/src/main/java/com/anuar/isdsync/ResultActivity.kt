@@ -186,6 +186,34 @@ class ResultActivity : AppCompatActivity() {
         return data
     }
 
+    /** Data ringkas semua tiket (termasuk yang sudah keluar dari senarai ISD) untuk Laporan Prestasi — Master Root. */
+    private fun perfJson(): JSONArray {
+        val recs = tickets.optJSONObject("records") ?: return JSONArray()
+        fun ids(k: String) = tickets.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+        val cur = (ids("cur_pending") + ids("cur_overdue")).toSet()
+        val idRx = Regex("^\\d{4,8}$"); val out = JSONArray()
+        recs.keys().forEach { id ->
+            if (!idRx.matches(id)) return@forEach
+            val r = recs.optJSONObject(id) ?: return@forEach; val d = r.optJSONObject("detail") ?: JSONObject()
+            fun pv(vararg ks: String): String { val a = d.optJSONArray("props") ?: return ""
+                for (k in ks) for (i in 0 until a.length()) { val x = a.optJSONArray(i) ?: continue
+                    if (x.optString(0).equals(k, true) && x.optString(1).let { it.isNotBlank() && it != "-" }) return x.optString(1) }
+                return "" }
+            val ups = updates.optJSONArray(id) ?: JSONArray(); val mu = JSONArray()
+            for (i in 0 until ups.length()) { val u = ups.getJSONObject(i)
+                mu.put(JSONObject().put("n", u.optString("n")).put("s", u.optString("status").ifBlank { "OPEN" }).put("t", u.optLong("saved"))
+                    .put("dec", u.optBoolean("dec")).put("rq", u.optBoolean("closeReq"))) }
+            out.put(JSONObject().put("id", id).put("neg", r.optString("negeri")).put("dae", r.optString("daerah")).put("sek", r.optString("sekolah"))
+                .put("sub", Dataset.col(r.optJSONObject("cols"), "SUBJECT"))
+                .put("c", r.optLong("cMs").takeIf { it > 0 } ?: d.optLong("createdMs"))
+                .put("r", r.optLong("rMs").takeIf { it > 0 } ?: d.optLong("respMs"))
+                .put("due", r.optLong("dMs").takeIf { it > 0 } ?: d.optLong("dueMs"))
+                .put("cat", pv("Subcategory", "Category")).put("item", pv("Item"))
+                .put("ups", mu).put("cr", closeReq.optJSONObject(id) ?: JSONObject.NULL).put("cur", id in cur))
+        }
+        return out
+    }
+
     private fun meta(): JSONObject {
         val s = sess
         val last = tickets.optLong("lastSync")
@@ -225,6 +253,7 @@ class ResultActivity : AppCompatActivity() {
             val notices = try { Notices.list(this) } catch (_: Exception) { JSONArray() }
             isMaster = Auth.isMaster(this)
             val m = meta().put("online", online).put("master", isMaster)
+            if (isMaster) m.put("perf", perfJson())
             js("init(${safe(buildData())},${safe(m)},${safe(users)},${safe(notices)})")
         }.start()
     }
@@ -480,7 +509,7 @@ class ResultActivity : AppCompatActivity() {
                         (d.optJSONArray(id) ?: JSONArray().also { d.put(id, it) }).put(JSONObject().put("u", s.optString("phone")).put("n", s.optString("name"))
                             .put("date", SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()))
                             .put("note", if (ok) "✅ Permohonan CLOSE diluluskan" + (if (reason.isNotBlank()) ": ${reason.trim()}" else "") else "✖ Permohonan CLOSE ditolak: ${reason.trim()}")
-                            .put("status", if (ok) "CLOSE" else cur).put("images", JSONArray()).put("saved", now))
+                            .put("status", if (ok) "CLOSE" else cur).put("images", JSONArray()).put("saved", now).put("dec", true))
                     }
                     js("onCloseReq(${safe(buildData())},${JSONObject.quote(if (ok) "Diluluskan — tiket #$id CLOSE" else "Permohonan ditolak")})")
                     Dataset.saveAll(this@ResultActivity, tickets, updates)

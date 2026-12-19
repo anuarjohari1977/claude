@@ -203,6 +203,19 @@ function scopedUpdates(s, tickets, updates) {
   const o = {}; for (const id of Object.keys(updates || {})) if (visible(s, tickets, id)) o[id] = updatesJson(s, updates, id);
   return o;
 }
+/** Data ringkas semua tiket untuk Laporan Prestasi (Master Root). */
+function perfData(tickets, updates, cr) {
+  const recs = tickets.records || {}; const cur = new Set([...(tickets.cur_pending || []), ...(tickets.cur_overdue || [])].map(String));
+  return Object.keys(recs).filter(id => /^\d{4,8}$/.test(id)).map(id => {
+    const r = recs[id], d = r.detail || {};
+    const pv = (...ks) => { for (const k of ks) for (const x of d.props || []) if (String(x[0]).toLowerCase() === k.toLowerCase() && x[1] && x[1] !== '-') return x[1]; return ''; };
+    return { id, neg: r.negeri || '', dae: r.daerah || '', sek: r.sekolah || '', sub: col(r.cols, 'SUBJECT'),
+      c: r.cMs > 0 ? r.cMs : (d.createdMs || 0), r: r.rMs > 0 ? r.rMs : (d.respMs || 0), due: r.dMs > 0 ? r.dMs : (d.dueMs || 0),
+      cat: pv('Subcategory', 'Category'), item: pv('Item'),
+      ups: (updates[id] || []).map(u => ({ n: u.n || '', s: u.status || 'OPEN', t: u.saved || 0, dec: !!u.dec, rq: !!u.closeReq })),
+      cr: cr[id] || null, cur: cur.has(id) };
+  });
+}
 function meta(s, tickets) {
   const r = role(s);
   const scope = (r === 'ROOT' || r === 'ADMIN_A') ? 'Semua negeri'
@@ -336,7 +349,8 @@ const routes = {
 const auth = {
   'POST /api/init': async (s) => {
     const tickets = (await getJson(F.TICKETS)).obj || {}; const updates = (await getJson(F.UPDATES)).obj || {};
-    return { data: buildData(s, tickets, updates, await crDoc()), meta: meta(s, tickets), users: isRootOrA(s) ? await listUsers() : [], notices: await listNotices(s), updates: scopedUpdates(s, tickets, updates) };
+    const cr = await crDoc(); const m = meta(s, tickets); if (s._master) m.perf = perfData(tickets, updates, cr);
+    return { data: buildData(s, tickets, updates, cr), meta: m, users: isRootOrA(s) ? await listUsers() : [], notices: await listNotices(s), updates: scopedUpdates(s, tickets, updates) };
   },
   'POST /api/notices': async (s) => ({ notices: await listNotices(s) }),
   'POST /api/update/save': async (s, b) => {
@@ -414,7 +428,7 @@ const auth = {
     if (err) throw new Error(err);
     const updates = await mutate(F.UPDATES, d => { const a = d[id] = d[id] || []; const cur = (a[a.length - 1] || {}).status || 'OPEN';
       a.push({ u: s.phone, n: s.name, date: today(), note: ok ? '✅ Permohonan CLOSE diluluskan' + (reason ? ': ' + reason : '') : '✖ Permohonan CLOSE ditolak: ' + reason,
-        status: ok ? 'CLOSE' : cur, images: [], saved: now, via: 'web' }); });
+        status: ok ? 'CLOSE' : cur, images: [], saved: now, via: 'web', dec: true }); });
     pushCsv();
     const tickets = (await getJson(F.TICKETS, 30000)).obj || {};
     return { data: buildData(s, tickets, updates, await crDoc()), updates: scopedUpdates(s, tickets, updates), msg: ok ? `Diluluskan — tiket #${id} CLOSE` : 'Permohonan ditolak' };
