@@ -16,6 +16,7 @@ import com.anuar.docfix.data.Box
 import com.anuar.docfix.data.ClaudeClient
 import com.anuar.docfix.data.ClaudeException
 import com.anuar.docfix.data.Prefs
+import com.anuar.docfix.data.Stats
 import com.anuar.docfix.data.str
 import com.anuar.docfix.doc.*
 import com.anuar.docfix.util.FileUtil
@@ -108,6 +109,7 @@ class DocViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.IO) { writeTo(src, bytes, d.mime) }
                 buildBackup = d.bytes
                 rebase(bytes)
+                Stats.built()
                 message = "✓ BUILD siap — fail asal dikemas kini (${if (src.uri != null) "telefon" else "Box: ${src.boxPath}"})."
             } catch (e: Exception) {
                 message = "BUILD gagal: ${e.message}. Cuba SIMPAN SALINAN BAHARU."
@@ -202,6 +204,7 @@ class DocViewModel(app: Application) : AndroidViewModel(app) {
                     else "Dokumen komen dimuatkan. Tekan BAIKI IKUT KOMEN."
                 } else {
                     loadDoc(loaded)
+                    Stats.docOpened(loaded.name, loaded.type.label)
                     this@DocViewModel.source = src
                     buildBackup = null
                     message = when {
@@ -621,13 +624,17 @@ class DocViewModel(app: Application) : AndroidViewModel(app) {
         }
         blocks[bi] = b.copy(text = b.text.substring(0, pos) + c.suggestion + b.text.substring(pos + c.original.length))
         comments[i] = c.copy(status = CommentStatus.ACCEPTED)
+        Stats.accepted()
         if (!silent) checkComplete()
         return true
     }
 
     fun reject(id: Int) {
         val i = comments.indexOfFirst { it.id == id }
-        if (i >= 0) comments[i] = comments[i].copy(status = CommentStatus.REJECTED)
+        if (i >= 0) {
+            comments[i] = comments[i].copy(status = CommentStatus.REJECTED)
+            Stats.rejected()
+        }
         checkComplete()
     }
 

@@ -8,6 +8,7 @@ class DocFixApp : Application() {
     override fun onCreate() {
         super.onCreate()
         PDFBoxResourceLoader.init(applicationContext)
+        com.anuar.docfix.data.Stats.init(applicationContext)
         try {
             OpenCVLoader.initLocal()
         } catch (_: Throwable) {

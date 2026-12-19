@@ -8,25 +8,32 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 
 object Neon {
-    // Tema HIJAU GELAP futuristik
-    val Bg = Color(0xFF020B06)
-    val Panel = Color(0xFF061A0F)
-    val PanelHi = Color(0xFF0A2817)
-    val Cyan = Color(0xFF39FF88)      // aksen utama (hijau neon) — Skrin 1
-    val Magenta = Color(0xFFB6FF3B)   // aksen kedua (hijau limau) — Skrin 2
-    val Violet = Color(0xFF1DE9B6)    // teal
-    val Blue = Color(0xFF4FC3F7)
-    val Green = Color(0xFF00E676)
-    val Red = Color(0xFFFF5252)
-    val Amber = Color(0xFFFFD54F)
-    val Text = Color(0xFFE0FFEE)
-    val Dim = Color(0xFF7BA892)
-    val Terminal = Color(0xFF000A04)
+    // Tema KACA HIJAU (gaya papan pemuka moden): latar gelap, aksen hijau pudina
+    val Bg = Color(0xFF060E0A)
+    val Panel = Color(0xFF0D1A13)
+    val PanelHi = Color(0xFF13241B)
+    val Cyan = Color(0xFF7EE2A0)      // aksen utama (hijau pudina) — Skrin 1
+    val Magenta = Color(0xFFC6EE7C)   // aksen kedua (hijau limau lembut) — Skrin 2
+    val Violet = Color(0xFF5ED6C0)    // teal
+    val Blue = Color(0xFF6FB6FF)
+    val Green = Color(0xFF4ADE80)
+    val Red = Color(0xFFFF6B6B)
+    val Amber = Color(0xFFFFD166)
+    val Text = Color(0xFFE9F4EE)
+    val Dim = Color(0xFF8BA597)
+    val Terminal = Color(0xFF020805)
     val Before = Color(0xFFE8A33D)    // kotak SEBELUM (jingga)
     val After = Color(0xFF4A7FD1)     // kotak SELEPAS (biru)
+    val Glass = Color(0x0FFFFFFF)     // isi kad kaca
+    val GlassHi = Color(0x1AFFFFFF)
+    val GlassLine = Color(0x1FFFFFFF) // garis tepi kaca
 }
 
-val Mono = FontFamily.Monospace
+/** Fon label (sans moden, seperti papan pemuka). */
+val Mono = FontFamily.Default
+
+/** Fon terminal (monospace) untuk paparan perubahan & kod. */
+val Term = FontFamily.Monospace
 
 @Composable
 fun DocFixTheme(content: @Composable () -> Unit) {

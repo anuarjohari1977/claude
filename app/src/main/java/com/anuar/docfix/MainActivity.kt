@@ -14,6 +14,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.unit.dp
+import com.anuar.docfix.ui.components.AppShell
 import androidx.core.content.IntentCompat
 import com.anuar.docfix.ui.HomeScreen
 import com.anuar.docfix.ui.SettingsScreen
@@ -39,20 +50,37 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = screen != Screen.HOME) { screen = Screen.HOME }
                 FuturisticBackground {
                     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                        when (screen) {
-                            Screen.HOME -> HomeScreen(onOpen = { screen = it })
-                            Screen.DOC -> DocRepairScreen(
-                                onBack = { screen = Screen.HOME },
-                                onSettings = { screen = Screen.SETTINGS }
-                            )
-                            Screen.IMAGE -> ImageRepairScreen(
-                                onBack = { screen = Screen.HOME },
-                                onSendToDoc = { text ->
-                                    Handoff.text = text
-                                    screen = Screen.DOC
+                        AppShell(screen, onNavigate = { screen = it }) {
+                            // Peralihan skrin: pudar + zum kecil + kabur → jelas
+                            AnimatedContent(
+                                targetState = screen,
+                                transitionSpec = {
+                                    (fadeIn(tween(420)) + scaleIn(tween(420), initialScale = 0.985f)) togetherWith
+                                        fadeOut(tween(200))
+                                },
+                                label = "screen"
+                            ) { target ->
+                                val blur by transition.animateDp(label = "blur") { st ->
+                                    if (st == EnterExitState.Visible) 0.dp else 16.dp
                                 }
-                            )
-                            Screen.SETTINGS -> SettingsScreen(onBack = { screen = Screen.HOME })
+                                Box(Modifier.fillMaxSize().blur(blur)) {
+                                    when (target) {
+                                        Screen.HOME -> HomeScreen(onOpen = { screen = it })
+                                        Screen.DOC -> DocRepairScreen(
+                                            onBack = { screen = Screen.HOME },
+                                            onSettings = { screen = Screen.SETTINGS }
+                                        )
+                                        Screen.IMAGE -> ImageRepairScreen(
+                                            onBack = { screen = Screen.HOME },
+                                            onSendToDoc = { text ->
+                                                Handoff.text = text
+                                                screen = Screen.DOC
+                                            }
+                                        )
+                                        Screen.SETTINGS -> SettingsScreen(onBack = { screen = Screen.HOME })
+                                    }
+                                }
+                            }
                         }
                         UpdateDialogs()
                     }

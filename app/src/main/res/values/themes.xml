@@ -1,6 +1,6 @@
 <resources>
-    <color name="bg">#020B06</color>
-    <color name="neon_cyan">#39FF88</color>
+    <color name="bg">#060E0A</color>
+    <color name="neon_cyan">#7EE2A0</color>
     <style name="Theme.DocFix" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

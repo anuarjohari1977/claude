@@ -84,6 +84,7 @@ import com.anuar.docfix.doc.DocComment
 import com.anuar.docfix.doc.DocType
 import com.anuar.docfix.ui.components.*
 import com.anuar.docfix.ui.theme.Mono
+import com.anuar.docfix.ui.theme.Term
 import com.anuar.docfix.ui.theme.Neon
 import com.anuar.docfix.util.CreateFileContract
 import com.anuar.docfix.util.FileUtil
@@ -375,20 +376,22 @@ private fun PaneFrame(
     trailing: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(20.dp)
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 2.dp)
-            .clip(shape).background(Neon.Bg.copy(alpha = 0.6f)).border(1.dp, accent.copy(alpha = 0.5f), shape)
+        Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp).glass(shape)
     ) {
         Row(
-            Modifier.fillMaxWidth().background(accent.copy(alpha = 0.10f)).padding(horizontal = 10.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, color = accent, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.5.sp)
-                Text(subtitle, color = Neon.Dim, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    title.lowercase().replaceFirstChar { it.uppercase() }.replace("skrin", "Skrin"),
+                    color = Neon.Text, fontFamily = Mono, fontWeight = FontWeight.SemiBold, fontSize = 14.sp
+                )
+                Text(subtitle, color = Neon.Dim, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             trailing()
         }
@@ -963,14 +966,14 @@ private fun DiffTerminal(label: String, original: String, suggestion: String) {
             Spacer(Modifier.width(4.dp))
             Box(Modifier.size(7.dp).clip(CircleShape).background(Neon.Green))
             Spacer(Modifier.width(8.dp))
-            Text("root@docfix:~$ diff ${label.lowercase().replace(' ', '_')}", color = Neon.Green, fontFamily = Mono, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text("-$removed +$added", color = Neon.Dim, fontFamily = Mono, fontSize = 10.sp)
+            Text("root@docfix:~$ diff ${label.lowercase().replace(' ', '_')}", color = Neon.Green, fontFamily = Term, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text("-$removed +$added", color = Neon.Dim, fontFamily = Term, fontSize = 10.sp)
         }
         Column(Modifier.padding(10.dp)) {
-            Text(oldLine, fontFamily = Mono, fontSize = 12.sp, lineHeight = 18.sp)
+            Text(oldLine, fontFamily = Term, fontSize = 12.sp, lineHeight = 18.sp)
             Spacer(Modifier.height(4.dp))
-            Text(newLine, fontFamily = Mono, fontSize = 12.sp, lineHeight = 18.sp)
-            Text("█", color = Neon.Green, fontFamily = Mono, fontSize = 11.sp)
+            Text(newLine, fontFamily = Term, fontSize = 12.sp, lineHeight = 18.sp)
+            Text("█", color = Neon.Green, fontFamily = Term, fontSize = 11.sp)
         }
     }
 }
@@ -1226,7 +1229,7 @@ private fun MermaidDialog(code: String, onDismiss: () -> Unit) {
             }
             if (showCode) {
                 SelectionContainer(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
-                    Text(code, color = Neon.Text, fontFamily = Mono, fontSize = 12.sp)
+                    Text(code, color = Neon.Text, fontFamily = Term, fontSize = 12.sp)
                 }
             } else {
                 val html = remember(code) {

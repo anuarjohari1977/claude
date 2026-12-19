@@ -17,6 +17,11 @@ class Prefs(ctx: Context) {
         get() = sp.getString("lang", "Bahasa Melayu") ?: "Bahasa Melayu"
         set(v) = sp.edit().putString("lang", v).apply()
 
+    /** Nama pengguna untuk sapaan di papan pemuka. */
+    var userName: String
+        get() = sp.getString("user_name", "Anuar") ?: "Anuar"
+        set(v) = sp.edit().putString("user_name", v.trim().ifBlank { "Anuar" }).apply()
+
     /** Perkataan tambahan dalam kamus pengguna. */
     var customWords: Set<String>
         get() = sp.getStringSet("custom_words", emptySet())?.toSet() ?: emptySet()

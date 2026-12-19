@@ -43,6 +43,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     var show by remember { mutableStateOf(false) }
     var model by remember { mutableStateOf(prefs.model) }
     var lang by remember { mutableStateOf(prefs.language) }
+    var userName by remember { mutableStateOf(prefs.userName) }
     var boxLink by remember { mutableStateOf(prefs.boxLink) }
     var boxPass by remember { mutableStateOf(prefs.boxPass) }
     var boxFolder by remember { mutableStateOf(prefs.boxFolder) }
@@ -54,6 +55,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         prefs.apiKey = key
         prefs.model = model
         prefs.language = lang
+        prefs.userName = userName
         prefs.boxLink = boxLink
         prefs.boxPass = boxPass
         prefs.boxFolder = boxFolder
@@ -169,6 +171,13 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
 
             HudCard(Modifier.fillMaxWidth(), accent = Neon.Magenta) {
+                SectionLabel("NAMA PAPARAN", Neon.Magenta)
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = userName, onValueChange = { userName = it }, singleLine = true,
+                    label = { Text("Nama untuk sapaan di Ringkasan") }, colors = neonFieldColors(), modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(12.dp))
                 SectionLabel("BAHASA PENJELASAN KOMEN", Neon.Magenta)
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
