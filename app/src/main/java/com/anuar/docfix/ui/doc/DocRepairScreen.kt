@@ -1,6 +1,7 @@
 package com.anuar.docfix.ui.doc
 
 import android.annotation.SuppressLint
+import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -125,6 +126,32 @@ fun DocRepairScreen(onBack: () -> Unit, onSettings: () -> Unit, vm: DocViewModel
     val msg = vm.message
     LaunchedEffect(msg) {
         if (msg != null) { snackbar.showSnackbar(msg); vm.message = null }
+    }
+
+    var askRef by remember { mutableStateOf(false) }
+    LaunchedEffect(vm.doc) { if (vm.doc != null && vm.refDoc == null) askRef = true }
+    if (askRef && vm.refDoc == null) {
+        AlertDialog(
+            onDismissRequest = { askRef = false },
+            containerColor = Neon.PanelHi,
+            icon = { Icon(Icons.Filled.RateReview, null, tint = Neon.Magenta) },
+            title = { Text("Dokumen rujukan (Skrin 2)", fontFamily = Mono, color = Neon.Magenta, fontSize = 16.sp) },
+            text = {
+                Text(
+                    "Muat naik dokumen komen / rujukan yang menyenaraikan perkara untuk diperbetulkan (cth. borang DRCF). " +
+                        "Claude akan merujuk dokumen ini untuk membaiki dokumen di Skrin 1.",
+                    color = Neon.Text, fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { askRef = false; refLauncher.launch(arrayOf("*/*")) }) {
+                    Text("MUAT NAIK", color = Neon.Green, fontFamily = Mono)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { askRef = false }) { Text("NANTI", color = Neon.Dim, fontFamily = Mono) }
+            }
+        )
     }
 
     val d = vm.doc
@@ -315,7 +342,8 @@ private fun PaneFrame(
 @Composable
 private fun DocumentPane(vm: DocViewModel) {
     val d = vm.doc ?: return
-    var preview by remember(d) { mutableStateOf(d.type == DocType.DIAGRAM_IMAGE) }
+    val hasOriginal = d.previews.isNotEmpty() || d.type == DocType.DOCX
+    var preview by remember(d) { mutableStateOf(hasOriginal) }
     var editing by remember { mutableStateOf<DocBlock?>(null) }
     val listState = rememberLazyListState()
     val pendingByBlock = vm.comments.filter { it.status == CommentStatus.PENDING }.groupBy { it.blockId }
@@ -336,7 +364,7 @@ private fun DocumentPane(vm: DocViewModel) {
         "${vm.blocks.size} blok · $changed diubah · tekan blok untuk edit",
         Neon.Cyan,
         trailing = {
-            if (d.previews.isNotEmpty()) {
+            if (hasOriginal) {
                 NeonChip("TEKS", !preview) { preview = false }
                 Spacer(Modifier.width(4.dp))
                 NeonChip("ASAL", preview) { preview = true }
@@ -344,6 +372,7 @@ private fun DocumentPane(vm: DocViewModel) {
         }
     ) {
         when {
+            preview && d.type == DocType.DOCX -> DocxOriginalView(d.bytes)
             preview -> LazyColumn(
                 Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -462,7 +491,8 @@ private fun EditBlockDialog(block: DocBlock, onDismiss: () -> Unit, onSave: (Str
 // ============================================================ SKRIN 2 · DOKUMEN KOMEN + PEMBETULAN
 @Composable
 private fun CommentPane(vm: DocViewModel, onOpenRef: () -> Unit) {
-    var tab by remember { mutableIntStateOf(0) } // 0 = pembetulan, 1 = dokumen komen
+    var tab by remember(vm.refDoc) { mutableIntStateOf(if (vm.comments.isEmpty()) 1 else 0) } // 0 = pembetulan, 1 = dokumen komen
+    LaunchedEffect(vm.comments.size) { if (vm.comments.isNotEmpty()) tab = 0 }
     var statusFilter by remember { mutableIntStateOf(0) }
     var catFilter by remember { mutableStateOf<String?>(null) }
     val ref = vm.refDoc
@@ -577,13 +607,18 @@ private fun RefEmptyState(onOpenRef: () -> Unit) {
 
 @Composable
 private fun RefDocView(ref: com.anuar.docfix.doc.LoadedDoc) {
-    var preview by remember(ref) { mutableStateOf(ref.previews.isNotEmpty()) }
+    val hasOriginal = ref.previews.isNotEmpty() || ref.type == DocType.DOCX
+    var preview by remember(ref) { mutableStateOf(hasOriginal) }
     Column(Modifier.fillMaxSize()) {
-        if (ref.previews.isNotEmpty() && ref.blocks.isNotEmpty()) {
+        if (hasOriginal && ref.blocks.isNotEmpty()) {
             Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 NeonChip("HALAMAN", preview, Neon.Magenta) { preview = true }
                 NeonChip("TEKS", !preview, Neon.Magenta) { preview = false }
             }
+        }
+        if (preview && ref.type == DocType.DOCX) {
+            DocxOriginalView(ref.bytes)
+            return@Column
         }
         LazyColumn(
             Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp),
@@ -936,6 +971,50 @@ private fun diffHighlight(orig: String, now: String): AnnotatedString = buildAnn
     while (s < orig.length - p && s < now.length - p && orig[orig.length - 1 - s] == now[now.length - 1 - s]) s++
     val end = now.length - s
     if (end > p) addStyle(SpanStyle(background = Neon.Green.copy(alpha = 0.28f), color = Neon.Green), p, end)
+}
+
+// ============================================================ PAPARAN ASAL DOCX
+private class DocxBridge(private val b64: String) {
+    @JavascriptInterface
+    fun data(): String = b64
+}
+
+/** Papar fail Word (.docx) seperti dokumen asal — teks, jadual & gambar — menggunakan mammoth.js. */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun DocxOriginalView(bytes: ByteArray) {
+    val b64 = remember(bytes) { android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP) }
+    val html = """<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body{margin:0;background:#e8efe9;font-family:Calibri,Arial,sans-serif}
+#page{background:#fff;margin:10px;padding:22px 20px;box-shadow:0 1px 4px rgba(0,0,0,.25);color:#111;font-size:13px;line-height:1.45}
+table{border-collapse:collapse;width:100%;margin:8px 0}td,th{border:1px solid #999;padding:4px 6px;vertical-align:top}
+img{max-width:100%;height:auto}h1{font-size:20px}h2{font-size:17px}h3{font-size:15px}
+#msg{color:#555;padding:20px;font-size:13px}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script></head>
+<body><div id="msg">Memaparkan dokumen asal…</div><div id="page" style="display:none"></div>
+<script>
+try{
+ var b=atob(DocFix.data());var u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);
+ mammoth.convertToHtml({arrayBuffer:u.buffer}).then(function(r){
+  var p=document.getElementById('page');p.innerHTML=r.value;p.style.display='block';document.getElementById('msg').style.display='none';
+ }).catch(function(e){document.getElementById('msg').textContent='Gagal papar: '+e;});
+}catch(e){document.getElementById('msg').textContent='Paparan asal perlukan internet (mammoth.js). Guna tab TEKS. '+e;}
+</script></body></html>"""
+    AndroidView(
+        factory = { c ->
+            WebView(c).apply {
+                settings.javaScriptEnabled = true
+                settings.builtInZoomControls = true
+                settings.displayZoomControls = false
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                addJavascriptInterface(DocxBridge(b64), "DocFix")
+                loadDataWithBaseURL("https://cdnjs.cloudflare.com/", html, "text/html", "UTF-8", null)
+            }
+        },
+        modifier = Modifier.fillMaxSize()
+    )
 }
 
 // ============================================================ MERMAID
