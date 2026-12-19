@@ -32,6 +32,7 @@ class ResultActivity : AppCompatActivity() {
     private val dir by lazy { File(filesDir, "updates").apply { mkdirs() } }
     @Volatile private var tickets = JSONObject()
     @Volatile private var isMaster = false
+    @Volatile private var closeReq = JSONObject()
     @Volatile private var updates = JSONObject()
     private var sess: JSONObject? = null
 
@@ -179,6 +180,7 @@ class ResultActivity : AppCompatActivity() {
                 .put("isdImg", r.optJSONArray("isdImg") ?: JSONArray())
                 .put("rMs", r.optLong("rMs").takeIf { it > 0 } ?: (r.optJSONObject("detail")?.optLong("respMs") ?: 0L))
                 .put("cMs", r.optLong("cMs"))
+                .put("cr", closeReq.optJSONObject(id) ?: JSONObject.NULL)
                 .put("ups", mini))
         }
         return data
@@ -218,6 +220,7 @@ class ResultActivity : AppCompatActivity() {
             val (t, _, online) = Cloud.getJson(this, Cloud.TICKETS)
             tickets = t ?: if (Auth.isRootOrA(sess)) Dataset.ticketsDoc(Store.load(this)) else JSONObject()
             updates = Cloud.getJson(this, Cloud.UPDATES).first ?: JSONObject()
+            closeReq = Cloud.getJson(this, Cloud.CLOSEREQ).first ?: JSONObject()
             val users = if (Auth.isRootOrA(sess)) Auth.listUsers(this) else JSONArray()
             val notices = try { Notices.list(this) } catch (_: Exception) { JSONArray() }
             isMaster = Auth.isMaster(this)
@@ -412,8 +415,10 @@ class ResultActivity : AppCompatActivity() {
                         if (r != "OK") throw Exception((if (isDoc) "Fail" else "Gambar") + " gagal dihantar ke Box ($r)")
                         names.put(nm)
                     }
+                    // Admin-B & pengguna negeri: tarikh sentiasa hari ini (tidak boleh ditukar)
+                    val dt = if (Auth.isRootOrA(s)) date else SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
                     val entry = JSONObject().put("u", s.optString("phone")).put("n", s.optString("name"))
-                        .put("date", date).put("note", note).put("status", finalStatus)
+                        .put("date", dt).put("note", note).put("status", finalStatus)
                         .put("images", names).put("saved", System.currentTimeMillis())
                     updates = Cloud.mutate(this@ResultActivity, Cloud.UPDATES) { d ->
                         val a = d.optJSONArray(id) ?: JSONArray().also { d.put(id, it) }
@@ -425,6 +430,61 @@ class ResultActivity : AppCompatActivity() {
                 } catch (e: Exception) {
                     js("onSaveErr(${JSONObject.quote(e.message ?: "ralat")})")
                 }
+            }.start()
+        }
+        /** Admin-B / pengguna negeri: mohon CLOSE tiket (diluluskan oleh Root / Admin-A). */
+        @JavascriptInterface fun requestClose(id: String, note: String) {
+            Thread {
+                try {
+                    val s = sess ?: throw Exception("Sesi tamat")
+                    if (Auth.isRootOrA(s)) throw Exception("Root / Admin-A boleh terus tukar status")
+                    if (!visible(id)) throw Exception("Tiket di luar skop anda")
+                    if (note.isBlank()) throw Exception("Catatan kosong")
+                    val now = System.currentTimeMillis()
+                    var err: String? = null
+                    closeReq = Cloud.mutate(this@ResultActivity, Cloud.CLOSEREQ) { d ->
+                        if (d.optJSONObject(id)?.optString("st") == "PENDING") { err = "Permohonan sudah dihantar"; return@mutate }
+                        d.put(id, JSONObject().put("by", s.optString("phone")).put("n", s.optString("name")).put("time", now)
+                            .put("note", note.trim()).put("st", "PENDING"))
+                    }
+                    if (err != null) throw Exception(err)
+                    val cur = updates.optJSONArray(id)?.let { a -> if (a.length() > 0) a.getJSONObject(a.length() - 1).optString("status") else null }?.ifBlank { null } ?: "OPEN"
+                    updates = Cloud.mutate(this@ResultActivity, Cloud.UPDATES) { d ->
+                        (d.optJSONArray(id) ?: JSONArray().also { d.put(id, it) }).put(JSONObject().put("u", s.optString("phone")).put("n", s.optString("name"))
+                            .put("date", SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())).put("note", "📨 Mohon CLOSE tiket: " + note.trim())
+                            .put("status", cur).put("images", JSONArray()).put("saved", now).put("closeReq", true))
+                    }
+                    js("onCloseReq(${safe(buildData())},${JSONObject.quote("Permohonan CLOSE dihantar kepada Root / Admin-A")})")
+                    Dataset.saveAll(this@ResultActivity, tickets, updates)
+                } catch (e: Exception) { js("onCloseReq(${safe(buildData())},${JSONObject.quote("Gagal: " + (e.message ?: "ralat"))})") }
+            }.start()
+        }
+        /** Root / Admin-A: luluskan (status CLOSE) atau tolak permohonan CLOSE. */
+        @JavascriptInterface fun decideClose(id: String, accept: String, reason: String) {
+            Thread {
+                try {
+                    val s = sess ?: throw Exception("Sesi tamat")
+                    if (!Auth.isRootOrA(s)) throw Exception("Hanya Root / Admin-A")
+                    val ok = accept == "1"
+                    if (!ok && reason.isBlank()) throw Exception("Nyatakan sebab ditolak")
+                    val now = System.currentTimeMillis()
+                    var err: String? = null
+                    closeReq = Cloud.mutate(this@ResultActivity, Cloud.CLOSEREQ) { d ->
+                        val r = d.optJSONObject(id) ?: run { err = "Permohonan tiada"; return@mutate }
+                        if (r.optString("st") != "PENDING") { err = "Permohonan sudah diproses"; return@mutate }
+                        r.put("st", if (ok) "APPROVED" else "REJECTED").put("dBy", s.optString("name")).put("dAt", now).put("reason", reason.trim())
+                    }
+                    if (err != null) throw Exception(err)
+                    val cur = updates.optJSONArray(id)?.let { a -> if (a.length() > 0) a.getJSONObject(a.length() - 1).optString("status") else null }?.ifBlank { null } ?: "OPEN"
+                    updates = Cloud.mutate(this@ResultActivity, Cloud.UPDATES) { d ->
+                        (d.optJSONArray(id) ?: JSONArray().also { d.put(id, it) }).put(JSONObject().put("u", s.optString("phone")).put("n", s.optString("name"))
+                            .put("date", SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()))
+                            .put("note", if (ok) "✅ Permohonan CLOSE diluluskan" + (if (reason.isNotBlank()) ": ${reason.trim()}" else "") else "✖ Permohonan CLOSE ditolak: ${reason.trim()}")
+                            .put("status", if (ok) "CLOSE" else cur).put("images", JSONArray()).put("saved", now))
+                    }
+                    js("onCloseReq(${safe(buildData())},${JSONObject.quote(if (ok) "Diluluskan — tiket #$id CLOSE" else "Permohonan ditolak")})")
+                    Dataset.saveAll(this@ResultActivity, tickets, updates)
+                } catch (e: Exception) { js("onCloseReq(${safe(buildData())},${JSONObject.quote("Gagal: " + (e.message ?: "ralat"))})") }
             }.start()
         }
         /** Padam satu update (Root/Admin-A: semua; pengguna lain: update sendiri sahaja). */
@@ -467,7 +527,8 @@ class ResultActivity : AppCompatActivity() {
                         for (i in 0 until a.length()) if (a.getJSONObject(i).optLong("saved") == k) { u = a.getJSONObject(i); break }
                         val e = u ?: run { err = "Update tiada"; return@mutate }
                         if (!Auth.isRootOrA(s) && e.optString("u") != s.optString("phone")) { err = "Hanya boleh edit update sendiri"; return@mutate }
-                        e.put("date", date).put("note", note).put("edited", System.currentTimeMillis()).put("editedBy", s.optString("name"))
+                        if (Auth.isRootOrA(s)) e.put("date", date)
+                        e.put("note", note).put("edited", System.currentTimeMillis()).put("editedBy", s.optString("name"))
                         if (Auth.isRootOrA(s)) e.put("status", if (status == "CLOSE") "CLOSE" else "OPEN")
                     }
                     if (err != null) throw Exception(err)
@@ -537,7 +598,16 @@ class ResultActivity : AppCompatActivity() {
     private val pollH = android.os.Handler(android.os.Looper.getMainLooper())
     private val poll = object : Runnable {
         override fun run() {
-            Thread { try { val l = Notices.list(this@ResultActivity); js("onNoticePoll(${safe(l)})") } catch (_: Exception) { } }.start()
+            Thread { try { val l = Notices.list(this@ResultActivity); js("onNoticePoll(${safe(l)})") } catch (_: Exception) { }
+                // Root / Admin-A: semak permohonan CLOSE baharu (butang Accept Ticket berkelip)
+                if (Auth.isRootOrA(sess)) try {
+                    val cr = Cloud.getJson(this@ResultActivity, Cloud.CLOSEREQ).first ?: JSONObject()
+                    if (cr.toString() != closeReq.toString()) {
+                        closeReq = cr; updates = Cloud.getJson(this@ResultActivity, Cloud.UPDATES).first ?: updates
+                        js("onCrPoll(${safe(buildData())})")
+                    }
+                } catch (_: Exception) { }
+            }.start()
             pollH.postDelayed(this, 60_000)
         }
     }

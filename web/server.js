@@ -18,8 +18,9 @@ const SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('he
 const SESSION_HOURS = +(process.env.SESSION_HOURS || 12);
 const BASE = (process.env.BASE_PATH || '').replace(/\/$/, '');   // cth. "/isd" jika di belakang proxy portal
 const PUB = path.join(__dirname, 'public');
+process.env.TZ = process.env.TZ || 'Asia/Kuala_Lumpur';   // tarikh & masa ikut waktu Malaysia
 
-const F = { USERS: 'ISD_DB_users.json', TICKETS: 'ISD_DB_tickets.json', UPDATES: 'ISD_DB_updates.json', NOTICES: 'ISD_DB_notices.json', GEO: 'ISD_DB_geo.json' };
+const F = { USERS: 'ISD_DB_users.json', TICKETS: 'ISD_DB_tickets.json', UPDATES: 'ISD_DB_updates.json', NOTICES: 'ISD_DB_notices.json', GEO: 'ISD_DB_geo.json', CLOSEREQ: 'ISD_DB_closereq.json' };
 const BOX_CSV = 'ISD_Data.csv';
 
 /* ------------------------------------------------------------------ Box WebDAV */
@@ -164,7 +165,7 @@ function visible(s, tickets, id) {
   const r = ((tickets || {}).records || {})[id]; if (!r) return false;
   return canSee(s, r.negeri || '', r.daerah || '', col(r.cols, 'SUBJECT'));
 }
-function buildData(s, tickets, updates) {
+function buildData(s, tickets, updates, cr = {}) {
   const ids = k => (tickets[k] || []).map(String);
   const pend = new Set(ids('cur_pending')), over = new Set(ids('cur_overdue'));
   const all = new Set([...ids('cur_pending'), ...ids('cur_overdue')]);
@@ -184,7 +185,7 @@ function buildData(s, tickets, updates) {
       o: over.has(id) || ((detail.dueMs || 0) > 0 && detail.dueMs < Date.now()),
       ws: (last && last.status) || 'OPEN',
       unread: !!r.unread, first: r.first || 0, ackAt: r.ackAt || 0,
-      isdImg: r.isdImg || [], rMs: r.rMs > 0 ? r.rMs : ((r.detail || {}).respMs || 0), cMs: r.cMs || 0,
+      cr: cr[id] || null, isdImg: r.isdImg || [], rMs: r.rMs > 0 ? r.rMs : ((r.detail || {}).respMs || 0), cMs: r.cMs || 0,
       ups: ups.map(u => ({ n: u.n || '', s: u.status || 'OPEN', t: u.saved || 0, d: u.date || '' })),
     });
   }
@@ -207,14 +208,17 @@ function meta(s, tickets) {
   const scope = (r === 'ROOT' || r === 'ADMIN_A') ? 'Semua negeri'
     : r === 'ADMIN_B' ? `Zon ${s.zone} • ` + (states(s) || []).join(', ')
     : (states(s) || []).join(', ') + (districts(s).length ? ' • ' + districts(s).join(', ') : '');
-  const last = tickets.lastSync || 0; const d = new Date();
+  const last = tickets.lastSync || 0;
   return {
-    last: last ? fmtDT(last) : '-', note: '', today: d.toISOString().slice(0, 10), name: s.name, phone: s.phone,
+    last: last ? fmtDT(last) : '-', note: '', today: today(), name: s.name, phone: s.phone,
     role: r, roleName: ROLES[r] || r, admin: isRootOrA(s), root: isRoot(s), master: !!s._master, scope,
     states: states(s) || ['Perak', 'Putrajaya', 'Melaka', 'Negeri Sembilan', 'Lain-lain'], roles: ROLES, targets: TARGETS,
     tab: '', theme: 'glass', online: true, web: true,
   };
 }
+
+async function crDoc() { return (await getJson(F.CLOSEREQ)).obj || {}; }
+const today = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 
 /* ------------------------------------------------------------------ Notifikasi (port dari Notices.kt) */
 function forMe(s, n) {
@@ -332,7 +336,7 @@ const routes = {
 const auth = {
   'POST /api/init': async (s) => {
     const tickets = (await getJson(F.TICKETS)).obj || {}; const updates = (await getJson(F.UPDATES)).obj || {};
-    return { data: buildData(s, tickets, updates), meta: meta(s, tickets), users: isRootOrA(s) ? await listUsers() : [], notices: await listNotices(s), updates: scopedUpdates(s, tickets, updates) };
+    return { data: buildData(s, tickets, updates, await crDoc()), meta: meta(s, tickets), users: isRootOrA(s) ? await listUsers() : [], notices: await listNotices(s), updates: scopedUpdates(s, tickets, updates) };
   },
   'POST /api/notices': async (s) => ({ notices: await listNotices(s) }),
   'POST /api/update/save': async (s, b) => {
@@ -351,10 +355,10 @@ const auth = {
       if (r.code < 200 || r.code >= 300) throw new Error(`${f.doc ? 'Fail' : 'Gambar'} gagal dihantar ke Box (HTTP ${r.code})`);
       names.push(nm);
     }
-    const entry = { u: s.phone, n: s.name, date: String(b.date || ''), note: String(b.note || ''), status, images: names, saved: Date.now(), via: 'web' };
+    const entry = { u: s.phone, n: s.name, date: isRootOrA(s) ? String(b.date || '') : today(), note: String(b.note || ''), status, images: names, saved: Date.now(), via: 'web' };
     const updates = await mutate(F.UPDATES, d => { (d[id] = d[id] || []).push(entry); });
     pushCsv();
-    return { id, ups: updatesJson(s, updates, id), data: buildData(s, tickets, updates), updates: scopedUpdates(s, tickets, updates) };
+    return { id, ups: updatesJson(s, updates, id), data: buildData(s, tickets, updates, await crDoc()), updates: scopedUpdates(s, tickets, updates) };
   },
   'POST /api/update/delete': async (s, b) => {
     const id = String(b.id), k = +b.key; let err = null;
@@ -367,20 +371,61 @@ const auth = {
     if (err) throw new Error(err);
     pushCsv();
     const tickets = (await getJson(F.TICKETS, 30000)).obj || {};
-    return { id, ups: updatesJson(s, updates, id), data: buildData(s, tickets, updates), updates: scopedUpdates(s, tickets, updates), msg: 'Update dipadam' };
+    return { id, ups: updatesJson(s, updates, id), data: buildData(s, tickets, updates, await crDoc()), updates: scopedUpdates(s, tickets, updates), msg: 'Update dipadam' };
   },
   'POST /api/update/edit': async (s, b) => {
     const id = String(b.id), k = +b.key; let err = null;
     const updates = await mutate(F.UPDATES, d => {
       const e = (d[id] || []).find(u => +u.saved === k); if (!e) { err = 'Update tiada'; return false; }
       if (!isRootOrA(s) && e.u !== s.phone) { err = 'Hanya boleh edit update sendiri'; return false; }
-      e.date = String(b.date || ''); e.note = String(b.note || ''); e.edited = Date.now(); e.editedBy = s.name;
+      if (isRootOrA(s)) e.date = String(b.date || ''); e.note = String(b.note || ''); e.edited = Date.now(); e.editedBy = s.name;
       if (isRootOrA(s)) e.status = b.status === 'CLOSE' ? 'CLOSE' : 'OPEN';
     });
     if (err) throw new Error(err);
     pushCsv();
     const tickets = (await getJson(F.TICKETS, 30000)).obj || {};
-    return { id, ups: updatesJson(s, updates, id), data: buildData(s, tickets, updates), updates: scopedUpdates(s, tickets, updates), msg: 'Update dikemas kini' };
+    return { id, ups: updatesJson(s, updates, id), data: buildData(s, tickets, updates, await crDoc()), updates: scopedUpdates(s, tickets, updates), msg: 'Update dikemas kini' };
+  },
+  /** Admin-B / pengguna negeri: mohon CLOSE tiket. */
+  'POST /api/close/request': async (s, b) => {
+    const id = String(b.id || ''), note = String(b.note || '').trim();
+    if (isRootOrA(s)) throw new Error('Root / Admin-A boleh terus tukar status');
+    const tickets = (await getJson(F.TICKETS, 30000)).obj || {};
+    if (!visible(s, tickets, id)) throw new Error('Tiket di luar skop anda');
+    if (!note) throw new Error('Catatan kosong');
+    const now = Date.now(); let err = null;
+    await mutate(F.CLOSEREQ, d => { if (d[id] && d[id].st === 'PENDING') { err = 'Permohonan sudah dihantar'; return false; }
+      d[id] = { by: s.phone, n: s.name, time: now, note, st: 'PENDING' }; });
+    if (err) throw new Error(err);
+    const updates = await mutate(F.UPDATES, d => { const a = d[id] = d[id] || []; const cur = (a[a.length - 1] || {}).status || 'OPEN';
+      a.push({ u: s.phone, n: s.name, date: today(), note: '📨 Mohon CLOSE tiket: ' + note, status: cur, images: [], saved: now, closeReq: true, via: 'web' }); });
+    pushCsv();
+    return { data: buildData(s, tickets, updates, await crDoc()), updates: scopedUpdates(s, tickets, updates), msg: 'Permohonan CLOSE dihantar kepada Root / Admin-A' };
+  },
+  /** Root / Admin-A: luluskan (CLOSE) atau tolak permohonan. */
+  'POST /api/close/decide': async (s, b) => {
+    if (!isRootOrA(s)) throw new Error('Hanya Root / Admin-A');
+    const id = String(b.id || ''), ok = String(b.accept) === '1', reason = String(b.reason || '').trim();
+    if (!ok && !reason) throw new Error('Nyatakan sebab ditolak');
+    const now = Date.now(); let err = null;
+    await mutate(F.CLOSEREQ, d => { const r = d[id]; if (!r) { err = 'Permohonan tiada'; return false; }
+      if (r.st !== 'PENDING') { err = 'Permohonan sudah diproses'; return false; }
+      Object.assign(r, { st: ok ? 'APPROVED' : 'REJECTED', dBy: s.name, dAt: now, reason }); });
+    if (err) throw new Error(err);
+    const updates = await mutate(F.UPDATES, d => { const a = d[id] = d[id] || []; const cur = (a[a.length - 1] || {}).status || 'OPEN';
+      a.push({ u: s.phone, n: s.name, date: today(), note: ok ? '✅ Permohonan CLOSE diluluskan' + (reason ? ': ' + reason : '') : '✖ Permohonan CLOSE ditolak: ' + reason,
+        status: ok ? 'CLOSE' : cur, images: [], saved: now, via: 'web' }); });
+    pushCsv();
+    const tickets = (await getJson(F.TICKETS, 30000)).obj || {};
+    return { data: buildData(s, tickets, updates, await crDoc()), updates: scopedUpdates(s, tickets, updates), msg: ok ? `Diluluskan — tiket #${id} CLOSE` : 'Permohonan ditolak' };
+  },
+  /** Root / Admin-A: tinjau permohonan CLOSE baharu. */
+  'POST /api/crpoll': async (s, b) => {
+    if (!isRootOrA(s)) return {};
+    const cr = await crDoc(); const sig = crypto.createHash('md5').update(JSON.stringify(cr)).digest('hex');
+    if (sig === b.sig) return { sig };
+    const tickets = (await getJson(F.TICKETS, 30000)).obj || {}, updates = (await getJson(F.UPDATES)).obj || {};
+    return { sig, data: buildData(s, tickets, updates, cr), updates: scopedUpdates(s, tickets, updates) };
   },
   'POST /api/user/action': async (s, a) => {
     if (!isRootOrA(s)) throw new Error('Tiada kebenaran');

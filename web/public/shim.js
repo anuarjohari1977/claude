@@ -126,6 +126,14 @@
       try { const j = await api('/api/update/edit', { id, key, date, note, status }); if (j.err) return onSaveErr(j.err); setAll(j); onSaved(id, j.ups, j.data, j.msg); }
       catch (e) { onSaveErr(e.message); }
     },
+    async requestClose(id, note) {
+      try { const j = await api('/api/close/request', { id, note }); if (j.err) { onCloseReq(DATA, 'Gagal: ' + j.err); return; } setAll(j); onCloseReq(j.data, j.msg); }
+      catch (e) { onCloseReq(DATA, 'Gagal: ' + e.message); }
+    },
+    async decideClose(id, accept, reason) {
+      try { const j = await api('/api/close/decide', { id, accept, reason }); if (j.err) { onCloseReq(DATA, 'Gagal: ' + j.err); return; } setAll(j); onCloseReq(j.data, j.msg); }
+      catch (e) { onCloseReq(DATA, 'Gagal: ' + e.message); }
+    },
     reportPdf(spec) { printSpec(spec); },
     pdf(spec) { printSpec(spec); },
     exportCsv() { location.href = B + '/csv'; },
@@ -158,6 +166,11 @@
       init(j.data, j.meta, j.users, j.notices);
     } catch (e) { toast('Gagal muat data: ' + e.message); }
   }
+  // Root / Admin-A: tinjau permohonan CLOSE setiap 30 saat (butang Accept Ticket berkelip)
+  let crSig = '';
+  setInterval(async () => { try { if (typeof META === 'undefined' || !META.admin) return;
+    const j = await api('/api/crpoll', { sig: crSig }); if (!j.sig) return; const first = !crSig; crSig = j.sig;
+    if (j.data && !first) { setAll(j); onCrPoll(j.data); } } catch (e) {} }, 30000);
   // tinjau notifikasi setiap minit
   setInterval(async () => { try { const j = await api('/api/notices'); if (j.notices) onNoticePoll(j.notices); } catch (e) {} }, 60000);
   window.addEventListener('load', boot);

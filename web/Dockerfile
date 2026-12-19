@@ -5,7 +5,7 @@ COPY web/server.js web/package.json ./
 COPY web/public ./public
 # UI yang sama seperti app Android
 COPY app/src/main/assets/hub.html ./public/hub.html
-ENV NODE_ENV=production PORT=8080
+ENV NODE_ENV=production PORT=8080 TZ=Asia/Kuala_Lumpur
 EXPOSE 8080
 USER node
 HEALTHCHECK --interval=60s --timeout=5s CMD wget -qO- http://127.0.0.1:8080/health || exit 1

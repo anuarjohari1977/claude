@@ -435,6 +435,23 @@ body.light .sv.rbt{color:#5a4a2a;border-color:#c9a85c}
 .vbt{padding:7px 14px;border-radius:20px;border:1px solid rgba(255,255,255,.18);font-size:13px;font-weight:600;cursor:pointer;opacity:.75}
 .vbt.on{background:#e2392d;border-color:#e2392d;color:#fff;opacity:1;box-shadow:0 4px 14px rgba(226,57,45,.35)}
 body.light .vbt{border-color:#cdbf9f}body.light .vbt.on{color:#fff}
+.accbt{margin-left:auto;padding:8px 16px;border-radius:20px;background:#1f7a3d;color:#fff;font-weight:700;font-size:13px;cursor:pointer;box-shadow:0 4px 14px rgba(31,122,61,.35);white-space:nowrap}
+.accbt b{background:#fff;color:#c62828;border-radius:10px;padding:1px 7px;margin-left:4px}
+.accbt.blink{background:#e2392d;animation:accb 1s ease-in-out infinite}
+@keyframes accb{0%,100%{box-shadow:0 0 0 0 rgba(226,57,45,.9);filter:brightness(1)}50%{box-shadow:0 0 0 10px rgba(226,57,45,0);filter:brightness(1.35)}}
+.uph{display:flex;align-items:center;flex-wrap:wrap;gap:8px}#crbox{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.crq{padding:8px 14px;border-radius:12px;font-size:13px;font-weight:700}.crq.go{background:#1f7a3d;color:#fff;cursor:pointer}.crq.wait{background:rgba(240,168,48,.18);color:#f0a830}.crq.rej{background:rgba(255,77,61,.15);color:#ff6b5d;font-weight:600}
+.crp{margin:10px 14px;padding:12px;border:1px dashed rgba(255,255,255,.25);border-radius:12px}.crp textarea,.crc textarea{width:100%;min-height:64px;margin:8px 0;box-sizing:border-box;border-radius:10px;padding:8px;background:rgba(0,0,0,.25);color:inherit;border:1px solid rgba(255,255,255,.15);font:inherit}
+.crb{display:flex;gap:8px;flex-wrap:wrap}.crb span{padding:8px 14px;border-radius:10px;background:rgba(255,255,255,.1);cursor:pointer;font-size:13px;font-weight:600}.crb .ok{background:#1f7a3d;color:#fff}.crb .no{background:#c62828;color:#fff}
+.crhd{padding:12px 14px 6px;font-size:14px;opacity:.9}.crhd b{font-size:20px;color:#ff6b5d}
+.crc{margin:10px 12px;padding:14px;border-radius:16px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-left:4px solid #e2392d}
+.crt{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.crt .cid{font-weight:800;color:#ff6b5d;font-size:17px}.crtime{margin-left:auto;font-size:12px;opacity:.7}
+.crs{font-weight:700;margin-top:6px}.crm{font-size:12px;opacity:.8;margin:4px 0}.crisu{font-size:13px;margin:4px 0 8px}
+.crreq{background:rgba(31,122,61,.15);border-radius:10px;padding:8px 10px;font-size:13px;margin:6px 0}.crreq div{margin-top:4px;white-space:pre-wrap}
+.crup{margin:8px 0}.cru{padding:8px 0;border-top:1px dashed rgba(255,255,255,.12);font-size:13px}.cru div{white-space:pre-wrap}
+.crim{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.crim img{width:84px;height:84px;object-fit:cover;border-radius:8px;cursor:pointer;background:#333}.crim .fc{font-size:12px;padding:6px 8px;background:rgba(255,255,255,.08);border-radius:8px;cursor:pointer}
+.crhist{margin:6px 14px;font-size:13px;opacity:.9}.crhist .ok{color:#2ecc55}.crhist .no{color:#ff5d4d}.crwait{padding:10px;opacity:.8}
+body.light .crc,body.light .crp{background:#fffaf0;border-color:#e3d6b8}body.light .crb span{background:#efe6d2}
 </style></head><body>
 <div class="scrim" onclick="document.body.classList.remove('drawer')"></div>
 <aside id="side"></aside>
@@ -461,6 +478,7 @@ body.light .vbt{border-color:#cdbf9f}body.light .vbt.on{color:#fff}
 <div class="view" id="v_u"></div>
 <div class="view" id="v_n"></div>
 <div class="view" id="v_m"></div>
+<div class="view" id="v_r"></div>
 
 <div id="upv" onclick="if(event.target.id=='upv')closeM('upv')"><div class="mbox" id="upvb"></div></div>
 <div id="topbtn" onclick="toMenu()">⬆ Menu</div>
@@ -532,10 +550,11 @@ function init(d,m,u,n){
  if(META.tab=='notice'){META.tab='';show('n')} else { show(view); setTimeout(noticePopup,600) }
 }
 function show(v){view=v;document.querySelectorAll('.nv').forEach(x=>x.classList.toggle('on',x.dataset.v==v));
- ['t','a','u','n','m'].forEach(x=>el('v_'+x).classList.toggle('on',x==v));
+ if(v=='r'&&!META.admin) v='t';
+ ['t','a','u','n','m','r'].forEach(x=>el('v_'+x).classList.toggle('on',x==v));
  ANIM=true;
  if(v=='m'){ if(META.root) mapView(); }
- if(v=='a'&&!META.master) v='t'; if(v=='t')render(); if(v=='a')analysis(); if(v=='u')users(); if(v=='n')notices(); window.scrollTo(0,0)
+ if(v=='a'&&!META.master) v='t'; if(v=='t')render(); if(v=='a')analysis(); if(v=='u')users(); if(v=='n')notices(); if(v=='r')closeReqs(); window.scrollTo(0,0)
  setTitle(v); moveInd(); animateView(v)}
 
 // ---------------- TIKET ----------------
@@ -604,7 +623,52 @@ function render(){
 let VMODE=(function(){try{return localStorage.getItem('vmode')||'kan'}catch(e){return 'kan'}})();
 function setVMode(m){VMODE=m; try{localStorage.setItem('vmode',m)}catch(e){} drawVMode(); render()}
 function drawVMode(){const v=el('vmode'); if(!v) return;
- v.innerHTML='<span class="vlb">Paparan:</span><div class="vbt'+(VMODE=='kan'?' on':'')+'" onclick="setVMode(\'kan\')">▦ 3 Lajur</div><div class="vbt'+(VMODE=='list'?' on':'')+'" onclick="setVMode(\'list\')">☰ Senarai</div>'}
+ v.innerHTML='<span class="vlb">Paparan:</span><div class="vbt'+(VMODE=='kan'?' on':'')+'" onclick="setVMode(\'kan\')">▦ 3 Lajur</div><div class="vbt'+(VMODE=='list'?' on':'')+'" onclick="setVMode(\'list\')">☰ Senarai</div>'+
+ (META.admin?(n=>'<div class="accbt'+(n?' blink':'')+'" onclick="show(\'r\')">✅ Accept Ticket'+(n?' <b>'+n+'</b>':'')+'</div>')(crPending().length):'')}
+
+// ---------------- PERMOHONAN TUTUP TIKET (Request Close) ----------------
+function crPending(){return DATA.filter(d=>d.cr&&d.cr.st=='PENDING').sort((a,b)=>(a.cr.time||0)-(b.cr.time||0))}
+function crBtn(d){ if(META.admin||d.ws=='CLOSE') return '';
+ const c=d.cr||{};
+ if(c.st=='PENDING') return '<span class="crq wait">⏳ Permohonan CLOSE dihantar • '+esc(fmtDT(c.time))+'</span>';
+ return (c.st=='REJECTED'?'<span class="crq rej" title="'+esc(c.reason||'')+'">✖ Ditolak'+(c.reason?': '+esc(c.reason):'')+'</span>':'')+
+  '<span class="crq go" onclick="crOpen()">🔒 Request Close Ticket</span>'}
+function crOpen(){ el('crpan').innerHTML='<div class="crp"><b>Mohon CLOSE tiket #'+esc(curId)+'</b><div class="us">Permohonan akan dihantar kepada Root / Admin-A untuk kelulusan.</div>'+
+ '<textarea id="crnote" placeholder="Catatan kerja yang telah disiapkan (wajib)…"></textarea>'+
+ '<div class="crb"><span class="ok" onclick="crSend()">📨 Hantar Permohonan</span><span onclick="el(\'crpan\').innerHTML=\'\'">Batal</span></div></div>';
+ el('crnote').focus() }
+function crSend(){ const n=gv('crnote'); if(!n){Android.msg('Tulis catatan kerja yang telah disiapkan');return}
+ el('crpan').innerHTML='<div class="crp">Menghantar…</div>'; Android.requestClose(curId,n) }
+function onCrPoll(data){ DATA=data; buildChrome(); drawVMode(); if(view=='r') closeReqs() }
+function onCloseReq(data,msg){ DATA=data; Android.msg(msg||'Disimpan'); if(el('crpan')) el('crpan').innerHTML='';
+ const d=DATA.find(x=>x.id==curId); if(d&&el('crbox')) el('crbox').innerHTML=crBtn(d);
+ if(d&&el('mws')) el('mws').innerHTML=wsb(d.ws);
+ if(curId&&el('ulist')) showUpdates(JSON.parse(Android.getUpdates(curId)));
+ buildChrome(); ANIM=false; if(view=='r') closeReqs(); else render() }
+function crDecide(id,ok){ const r=(el('crr_'+id)||{}).value||''; if(!ok&&!r.trim()){Android.msg('Nyatakan sebab permohonan ditolak');return}
+ const b=el('crc_'+id); if(b) b.innerHTML='<div class="crwait">Memproses…</div>'; Android.decideClose(id,ok?'1':'0',r.trim()) }
+function closeReqs(){ const P=crPending();
+ const hist=DATA.filter(d=>d.cr&&d.cr.st!='PENDING').sort((a,b)=>(b.cr.dAt||0)-(a.cr.dAt||0)).slice(0,20);
+ let h='<div class="crhd"><div><b>'+P.length+'</b> permohonan menunggu kelulusan</div></div>';
+ if(!P.length) h+='<div class="empty">Tiada permohonan CLOSE buat masa ini</div>';
+ const names=[];
+ h+=P.map(d=>{ const c=d.cols||{}, r=d.cr, ln=lateDays(d);
+  const ups=JSON.parse(Android.getUpdates(d.id)||'[]').slice(0,4);
+  ups.forEach(u=>(u.images||[]).forEach(n=>{if(isImg(n))names.push(n)}));
+  return '<div class="crc" id="crc_'+esc(d.id)+'"><div class="crt"><span class="cid">#'+esc(d.id)+'</span><span class="ntag" style="background:'+(CLR[st(d)]||'#888')+';color:#111;padding:2px 9px;border-radius:10px;font-size:12px;font-weight:700">'+esc(st(d))+'</span>'+
+   (ln>0?'<span class="tg o">'+ln+' hari lewat</span>':'')+'<span class="crtime">Dipohon '+esc(fmtDT(r.time))+'</span></div>'+
+   '<div class="crs">'+esc(d.sekolah||col(c,'SUBJECT'))+'</div><div class="us">'+esc(col(c,'SUBJECT'))+'</div>'+
+   '<div class="crm">📍 '+esc((d.daerah||'-')+', '+st(d))+' &nbsp; 👤 '+esc(col(c,'REQUESTER'))+' &nbsp; ⏰ Due: '+esc(col(c,'DUE'))+'</div>'+
+   '<div class="crisu">'+esc(d.isu||(d.detail||{}).description||'')+'</div>'+
+   '<div class="crreq"><b>📨 '+esc(r.n||'-')+'</b> mohon CLOSE:<div>'+esc(r.note||'-')+'</div></div>'+
+   '<div class="crup"><div class="lbl">Update terkini daripada pengguna</div>'+(ups.length?ups.map(u=>'<div class="cru"><div><b>'+esc(fmt(u.date))+'</b> • '+esc(u.n)+' <span class="tg '+(u.status=='CLOSE'?'c':'o')+'">'+esc(u.status)+'</span></div>'+
+     '<div>'+esc(u.note||'')+'</div>'+((u.images||[]).length?'<div class="crim">'+(u.images||[]).map(n=>isImg(n)?'<img data-n="'+esc(n)+'" src="'+(THUMBS[n]||'')+'" onclick="Android.viewImage(\''+esc(n)+'\')">':'<span class="fc" onclick="Android.viewImage(\''+esc(n)+'\')">'+fIco(n)+' '+esc(fLabel(n))+'</span>').join('')+'</div>':'')+'</div>').join(''):'<div class="us">Tiada update</div>')+'</div>'+
+   '<textarea id="crr_'+esc(d.id)+'" placeholder="Catatan / sebab (wajib jika tolak)"></textarea>'+
+   '<div class="crb"><span onclick="showModal(\''+esc(d.id)+'\')">👁 Butiran tiket</span><span class="ok" onclick="crDecide(\''+esc(d.id)+'\',true)">✔ Luluskan & CLOSE</span><span class="no" onclick="crDecide(\''+esc(d.id)+'\',false)">✖ Tolak</span></div></div>'}).join('');
+ if(hist.length) h+='<div class="crhd" style="margin-top:18px"><div>Keputusan terkini</div></div>'+hist.map(d=>'<div class="crhist"><span class="cid">#'+esc(d.id)+'</span> '+esc(d.sekolah||col(d.cols,'SUBJECT'))+
+   ' — <b class="'+(d.cr.st=='APPROVED'?'ok':'no')+'">'+(d.cr.st=='APPROVED'?'DILULUSKAN':'DITOLAK')+'</b> oleh '+esc(d.cr.dBy||'-')+' • '+esc(fmtDT(d.cr.dAt||0))+(d.cr.reason?' • '+esc(d.cr.reason):'')+'</div>').join('');
+ el('v_r').innerHTML=h;
+ if(names.length) Android.loadThumbs(JSON.stringify(names.filter(n=>!THUMBS[n]))) }
 function kv(k,v){return v?'<div class="kv"><div class="k">'+esc(k)+'</div><div class="v">'+esc(v)+'</div></div>':''}
 function fmt(iso){const p=(iso||'').split('-');return p.length==3?p[2]+'/'+p[1]+'/'+p[0]:iso}
 
@@ -671,10 +735,10 @@ function showModal(id){
  if(!(t&&t.v)) for(const k in c){ if(k.toUpperCase()!='ID') h+=kv(k,c[k]); }
  h+=isdView(d);
  h+='<div class="btns"><div class="btn b1" onclick="closeModal()">← Kembali</div>'+'</div>';
- h+='<div class="up"><div class="uph"><span class="upt">📝 NOTES / UPDATE</span><span id="ucount" class="us"></span></div><div class="upb">'+
+ h+='<div class="up"><div class="uph"><span class="upt">📝 NOTES / UPDATE</span><span id="ucount" class="us"></span><span id="crbox">'+crBtn(d)+'</span></div><div id="crpan"></div><div class="upb">'+
     '<div class="upgrid"><div class="upcol">'+
     '<div class="lbl">TAMBAH UPDATE</div>'+
-    '<label class="dt">Tarikh: <input type="date" id="udate" value="'+META.today+'"></label>'+
+    '<label class="dt">Tarikh: <input type="date" id="udate" value="'+META.today+'"'+(META.admin?'':' readonly disabled title="Tarikh ditetapkan kepada hari ini"')+'></label>'+
     (META.admin?'<div class="stsel"><div class="sb OPEN" id="sO" onclick="setSt(\'OPEN\')">🔴 Ticket OPEN</div><div class="sb CLOSE" id="sC" onclick="setSt(\'CLOSE\')">🟢 Ticket CLOSE</div></div>'
       :'<div class="stro">Status kerja semasa: '+wsb(d.ws)+'<div class="us" style="margin-top:6px">🔒 Status OPEN / CLOSE hanya boleh ditukar oleh Root dan Admin-A. Update anda akan disimpan dengan status semasa.</div></div>')+
     '<textarea id="unote" placeholder="Tulis notes / update tugasan…"></textarea>'+
@@ -724,7 +788,7 @@ function papar(i){const x=UPS[i]; if(!x) return;
 let edSt='OPEN';
 function editUp(i){const x=UPS[i]; if(!x) return; edSt=x.status;
  let h='<div class="mtop"><span class="mid">Edit update #'+(UPS.length-i)+'</span></div>'+
-  '<label class="dt">Tarikh: <input type="date" id="edate" value="'+esc(x.date)+'"></label>'+
+  '<label class="dt">Tarikh: <input type="date" id="edate" value="'+esc(x.date)+'"'+(META.admin?'':' readonly disabled')+'></label>'+
   (META.admin?'<div class="stsel"><div class="sb OPEN" id="eO" onclick="setEd(\'OPEN\')">🔴 Ticket OPEN</div><div class="sb CLOSE" id="eC" onclick="setEd(\'CLOSE\')">🟢 Ticket CLOSE</div></div>'
    :'<div class="stro">Status: '+wsb(x.status)+'<div class="us" style="margin-top:6px">🔒 Status hanya boleh ditukar oleh Root dan Admin-A.</div></div>')+
   '<textarea id="enote">'+esc(x.note)+'</textarea>'+
@@ -956,14 +1020,14 @@ function mapTable(){
 }
 
 // ================= KROM KACA MERAH: sidebar, bar atas, animasi =================
-const ICO={t:'<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',a:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+const ICO={r:'<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.6 2.6L16 9.6"/>',t:'<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',a:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
  m:'<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/>',u:'<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M16 4.5a3 3 0 0 1 0 6M21 20c0-2.6-1.6-4.6-4-5.2"/>',
  n:'<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0"/>',isd:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>',
  rs:'<path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/>',out:'<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',s:'<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
  home:'<path d="M3 11 12 4l9 7v9h-6v-6H9v6H3z"/>',menu:'<path d="M4 7h16M4 12h16M4 17h16"/>'};
 function svg(k){return '<svg viewBox="0 0 24 24">'+ICO[k]+'</svg>'}
 const VT={t:['Tiket','Semua aduan ISD dalam skop anda, ikut negeri dan status kerja'],a:['Analisis','Status kerja, prestasi pengguna dan tiket lewat'],
- u:['Pengguna','Lulus, aktifkan dan tetapkan peranan pengguna'],m:['Peta','Lokasi sekolah mengikut negeri dan daerah'],n:['Notifikasi','Makluman kepada pasukan dan status penghantaran']};
+ u:['Pengguna','Lulus, aktifkan dan tetapkan peranan pengguna'],m:['Peta','Lokasi sekolah mengikut negeri dan daerah'],n:['Notifikasi','Makluman kepada pasukan dan status penghantaran'],r:['Permohonan Tutup Tiket','Semak dan luluskan permohonan CLOSE daripada Admin-B dan pengguna negeri']};
 function greet(){const h=new Date().getHours();return h<12?'Selamat pagi':h<14?'Selamat tengah hari':h<19?'Selamat petang':'Selamat malam'}
 function inits(n){return (n||'?').split(/\s+/).filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase()}
 function buildChrome(){
@@ -974,6 +1038,7 @@ function buildChrome(){
  if(META.master) h+=it('a','Analisis');
  if(META.root) h+=it('m','Peta');
  h+='<div class="sb-sec">URUS</div>';
+ if(META.admin) h+=it('r','Accept Ticket',crPending().length,true);
  if(META.admin) h+=it('u','Pengguna',pend,true);
  h+=it('n','Notifikasi',un,true)+'</div>';
  if(META.admin&&!META.web) h+='<div class="sb-sec">ISD</div><div class="sb-it" title="Skrin ISD" onclick="Android.isd()">'+svg('isd')+'<span class="lb">Skrin ISD</span></div><div class="sb-it" title="Salin Semula" onclick="Android.resync()">'+svg('rs')+'<span class="lb">Salin Semula</span></div>';
