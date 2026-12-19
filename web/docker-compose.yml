@@ -20,3 +20,6 @@ services:
       COOKIE_SECURE: "0"
       # Isi jika dipasang di bawah laluan portal, cth. "/isd"
       BASE_PATH: ""
+      # Claude AI untuk tab Penilaian AI (Master Root)
+      ANTHROPIC_API_KEY: ""
+      CLAUDE_MODEL: "claude-sonnet-5-5"

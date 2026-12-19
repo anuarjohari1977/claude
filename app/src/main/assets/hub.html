@@ -461,6 +461,9 @@ body.light .crc,body.light .crp{background:#fffaf0;border-color:#e3d6b8}body.lig
 .psum{margin:6px 0 0;padding-left:20px;line-height:1.7;font-size:14px}.ptw{overflow-x:auto}
 body.light .psvg text{fill:#333}
 body.light .pline line{stroke:#c9c2b0}
+.aisec h4{margin:14px 0 6px;color:#ffb3a8;font-size:15px}.aisec p{margin:6px 0;line-height:1.6}.aisec ul{margin:4px 0 8px;padding-left:20px;line-height:1.6}.aisec code{background:rgba(255,255,255,.1);padding:1px 4px;border-radius:4px}
+.aiwait{display:flex;align-items:center;gap:10px;padding:14px;opacity:.9}.spin{width:18px;height:18px;border-radius:50%;border:3px solid rgba(255,255,255,.2);border-top-color:#e2392d;animation:spn 1s linear infinite}@keyframes spn{to{transform:rotate(360deg)}}
+body.light .aisec h4{color:#b3261e}
 </style></head><body>
 <div class="scrim" onclick="document.body.classList.remove('drawer')"></div>
 <aside id="side"></aside>
@@ -489,6 +492,7 @@ body.light .pline line{stroke:#c9c2b0}
 <div class="view" id="v_m"></div>
 <div class="view" id="v_r"></div>
 <div class="view" id="v_p"></div>
+<div class="view" id="v_e"></div>
 
 <div id="upv" onclick="if(event.target.id=='upv')closeM('upv')"><div class="mbox" id="upvb"></div></div>
 <div id="topbtn" onclick="toMenu()">⬆ Menu</div>
@@ -560,11 +564,11 @@ function init(d,m,u,n){
  if(META.tab=='notice'){META.tab='';show('n')} else { show(view); setTimeout(noticePopup,600) }
 }
 function show(v){view=v;document.querySelectorAll('.nv').forEach(x=>x.classList.toggle('on',x.dataset.v==v));
- if(v=='r'&&!META.admin) v='t'; if(v=='p'&&!META.master) v='t';
- ['t','a','u','n','m','r','p'].forEach(x=>el('v_'+x).classList.toggle('on',x==v));
+ if(v=='r'&&!META.admin) v='t'; if((v=='p'||v=='e')&&!META.master) v='t';
+ ['t','a','u','n','m','r','p','e'].forEach(x=>el('v_'+x).classList.toggle('on',x==v));
  ANIM=true;
  if(v=='m'){ if(META.root) mapView(); }
- if(v=='a'&&!META.master) v='t'; if(v=='t')render(); if(v=='a')analysis(); if(v=='u')users(); if(v=='n')notices(); if(v=='r')closeReqs(); if(v=='p')perf(); window.scrollTo(0,0)
+ if(v=='a'&&!META.master) v='t'; if(v=='t')render(); if(v=='a')analysis(); if(v=='u')users(); if(v=='n')notices(); if(v=='r')closeReqs(); if(v=='p')perf(); if(v=='e')aiEvalView(); window.scrollTo(0,0)
  setTitle(v); moveInd(); animateView(v)}
 
 // ---------------- TIKET ----------------
@@ -755,6 +759,113 @@ function perf(){
    return '<td'+(isP?' style="color:'+slaCol(parseInt(v))+';font-weight:700"':'')+'>'+esc(v)+'</td>'}).join('')+'</tr>').join('')+'</table></div></div>'});
  h+='<div class="us" style="padding:8px 14px 20px">Definisi: Respon ISD = Created → Responded Date. Tindakan pertama = Responded Date → update pertama dalam app. Pembaikan = Responded Date → status CLOSE. SLA = CLOSE dalam 3 hari. Tepat masa = CLOSE sebelum Due By.</div>';
  el('v_p').innerHTML=back()+h }
+
+
+// ---------------- PENILAIAN PEKERJA (Claude AI) — Master Root ----------------
+let EIDX=0, AIBUSY=false;
+function median(a){a=a.filter(x=>x!=null&&isFinite(x)).sort((x,y)=>x-y); if(!a.length) return null; const m=Math.floor(a.length/2); return a.length%2?a[m]:(a[m-1]+a[m])/2}
+const RB=[['≤ 1 hari',0,1],['1–3 hari',1,3],['3–7 hari',3,7],['7–14 hari',7,14],['> 14 hari',14,1e9]];
+const RBC=['#2ecc55','#8bd24a','#f5c518','#ff8a3d','#ff3b3b','#6b7f99'];
+function evalData(){
+ const [ps,pe]=periodOf(EIDX), now=Date.now(), endRef=Math.min(pe,now);
+ const ALL=(META.perf||[]).map(t=>({t,m:perfStat(t),s:(ALLST.indexOf(t.neg)>=0?t.neg:'Lain-lain')}));
+ const C=ALL.filter(x=>x.m.created>=ps&&x.m.created<=pe);   // kemasukan tiket baru dalam tempoh
+ const kind=x=>x.t.item||x.t.skat||x.t.cat||'(tiada)', aduan=x=>x.t.kat||x.t.rt||x.t.cat||'(tiada)';
+ const rb=x=>{ if(!x.m.closeT) return 5; const d=x.m.repD; for(let i=0;i<RB.length;i++) if(d<=RB[i][2]) return i; return 4 };
+ const grpBy=(arr,f)=>{const o={}; arr.forEach(x=>{const k=f(x); (o[k]=o[k]||[]).push(x)}); return o};
+ const sum=a=>{const cl=a.filter(x=>x.m.closeT), sla=cl.filter(x=>x.m.sla).length;
+  return {n:a.length,cl:cl.length,open:a.length-cl.length,openOver:a.filter(x=>!x.m.closeT&&x.m.start&&endRef-x.m.start>3*864e5).length,
+   pcl:pc0(cl.length,a.length),sla,late:cl.length-sla,psla:pc0(sla,cl.length),avg:avg(cl.map(x=>x.m.repD)),med:median(cl.map(x=>x.m.repD)),
+   resp:avg(a.map(x=>x.m.respH)),act:avg(a.map(x=>x.m.actH)),dist:RB.map((_,i)=>a.filter(x=>rb(x)==i).length).concat([a.filter(x=>rb(x)==5).length])}};
+ const tot=sum(C);
+ const byState=ALLST.map(sn=>[sn,sum(C.filter(x=>x.s==sn))]).filter(r=>r[1].n||r[0]!='Lain-lain');
+ const byKind=Object.entries(grpBy(C,kind)).map(([k,a])=>[k,sum(a),[...new Set(a.map(x=>x.s))]]).sort((a,b)=>b[1].n-a[1].n);
+ const byAduan=Object.entries(grpBy(C,aduan)).map(([k,a])=>[k,sum(a)]).sort((a,b)=>b[1].n-a[1].n);
+ const topK=byKind.slice(0,8).map(r=>r[0]);
+ const matrix=topK.map(k=>[k].concat(ALLST.map(sn=>C.filter(x=>x.s==sn&&kind(x)==k).length)));
+ // pekerja: penutup tiket (atau pemohon CLOSE yang diluluskan) + yang mengemas kini
+ const W={};
+ C.forEach(x=>{ const names=new Set((x.t.ups||[]).filter(u=>!u.dec).map(u=>u.n||'-')); if(x.m.closer) names.add(x.m.closer);
+  names.forEach(n=>{ const w=W[n]=W[n]||{n,st:new Set(),tk:0,cl:0,sla:0,late:0,rep:[],act:[],kinds:{}}; w.st.add(x.s); w.tk++;
+   const f=(x.t.ups||[]).filter(u=>u.n==n&&!u.dec).sort((a,b)=>a.t-b.t)[0]; if(f&&x.m.start) w.act.push(Math.max(0,(f.t-x.m.start)/36e5));
+   if(x.m.closeT&&x.m.closer==n){ w.cl++; if(x.m.sla) w.sla++; else w.late++; w.rep.push(x.m.repD);
+    const k=kind(x), q=w.kinds[k]=w.kinds[k]||{b:0,a:0}; if(x.m.sla) q.b++; else q.a++ } }) });
+ const workers=Object.values(W).map(w=>({n:w.n,st:[...w.st].join(', '),tk:w.tk,cl:w.cl,sla:w.sla,late:w.late,psla:pc0(w.sla,w.cl),avg:avg(w.rep),act:avg(w.act),
+  kinds:Object.entries(w.kinds).sort((a,b)=>(b[1].a+b[1].b)-(a[1].a+a[1].b))})).sort((a,b)=>b.cl-a.cl||b.tk-a.tk);
+ return {ps,pe,C,tot,byState,byKind,byAduan,matrix,workers}}
+function mdHtml(t){ const L=String(t||'').split('\n'); let h='', inl=false, tb=[];
+ const inline=x=>esc(x).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`(.+?)`/g,'<code>$1</code>');
+ const flushT=()=>{ if(!tb.length) return; const rows=tb.filter(r=>!/^\|?\s*:?-{2,}/.test(r)).map(r=>r.replace(/^\||\|$/g,'').split('|').map(c=>c.trim()));
+  h+='<div class="ptw"><table>'+rows.map((r,i)=>'<tr>'+r.map(c=>i?'<td>'+inline(c)+'</td>':'<th>'+inline(c)+'</th>').join('')+'</tr>').join('')+'</table></div>'; tb=[] };
+ for(const raw of L){ const l=raw.trimEnd();
+  if(/^\s*\|/.test(l)){ if(inl){h+='</ul>';inl=false} tb.push(l.trim()); continue } else flushT();
+  let m;
+  if((m=l.match(/^#{1,6}\s+(.*)/))){ if(inl){h+='</ul>';inl=false} h+='<h4>'+inline(m[1])+'</h4>' }
+  else if((m=l.match(/^\s*(?:[-*•]|\d+[.)])\s+(.*)/))){ if(!inl){h+='<ul>';inl=true} h+='<li>'+inline(m[1])+'</li>' }
+  else if(!l.trim()){ if(inl){h+='</ul>';inl=false} }
+  else { if(inl){h+='</ul>';inl=false} h+='<p>'+inline(l)+'</p>' } }
+ flushT(); if(inl) h+='</ul>'; return h }
+function stackBars(rows){ // rows: [label, counts[6]]
+ const W=520,bh=22,gap=10,lw=120,H=rows.length*(bh+gap)+34; let g='', y=30;
+ rows.forEach(([lb,a])=>{ const t=a.reduce((p,q)=>p+q,0)||1; let x=lw;
+  g+='<text x="0" y="'+(y+15)+'" fill="#ccc" font-size="13">'+esc(String(lb).slice(0,16))+'</text>';
+  a.forEach((v,i)=>{ if(!v) return; const w=(W-lw-10)*v/t; g+='<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+bh+'" fill="'+RBC[i]+'"/>'+(w>18?'<text x="'+(x+w/2)+'" y="'+(y+15)+'" fill="#111" font-size="11" font-weight="700" text-anchor="middle">'+v+'</text>':''); x+=w });
+  y+=bh+gap });
+ let lx=0; const leg=RB.map(r=>r[0]).concat(['Masih OPEN']).map((n,i)=>{const s='<rect x="'+lx+'" y="4" width="10" height="10" fill="'+RBC[i]+'"/><text x="'+(lx+14)+'" y="13" fill="#bbb" font-size="11">'+n+'</text>'; lx+=24+n.length*6.2; return s}).join('');
+ return '<svg viewBox="0 0 '+W+' '+H+'" class="psvg">'+leg+g+'</svg>'}
+function aiEvalView(){
+ const E=evalData(), T=E.tot, key='aieval_'+E.ps;
+ let saved=''; try{saved=localStorage.getItem(key)||''}catch(e){}
+ const rowsS=E.byState.map(([sn,x])=>[sn,x.n,x.cl,pcs(x.pcl),x.sla,x.late,pcs(x.psla),f1(x.med),f1(x.avg),x.open,x.openOver]);
+ const rowsK=E.byKind.map(([k,x,sts])=>[k,x.n,pcs(pc0(x.n,T.n)),sts.join(', '),x.cl,x.sla,x.late,pcs(x.psla),f1(x.avg),x.open]);
+ const rowsA=E.byAduan.map(([k,x])=>[k,x.n,pcs(pc0(x.n,T.n)),x.cl,pcs(x.psla),f1(x.avg)]);
+ const rowsW=E.workers.map(w=>[w.n,w.st,w.tk,w.cl,w.sla,w.late,pcs(w.psla),f1(w.avg),f1(w.act),w.kinds.map(([k,q])=>k+': '+q.b+' sebelum / '+q.a+' selepas').join(' • ')||'-']);
+ const secs=[
+  {title:'1. Pencapaian mengikut Negeri (tiket baharu dalam tempoh)',head:['Negeri','Tiket baharu','Selesai','% Selesai','Sebelum SLA','Selepas SLA','% SLA','Median (hari)','Purata (hari)','OPEN','OPEN > 3 hari'],rows:rowsS.concat([['JUMLAH',T.n,T.cl,pcs(T.pcl),T.sla,T.late,pcs(T.psla),f1(T.med),f1(T.avg),T.open,T.openOver]])},
+  {title:'2. Tempoh penyelesaian tiket',head:['Negeri'].concat(RB.map(r=>r[0])).concat(['Masih OPEN']),rows:E.byState.map(([sn,x])=>[sn].concat(x.dist)).concat([['JUMLAH'].concat(T.dist)])},
+  {title:'3. Jenis kerosakan — peratus & kekerapan',head:['Jenis kerosakan','Kekerapan','%','Negeri','Selesai','Sebelum SLA','Selepas SLA','% SLA','Purata (hari)','OPEN'],rows:rowsK.length?rowsK:[['Tiada data','','','','','','','','','']]},
+  {title:'4. Jenis aduan — peratus',head:['Jenis aduan','Kekerapan','%','Selesai','% SLA','Purata (hari)'],rows:rowsA.length?rowsA:[['Tiada data','','','','','']]},
+  {title:'5. Kekerapan kerosakan mengikut negeri',head:['Jenis kerosakan'].concat(ALLST),rows:E.matrix.length?E.matrix:[['Tiada data'].concat(ALLST.map(()=> ''))]},
+  {title:'6. Penilaian pekerja — jenis kerosakan diselesaikan sebelum / selepas SLA',head:['Pekerja','Negeri','Tiket ditangani','Selesai','Sebelum SLA','Selepas SLA','% SLA','Purata (hari)','Tindakan pertama (jam)','Jenis kerosakan (sebelum / selepas SLA)'],rows:rowsW.length?rowsW:[['Tiada aktiviti','','','','','','','','','']]}];
+ // --- paparan
+ let h='<div class="bar"><select class="psel" onchange="EIDX=+this.value;aiEvalView()">'+Array.from({length:12},(_,i)=>'<option value="'+i+'"'+(i==EIDX?' selected':'')+'>'+pLabel(i)+(i==0?' (semasa)':'')+'</option>').join('')+'</select>'+
+  '<span class="hb rs" onclick="runAiEval()">🤖 Jana Penilaian AI</span><span class="hb" onclick="evalPdf(\'save\')">⬇ PDF</span><span class="hb" onclick="evalPdf(\'share\')">↗ Kongsi</span></div>';
+ h+='<div class="stats">'+[['Tiket baharu',T.n,'#5fb0ff'],['Selesai',T.cl,'#2ecc55'],['Sebelum SLA',T.sla,'#2ecc55'],['Selepas SLA',T.late,'#ff8a3d'],['% SLA',pcs(T.psla),slaCol(T.psla)],['Median selesai',f1(T.med,' h'),'#f5c518'],['OPEN > 3 hari',T.openOver,'#ff3b3b']].map(a=>'<div class="stat"><b style="color:'+a[2]+'">'+a[1]+'</b><span>'+a[0]+'</span></div>').join('')+'</div>';
+ h+='<div class="sec aisec"><h3>🤖 Penilaian & Bottleneck (Claude AI)</h3><div id="aiout">'+(saved?mdHtml(saved):'<div class="us">Tekan <b>🤖 Jana Penilaian AI</b> — Claude akan menilai prestasi pekerja ikut negeri, jenis kerosakan dan SLA, serta mengenal pasti bottleneck untuk tempoh '+esc(pLabel(EIDX))+'.</div>')+'</div></div>';
+ h+='<div class="pgrid"><div class="sec"><h3>Tempoh penyelesaian mengikut negeri</h3>'+stackBars(E.byState.map(([sn,x])=>[sn,x.dist]))+'</div>'+
+  '<div class="sec"><h3>Jenis kerosakan (kekerapan & %)</h3>'+(E.byKind.length?svgBars(E.byKind.slice(0,8).map(([k,x])=>[k,[pc0(x.n,T.n)]]),{max:100,pct:true,colors:['#a970ff']}):'<div class="us">Tiada data</div>')+'</div></div>';
+ h+='<div class="pgrid"><div class="sec"><h3>Sebelum vs selepas SLA mengikut jenis kerosakan</h3>'+(E.byKind.filter(r=>r[1].cl).length?svgBars(E.byKind.filter(r=>r[1].cl).slice(0,8).map(([k,x])=>[k,[x.sla,x.late]]),{colors:['#2ecc55','#ff8a3d']}):'<div class="us">Belum ada tiket selesai</div>')+'<div class="us">■ hijau = sebelum SLA • ■ jingga = selepas SLA</div></div>'+
+  '<div class="sec"><h3>Pekerja: sebelum vs selepas SLA</h3>'+(E.workers.filter(w=>w.cl).length?svgBars(E.workers.filter(w=>w.cl).slice(0,10).map(w=>[w.n,[w.sla,w.late]]),{colors:['#2ecc55','#ff8a3d']}):'<div class="us">Belum ada tiket selesai</div>')+'<div class="us">■ hijau = sebelum SLA • ■ jingga = selepas SLA</div></div></div>';
+ secs.forEach(sc=>{h+='<div class="sec"><h3>'+esc(sc.title)+'</h3><div class="ptw"><table><tr>'+sc.head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr>'+
+  sc.rows.map(r=>'<tr>'+r.map((v,i)=>{const isP=/% SLA/.test(sc.head[i]||'')&&/%$/.test(String(v)); return '<td'+(isP?' style="color:'+slaCol(parseInt(v))+';font-weight:700"':'')+'>'+esc(v)+'</td>'}).join('')+'</tr>').join('')+'</table></div></div>'});
+ h+='<div class="us" style="padding:8px 14px 20px">Kohort: tiket yang dicipta dalam tempoh '+esc(pLabel(EIDX))+'. Tempoh selesai = Responded Date → CLOSE. SLA = selesai dalam 3 hari. Pekerja = penutup tiket (atau pemohon CLOSE yang diluluskan).</div>';
+ el('v_e').innerHTML=back()+h;
+ window.__EVAL={E,secs,key} }
+function runAiEval(){ if(AIBUSY) return; const X=window.__EVAL; if(!X) return; const E=X.E;
+ if(!E.C.length){Android.msg('Tiada tiket baharu dalam tempoh ini');return}
+ AIBUSY=true; el('aiout').innerHTML='<div class="aiwait"><span class="spin"></span> Claude sedang menganalisis '+E.C.length+' tiket…</div>';
+ const data={tempoh:pLabel(EIDX),sla_hari:3,ringkasan:E.tot,negeri:Object.fromEntries(E.byState),jenis_kerosakan:E.byKind.slice(0,25).map(([k,x,s])=>({jenis:k,negeri:s,...x})),
+  jenis_aduan:E.byAduan.slice(0,15).map(([k,x])=>({jenis:k,...x})),kekerapan_negeri:{lajur:ALLST,baris:E.matrix},
+  pekerja:E.workers.map(w=>({...w,kinds:Object.fromEntries(w.kinds)})),
+  definisi:'n=tiket baharu, cl=selesai, sla=selesai sebelum/dalam 3 hari, late=selesai selepas SLA, psla=% SLA, avg/med=hari penyelesaian (Responded→CLOSE), resp=jam respon ISD (Created→Responded), act=jam tindakan pertama (Responded→update pertama), dist=[≤1h,1-3h,3-7h,7-14h,>14h,masih OPEN], openOver=OPEN lebih 3 hari'};
+ const sys='Anda penganalisis operasi helpdesk ICT sekolah (KPM, kontraktor FHSB). Tulis dalam Bahasa Melayu yang ringkas dan profesional, format Markdown (tajuk ##, senarai -, jadual |). Gunakan HANYA angka dalam DATA; jangan reka angka atau nama. Jika data tidak mencukupi, nyatakan.';
+ const prompt='Sediakan LAPORAN PENILAIAN PRESTASI PEKERJA untuk Master Root bagi tempoh '+pLabel(EIDX)+' berdasarkan DATA di bawah. Tujuan: mencari BOTTLENECK masalah.\n'+
+  'Struktur:\n## 1. Ringkasan eksekutif (3-5 poin)\n## 2. Pencapaian mengikut negeri (kemasukan tiket baharu, % selesai, % SLA, median hari) — negeri terbaik & perlu perhatian\n'+
+  '## 3. Jangka masa penyelesaian (taburan hari, kelewatan)\n## 4. Jenis kerosakan & jenis aduan (peratus, kekerapan, negeri paling kerap)\n'+
+  '## 5. Penilaian setiap pekerja — jadual: Pekerja | Negeri | Selesai | Sebelum SLA | Selepas SLA | % SLA | Purata hari | Penilaian (Cemerlang/Baik/Sederhana/Lemah) | Catatan\n'+
+  '   dan jenis kerosakan yang selesai sebelum vs selepas SLA bagi setiap pekerja\n'+
+  '## 6. BOTTLENECK yang dikenal pasti — di peringkat mana kelewatan berlaku (respon ISD, tindakan pertama, pembaikan/alat ganti), jenis kerosakan, negeri atau pekerja; beri bukti angka\n'+
+  '## 7. Cadangan tindakan (spesifik, boleh diukur, keutamaan Tinggi/Sederhana/Rendah)\n\nDATA:\n'+JSON.stringify(data);
+ Android.aiEval(sys,prompt) }
+function onAiEval(t,err){ AIBUSY=false; const X=window.__EVAL;
+ if(err){ if(el('aiout')) el('aiout').innerHTML='<div class="us" style="color:#ff6b5d">Gagal: '+esc(err)+'</div>'; Android.msg('Penilaian AI gagal: '+err); return }
+ try{ if(X) localStorage.setItem(X.key,t) }catch(e){}
+ if(el('aiout')) el('aiout').innerHTML=mdHtml(t); Android.msg('Penilaian AI siap') }
+function evalPdf(mode){ const X=window.__EVAL; if(!X) return; let ai=''; try{ai=localStorage.getItem(X.key)||''}catch(e){}
+ const aiRows=ai?ai.split('\n').map(l=>l.replace(/^#+\s*/,'').replace(/\*\*/g,'').trim()).filter(l=>l&&!/^\|?\s*:?-{2,}/.test(l)).map((l,i)=>[i+1,l]):[];
+ const spec={file:'ISD_Penilaian_Pekerja_'+new Date(X.E.ps).toISOString().slice(0,7),title:'Laporan Penilaian Prestasi Pekerja',sub:'Tempoh '+pLabel(EIDX)+' • SLA 3 hari • Dijana '+new Date().toLocaleString('en-GB')+' oleh '+META.name,
+  sections:(aiRows.length?[{title:'Penilaian & Bottleneck (Claude AI)',head:['#','Kandungan'],rows:aiRows}]:[]).concat(X.secs)};
+ Android.pdf(JSON.stringify(spec),mode) }
 
 // ---------------- PERMOHONAN TUTUP TIKET (Request Close) ----------------
 function crPending(){return DATA.filter(d=>d.cr&&d.cr.st=='PENDING').sort((a,b)=>(a.cr.time||0)-(b.cr.time||0))}
@@ -1154,14 +1265,14 @@ function mapTable(){
 }
 
 // ================= KROM KACA MERAH: sidebar, bar atas, animasi =================
-const ICO={p:'<path d="M4 19h16M6 16l4-5 3 3 5-7"/><circle cx="18" cy="7" r="1.6"/>',r:'<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.6 2.6L16 9.6"/>',t:'<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',a:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+const ICO={e:'<path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4z"/><path d="M18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z"/>',p:'<path d="M4 19h16M6 16l4-5 3 3 5-7"/><circle cx="18" cy="7" r="1.6"/>',r:'<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.6 2.6L16 9.6"/>',t:'<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',a:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
  m:'<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/>',u:'<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M16 4.5a3 3 0 0 1 0 6M21 20c0-2.6-1.6-4.6-4-5.2"/>',
  n:'<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0"/>',isd:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>',
  rs:'<path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/>',out:'<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',s:'<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
  home:'<path d="M3 11 12 4l9 7v9h-6v-6H9v6H3z"/>',menu:'<path d="M4 7h16M4 12h16M4 17h16"/>'};
 function svg(k){return '<svg viewBox="0 0 24 24">'+ICO[k]+'</svg>'}
 const VT={t:['Tiket','Semua aduan ISD dalam skop anda, ikut negeri dan status kerja'],a:['Analisis','Status kerja, prestasi pengguna dan tiket lewat'],
- u:['Pengguna','Lulus, aktifkan dan tetapkan peranan pengguna'],m:['Peta','Lokasi sekolah mengikut negeri dan daerah'],n:['Notifikasi','Makluman kepada pasukan dan status penghantaran'],p:['Laporan Prestasi Bulanan','Prestasi negeri & pengguna • SLA 3 hari • tempoh 25 hb – 24 hb'],r:['Permohonan Tutup Tiket','Semak dan luluskan permohonan CLOSE daripada Admin-B dan pengguna negeri']};
+ u:['Pengguna','Lulus, aktifkan dan tetapkan peranan pengguna'],m:['Peta','Lokasi sekolah mengikut negeri dan daerah'],n:['Notifikasi','Makluman kepada pasukan dan status penghantaran'],e:['Penilaian Pekerja (Claude AI)','Prestasi pekerja ikut negeri, jenis kerosakan & aduan, SLA 3 hari — mencari bottleneck'],p:['Laporan Prestasi Bulanan','Prestasi negeri & pengguna • SLA 3 hari • tempoh 25 hb – 24 hb'],r:['Permohonan Tutup Tiket','Semak dan luluskan permohonan CLOSE daripada Admin-B dan pengguna negeri']};
 function greet(){const h=new Date().getHours();return h<12?'Selamat pagi':h<14?'Selamat tengah hari':h<19?'Selamat petang':'Selamat malam'}
 function inits(n){return (n||'?').split(/\s+/).filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase()}
 function buildChrome(){
@@ -1171,6 +1282,7 @@ function buildChrome(){
  h+='<div class="sb-nav" id="sbnav"><div class="sind" id="sind"></div><div class="sb-sec">PANTAU</div>'+it('t','Tiket',open,true);
  if(META.master) h+=it('a','Analisis');
  if(META.master) h+=it('p','Prestasi Bulanan');
+ if(META.master) h+=it('e','Penilaian AI');
  if(META.root) h+=it('m','Peta');
  h+='<div class="sb-sec">URUS</div>';
  if(META.admin) h+=it('r','Accept Ticket',crPending().length,true);

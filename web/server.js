@@ -211,7 +211,7 @@ function perfData(tickets, updates, cr) {
     const pv = (...ks) => { for (const k of ks) for (const x of d.props || []) if (String(x[0]).toLowerCase() === k.toLowerCase() && x[1] && x[1] !== '-') return x[1]; return ''; };
     return { id, neg: r.negeri || '', dae: r.daerah || '', sek: r.sekolah || '', sub: col(r.cols, 'SUBJECT'),
       c: r.cMs > 0 ? r.cMs : (d.createdMs || 0), r: r.rMs > 0 ? r.rMs : (d.respMs || 0), due: r.dMs > 0 ? r.dMs : (d.dueMs || 0),
-      cat: pv('Subcategory', 'Category'), item: pv('Item'),
+      cat: pv('Subcategory', 'Category'), item: pv('Item'), kat: pv('Category'), skat: pv('Subcategory'), rt: pv('Request Type'),
       ups: (updates[id] || []).map(u => ({ n: u.n || '', s: u.status || 'OPEN', t: u.saved || 0, dec: !!u.dec, rq: !!u.closeReq })),
       cr: cr[id] || null, cur: cur.has(id) };
   });
@@ -440,6 +440,19 @@ const auth = {
     if (sig === b.sig) return { sig };
     const tickets = (await getJson(F.TICKETS, 30000)).obj || {}, updates = (await getJson(F.UPDATES)).obj || {};
     return { sig, data: buildData(s, tickets, updates, cr), updates: scopedUpdates(s, tickets, updates) };
+  },
+  /** Master Root: penilaian prestasi & bottleneck oleh Claude AI. */
+  'POST /api/ai/eval': async (s, b) => {
+    if (!s._master) throw new Error('Hanya Master Root');
+    const key = process.env.ANTHROPIC_API_KEY || '';
+    if (!key) throw new Error('ANTHROPIC_API_KEY belum ditetapkan dalam docker-compose.yml');
+    const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', signal: AbortSignal.timeout(300000),
+      headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: process.env.CLAUDE_MODEL || 'claude-sonnet-5-5', max_tokens: 6000, system: String(b.system || ''),
+        messages: [{ role: 'user', content: String(b.prompt || '').slice(0, 400000) }] }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(`Claude HTTP ${r.status} ${(j.error && j.error.message) || ''}`);
+    return { text: (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('') };
   },
   'POST /api/user/action': async (s, a) => {
     if (!isRootOrA(s)) throw new Error('Tiada kebenaran');

@@ -134,6 +134,10 @@
       try { const j = await api('/api/close/decide', { id, accept, reason }); if (j.err) { onCloseReq(DATA, 'Gagal: ' + j.err); return; } setAll(j); onCloseReq(j.data, j.msg); }
       catch (e) { onCloseReq(DATA, 'Gagal: ' + e.message); }
     },
+    async aiEval(system, prompt) {
+      try { const j = await api('/api/ai/eval', { system, prompt }); onAiEval(j.text || '', j.err || ''); }
+      catch (e) { onAiEval('', e.message); }
+    },
     reportPdf(spec) { printSpec(spec); },
     pdf(spec) { printSpec(spec); },
     exportCsv() { location.href = B + '/csv'; },

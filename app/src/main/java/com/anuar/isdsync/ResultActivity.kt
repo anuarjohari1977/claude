@@ -209,6 +209,7 @@ class ResultActivity : AppCompatActivity() {
                 .put("r", r.optLong("rMs").takeIf { it > 0 } ?: d.optLong("respMs"))
                 .put("due", r.optLong("dMs").takeIf { it > 0 } ?: d.optLong("dueMs"))
                 .put("cat", pv("Subcategory", "Category")).put("item", pv("Item"))
+                .put("kat", pv("Category")).put("skat", pv("Subcategory")).put("rt", pv("Request Type"))
                 .put("ups", mu).put("cr", closeReq.optJSONObject(id) ?: JSONObject.NULL).put("cur", id in cur))
         }
         return out
@@ -392,6 +393,21 @@ class ResultActivity : AppCompatActivity() {
                 }
                 val mb = String.format(Locale.US, "%.1f", saved / 1048576.0)
                 runOnUiThread { web.evaluateJavascript("boxShrinkDone(${files.size},$changed,${JSONObject.quote(mb)})", null) }
+            }.start()
+        }
+
+        /** Master Root: penilaian prestasi & bottleneck oleh Claude AI. */
+        @JavascriptInterface fun aiEval(system: String, prompt: String) {
+            if (!isMaster) { toast("Hanya Master Root"); return }
+            Thread {
+                try {
+                    val p = Prefs.get(this@ResultActivity)
+                    val key = p.getString("apikey", "") ?: ""
+                    if (key.isBlank()) throw Exception("Claude API key belum ditetapkan (Skrin ISD → Tetapan)")
+                    val model = p.getString("model", Prefs.DEFAULT_MODEL)?.ifBlank { Prefs.DEFAULT_MODEL } ?: Prefs.DEFAULT_MODEL
+                    val r = ClaudeClient.ask(key, model, system, prompt)
+                    js("onAiEval(${JSONObject.quote(r)},'')")
+                } catch (e: Exception) { js("onAiEval('',${JSONObject.quote(e.message ?: "ralat")})") }
             }.start()
         }
 

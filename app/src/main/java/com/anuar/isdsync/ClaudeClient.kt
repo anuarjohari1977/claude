@@ -61,4 +61,28 @@ Pulangkan HANYA array JSON, satu objek bagi setiap tiket, tanpa teks lain:
         }
         return out
     }
+
+    /** Panggilan umum: pulangkan teks jawapan Claude. */
+    fun ask(key: String, model: String, system: String, user: String, maxTokens: Int = 6000): String {
+        val body = JSONObject().put("model", model).put("max_tokens", maxTokens).put("system", system)
+            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", user)))
+        val c = URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection
+        c.requestMethod = "POST"; c.doOutput = true
+        c.connectTimeout = 20000; c.readTimeout = 300000
+        c.setRequestProperty("content-type", "application/json")
+        c.setRequestProperty("x-api-key", key)
+        c.setRequestProperty("anthropic-version", "2023-06-01")
+        c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        val code = c.responseCode
+        val txt = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.readText() ?: ""
+        c.disconnect()
+        if (code !in 200..299) {
+            val msg = try { JSONObject(txt).getJSONObject("error").optString("message") } catch (e: Exception) { txt.take(150) }
+            throw Exception("HTTP $code $msg")
+        }
+        val content = JSONObject(txt).getJSONArray("content")
+        val sb = StringBuilder()
+        for (i in 0 until content.length()) { val b = content.getJSONObject(i); if (b.optString("type") == "text") sb.append(b.optString("text")) }
+        return sb.toString()
+    }
 }
