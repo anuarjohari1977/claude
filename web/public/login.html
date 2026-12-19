@@ -1,0 +1,91 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;font-family:sans-serif;color:#e6f2ec;
+ background:radial-gradient(circle at 20% 0%,#0d3b2b 0%,#06221a 45%,#020d0a 100%);display:flex;align-items:center;justify-content:center;padding:24px}
+.card{width:100%;max-width:440px;background:rgba(10,32,25,.92);border:1px solid #1d5a45;border-radius:22px;padding:28px 26px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+h1{margin:0;font-size:30px;color:#f2fff8}
+.sub{color:#9fd3bd;margin:6px 0 22px;font-size:15px}
+.seg{display:flex;background:#05160f;border:1px solid #1d5a45;border-radius:30px;padding:5px;margin-bottom:20px}
+.seg div{flex:1;text-align:center;padding:12px;border-radius:24px;color:#a9d8c4;font-size:16px}
+.seg .on{background:#1fae78;color:#fff;font-weight:bold}
+label{display:block;color:#a9d8c4;font-size:14px;margin:14px 0 8px}
+input,select{width:100%;padding:15px 16px;border-radius:12px;border:1px solid #1d5a45;background:#05140f;color:#fff;font-size:16px}
+input::placeholder{color:#5f8a79}
+.row{display:flex;gap:12px}.row>div{flex:1}
+.btn{margin-top:22px;background:#1fae78;color:#fff;text-align:center;padding:16px;border-radius:30px;font-weight:bold;font-size:17px}
+.btn.dis{opacity:.5}
+.note{color:#8fc3ad;font-size:13px;margin-top:18px;line-height:1.5}
+#msg{margin-top:14px;font-size:14px;min-height:18px}
+.err{color:#ff8a80}.ok{color:#7ff0c4}
+.lnk{color:#6fcfa8;font-size:13px;text-align:center;margin-top:16px}
+.hide{display:none}
+body.light{background:radial-gradient(circle at 20% 0%,#fffaf0 0%,#f6efe1 55%,#efe5d2 100%);color:#3b3226}
+body.light .card{background:#fffdf8;border-color:#e3d5b8;box-shadow:0 20px 50px rgba(120,90,40,.15)}
+body.light h1{color:#3b3226}body.light .sub,body.light label,body.light .note{color:#8a7558}
+body.light .seg{background:#f3ead8;border-color:#e3d5b8}body.light .seg div{color:#8a7558}body.light .seg .on{background:#2e9d6e;color:#fff}
+body.light input,body.light select{background:#fffaf0;border-color:#dcc9a6;color:#3b3226}body.light input::placeholder{color:#b3a184}
+body.light .btn{background:#2e9d6e}body.light .lnk{color:#2e7d5a}body.light .ok{color:#2e7d4f}body.light .err{color:#c0392b}
+body.glass{background:radial-gradient(ellipse at 75% 8%,rgba(255,255,255,.09),transparent 45%),radial-gradient(ellipse at 15% 85%,rgba(224,53,43,.16),transparent 55%),linear-gradient(160deg,#2b2b2b,#1b1b1b 45%,#0e0e0e);color:#eee}
+body.glass .card{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:0 20px 60px rgba(0,0,0,.5);animation:pop .6s cubic-bezier(.2,.8,.2,1)}
+body.glass h1{color:#fff}body.glass .sub,body.glass label,body.glass .note{color:#a0a0a0}
+body.glass .seg{background:rgba(0,0,0,.3);border-color:rgba(255,255,255,.1)}body.glass .seg div{color:#bbb}body.glass .seg .on{background:#e0352b;color:#fff;box-shadow:0 6px 18px rgba(224,53,43,.45)}
+body.glass input,body.glass select{background:rgba(0,0,0,.3);border-color:rgba(255,255,255,.12);color:#eee}
+body.glass .btn{background:#e0352b;box-shadow:0 8px 22px rgba(224,53,43,.45)}body.glass .lnk{color:#ff8a7a}body.glass .ok{color:#7fe0a0}
+@keyframes pop{from{opacity:0;transform:translateY(18px) scale(.96);filter:blur(8px)}to{opacity:1;transform:none;filter:none}}
+.seg div{transition:background .35s,color .35s,box-shadow .35s}
+#L,#R,#B,#S{animation:pop .45s cubic-bezier(.2,.8,.2,1)}
+</style></head><body>
+<div class="card">
+ <h1>ANUAR ISD</h1>
+ <div class="sub">Pemantauan tiket ISD KPM • FHSB</div>
+ <div class="seg"><div id="tL" class="on" onclick="tab('L')">Log masuk</div><div id="tR" onclick="tab('R')">Daftar baharu</div></div>
+
+ <div id="L">
+  <label>No. telefon</label><input id="lp" inputmode="tel" placeholder="01xxxxxxxx">
+  <label>PIN</label><input id="lpin" type="password" inputmode="numeric" maxlength="6" placeholder="••••">
+  <div class="btn" id="bL" onclick="doLogin()">Log masuk</div>
+ </div>
+
+ <div id="R" class="hide">
+  <label>Nama penuh</label><input id="rn" placeholder="Nama penuh">
+  <label>No. telefon (untuk log masuk)</label><input id="rp" inputmode="tel" placeholder="01xxxxxxxx">
+  <label>Pilihan</label>
+  <select id="rw">
+   <option value="">— pilih —</option>
+   <option value="PERAK">Zone 3 - Perak</option>
+   <option value="PUTRAJAYA">Zone 3 - Putrajaya</option>
+   <option value="MELAKA">Zone 5 - Melaka</option>
+   <option value="NSEMBILAN">Zone 5 - Negeri Sembilan</option>
+   <option value="ADMIN">Admin</option>
+  </select>
+  <div class="row"><div><label>PIN (4-6 digit)</label><input id="r1" type="password" inputmode="numeric" maxlength="6" placeholder="••••"></div>
+  <div><label>Ulang PIN</label><input id="r2" type="password" inputmode="numeric" maxlength="6" placeholder="••••"></div></div>
+  <div class="btn" id="bR" onclick="doReg()">Hantar permohonan</div>
+  <div class="note">Peranan dan akses ditentukan oleh Root. Akaun aktif selepas diluluskan oleh Root. PIN disimpan dalam bentuk cincang (tidak boleh dibaca sesiapa).</div>
+ </div>
+
+ <div id="msg"></div>
+ <div class="lnk"><span id="thm" onclick="tgl()"></span> • Versi web</div>
+</div>
+<script>
+let TH='glass';
+function api(p,b){return fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})}).then(r=>r.json()).catch(e=>({err:'Tiada sambungan ke pelayan'}))}
+function thm(t){TH=t;document.body.classList.toggle('light',t=='light');document.body.classList.toggle('glass',t=='glass');
+ document.getElementById('thm').textContent={glass:'🌙 Tema gelap',dark:'☀️ Tema krim',light:'◆ Tema kaca merah'}[t]}
+function tgl(){const t={glass:'dark',dark:'light',light:'glass'}[TH];thm(t);try{localStorage.setItem('theme',t)}catch(e){}}
+function v(id){return document.getElementById(id).value.trim()}
+function tab(t){['L','R'].forEach(x=>document.getElementById(x).className=(x==t?'':'hide'));
+ document.getElementById('tL').className=t=='L'?'on':''; document.getElementById('tR').className=t=='R'?'on':''; msg('',true);}
+function msg(s,ok){const m=document.getElementById('msg');m.textContent=s;m.className=ok?'ok':'err'}
+function busy(b){['bL','bR'].forEach(i=>document.getElementById(i).classList.toggle('dis',b))}
+async function doLogin(){busy(true);msg('Menyemak…',true);const r=await api('/api/login',{phone:v('lp'),pin:v('lpin')}); busy(false);
+ if(r.ok){msg('Berjaya',true);location.href='/'} else msg(r.err||'Gagal',false)}
+async function doReg(){ if(!v('rw')){msg('Pilih zon / Admin',false);return} if(v('r1')!=v('r2')){msg('PIN tidak sama',false);return}
+ const sel=document.getElementById('rw'); const lbl=sel.options[sel.selectedIndex].text;
+ busy(true);msg('Menghantar…',true); const r=await api('/api/register',{name:v('rn'),phone:v('rp'),agency:lbl,want:v('rw'),pin:v('r1')}); busy(false);
+ if(r.ok){tab('L');msg('Permohonan dihantar. Tunggu kelulusan Root.',true)} else msg(r.err||'Gagal',false)}
+document.getElementById('lpin').addEventListener('keydown',e=>{if(e.key=='Enter')doLogin()});
+let t0='glass'; try{t0=localStorage.getItem('theme')||'glass'}catch(e){} thm(t0);
+</script></body></html>

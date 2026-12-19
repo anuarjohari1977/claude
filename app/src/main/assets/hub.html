@@ -521,7 +521,7 @@ function init(d,m,u,n){
  el('pinName').textContent=META.name; el('pn').value=META.name||''; el('pinRole').textContent=META.roleName+' • '+META.phone;
  el('scope').textContent='Skop: '+META.scope+' • Kemas kini ISD: '+META.last+(META.note?' • '+META.note:'');
  el('offline').innerHTML=META.online===false?'<div class="off">⚠ Tiada sambungan ke Box — memaparkan data simpanan terakhir.</div>':'';
- el('adm').innerHTML=META.admin?'<span class="hb" onclick="Android.isd()">🌐 Skrin ISD</span><span class="hb rs" onclick="Android.resync()">⟳ Salin Semula</span>':'<span class="hb" onclick="Android.reload()">⟳ Muat semula</span>';
+ el('adm').innerHTML=(META.admin&&!META.web)?'<span class="hb" onclick="Android.isd()">🌐 Skrin ISD</span><span class="hb rs" onclick="Android.resync()">⟳ Salin Semula</span>':'<span class="hb" onclick="Android.reload()">⟳ Muat semula</span>';
  let nav='<div class="nv" data-v="t">🎫 Tiket</div>';
  if(META.master) nav+='<div class="nv" data-v="a">📊 Analisis</div>'; if(META.admin) nav+='<div class="nv" data-v="u">👥 Pengguna'+(USERS.filter(x=>!x.active).length?'<span class="badge">'+USERS.filter(x=>!x.active).length+'</span>':'')+'</div>';
  if(META.root) nav+='<div class="nv" data-v="m">🗺️ Peta</div>';
@@ -976,8 +976,8 @@ function buildChrome(){
  h+='<div class="sb-sec">URUS</div>';
  if(META.admin) h+=it('u','Pengguna',pend,true);
  h+=it('n','Notifikasi',un,true)+'</div>';
- if(META.admin) h+='<div class="sb-sec">ISD</div><div class="sb-it" title="Skrin ISD" onclick="Android.isd()">'+svg('isd')+'<span class="lb">Skrin ISD</span></div><div class="sb-it" title="Salin Semula" onclick="Android.resync()">'+svg('rs')+'<span class="lb">Salin Semula</span></div>';
- if(META.master) h+='<div class="sb-it" title="Kecilkan gambar Box" onclick="shrinkBox()"><span style="font-size:18px;width:22px;text-align:center">🗜</span><span class="lb">Kecilkan gambar Box</span></div>';
+ if(META.admin&&!META.web) h+='<div class="sb-sec">ISD</div><div class="sb-it" title="Skrin ISD" onclick="Android.isd()">'+svg('isd')+'<span class="lb">Skrin ISD</span></div><div class="sb-it" title="Salin Semula" onclick="Android.resync()">'+svg('rs')+'<span class="lb">Salin Semula</span></div>';
+ if(META.master&&!META.web) h+='<div class="sb-it" title="Kecilkan gambar Box" onclick="shrinkBox()"><span style="font-size:18px;width:22px;text-align:center">🗜</span><span class="lb">Kecilkan gambar Box</span></div>';
  { const pc=DATA.length?Math.round(open*100/DATA.length):0, pcl=pc<=30?'#2ecc55':(pc<=65?'#f5c518':'#ff3b3b');
  h+='<div class="sb-card"><small>Tiket OPEN dalam skop</small><b class="sbn"><span class="cu">'+open+'</span> case</b>'+
   '<i>'+(DATA.length-open)+' daripada '+DATA.length+' telah CLOSE</i>'+
@@ -990,7 +990,7 @@ function buildChrome(){
   '<div class="crumb" id="crumb"></div>'+
   '<div class="gs">'+svg('s').replace('<svg','<svg style="width:16px;height:16px;stroke:#999;fill:none;stroke-width:2"')+'<input id="gq" placeholder="Cari tiket, sekolah, pemohon…"></div>'+
   '<div class="gi" onclick="show(\'n\')">'+svg('n')+(un?'<span class="dot">'+un+'</span>':'')+'</div>'+
-  (META.admin?'<div class="gnew" onclick="Android.resync()">＋ Salin</div>':'')+
+  (META.admin&&!META.web?'<div class="gnew" onclick="Android.resync()">＋ Salin</div>':(META.web?'<div class="gnew" onclick="Android.reload()">⟳ Muat semula</div>':''))+
   '<div class="av" onclick="openM(\'pinM\')">'+esc(inits(META.name))+'</div>';
  el('gq').oninput=function(){ if(view!='t') show('t'); el('q').value=this.value; ANIM=false; render(); };
 }

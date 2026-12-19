@@ -1,0 +1,22 @@
+services:
+  anuar-isd-web:
+    build:
+      context: ..
+      dockerfile: web/Dockerfile
+    image: anuar-isd-web
+    container_name: anuar-isd-web
+    restart: unless-stopped
+    ports:
+      - "8085:8080"
+    environment:
+      # Folder Box yang sama dengan app Android
+      BOX_LINK: "https://box.fhsbatwork.com.my/s/ePDe5kdfxjdkeai"
+      BOX_PW: ""
+      ATT_LINK: "https://box.fhsbatwork.com.my/s/LqrLE55DA833NSA"
+      # Tukar kepada rentetan rawak panjang (sesi kekal selepas restart)
+      SESSION_SECRET: "tukar-kepada-rentetan-rawak-panjang"
+      SESSION_HOURS: "12"
+      # "1" jika portal guna https
+      COOKIE_SECURE: "0"
+      # Isi jika dipasang di bawah laluan portal, cth. "/isd"
+      BASE_PATH: ""
