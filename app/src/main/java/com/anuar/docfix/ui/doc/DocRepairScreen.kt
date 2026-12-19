@@ -1,7 +1,6 @@
 package com.anuar.docfix.ui.doc
 
 import android.annotation.SuppressLint
-import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,7 +26,10 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.RateReview
@@ -128,6 +130,17 @@ fun DocRepairScreen(onBack: () -> Unit, onSettings: () -> Unit, vm: DocViewModel
         if (msg != null) { snackbar.showSnackbar(msg); vm.message = null }
     }
 
+    var boxFor by remember { mutableIntStateOf(0) } // 0 tiada, 1 = Skrin 1, 2 = Skrin 2
+    if (boxFor != 0) {
+        val forRef = boxFor == 2
+        BoxBrowserDialog(
+            title = if (forRef) "BOX › DOKUMEN KOMEN" else "BOX › DOKUMEN DIBAIKI",
+            accent = if (forRef) Neon.Magenta else Neon.Cyan,
+            onDismiss = { boxFor = 0 },
+            onPick = { name, bytes -> boxFor = 0; vm.openBytes(name, bytes, forRef) }
+        )
+    }
+
     var askRef by remember { mutableStateOf(false) }
     LaunchedEffect(vm.doc) { if (vm.doc != null && vm.refDoc == null) askRef = true }
     if (askRef && vm.refDoc == null) {
@@ -144,8 +157,13 @@ fun DocRepairScreen(onBack: () -> Unit, onSettings: () -> Unit, vm: DocViewModel
                 )
             },
             confirmButton = {
-                TextButton(onClick = { askRef = false; refLauncher.launch(arrayOf("*/*")) }) {
-                    Text("MUAT NAIK", color = Neon.Green, fontFamily = Mono)
+                Row {
+                    TextButton(onClick = { askRef = false; boxFor = 2 }) {
+                        Text("DARI BOX", color = Neon.Magenta, fontFamily = Mono)
+                    }
+                    TextButton(onClick = { askRef = false; refLauncher.launch(arrayOf("*/*")) }) {
+                        Text("DARI TELEFON", color = Neon.Green, fontFamily = Mono)
+                    }
                 }
             },
             dismissButton = {
@@ -170,6 +188,9 @@ fun DocRepairScreen(onBack: () -> Unit, onSettings: () -> Unit, vm: DocViewModel
                 d?.let { "${it.type.label} · ${it.name}" } ?: "PDF · WORD · SLIDES · DIAGRAM",
                 onBack
             ) {
+                IconButton(onClick = { boxFor = 1 }) {
+                    Icon(Icons.Filled.CloudDownload, "Buka dari Box", tint = Neon.Cyan)
+                }
                 IconButton(onClick = { openLauncher.launch(arrayOf("*/*")) }) {
                     Icon(Icons.Filled.FolderOpen, "Buka", tint = Neon.Cyan)
                 }
@@ -181,6 +202,21 @@ fun DocRepairScreen(onBack: () -> Unit, onSettings: () -> Unit, vm: DocViewModel
                                 text = { Text("Lihat dokumen lengkap & perubahan") },
                                 leadingIcon = { Icon(Icons.Filled.TaskAlt, null, tint = Neon.Green) },
                                 onClick = { menu = false; vm.openComplete() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Buka dokumen komen (Skrin 2) — telefon") },
+                                leadingIcon = { Icon(Icons.Filled.RateReview, null, tint = Neon.Magenta) },
+                                onClick = { menu = false; refLauncher.launch(arrayOf("*/*")) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Buka dokumen komen (Skrin 2) — Box") },
+                                leadingIcon = { Icon(Icons.Filled.CloudDownload, null, tint = Neon.Magenta) },
+                                onClick = { menu = false; boxFor = 2 }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Simpan dokumen & laporan ke Box") },
+                                leadingIcon = { Icon(Icons.Filled.CloudUpload, null, tint = Neon.Green) },
+                                onClick = { menu = false; vm.saveToBox(0, 1, 2) }
                             )
                             DropdownMenuItem(
                                 text = { Text("Terima semua pembetulan") },
@@ -221,13 +257,14 @@ fun DocRepairScreen(onBack: () -> Unit, onSettings: () -> Unit, vm: DocViewModel
                     refName = vm.refDoc?.name,
                     onOpen = { openLauncher.launch(arrayOf("*/*")) },
                     onOpenRef = { refLauncher.launch(arrayOf("*/*")) },
+                    onBox = { boxFor = it },
                     onSettings = onSettings
                 )
             } else {
                 ActionBar(vm)
                 SplitPane(
                     first = { DocumentPane(vm) },
-                    second = { CommentPane(vm, onOpenRef = { refLauncher.launch(arrayOf("*/*")) }) }
+                    second = { CommentPane(vm, onOpenRef = { refLauncher.launch(arrayOf("*/*")) }, onOpenRefBox = { boxFor = 2 }) }
                 )
             }
         }
@@ -242,7 +279,8 @@ fun DocRepairScreen(onBack: () -> Unit, onSettings: () -> Unit, vm: DocViewModel
             onSaveDoc = { exportKind = 0; saveLauncher.launch(vm.exportTarget()) },
             onSaveSnaps = { exportKind = 2; saveLauncher.launch(vm.snapshotsName() to "application/pdf") },
             onSaveReport = { exportKind = 1; saveLauncher.launch(vm.reportName() to "text/plain") },
-            onShare = { FileUtil.shareText(ctx, vm.report()) }
+            onShare = { FileUtil.shareText(ctx, vm.report()) },
+            onSaveBox = { vm.saveToBox(0, 1, 2) }
         )
     }
 }
@@ -342,8 +380,8 @@ private fun PaneFrame(
 @Composable
 private fun DocumentPane(vm: DocViewModel) {
     val d = vm.doc ?: return
-    val hasOriginal = d.previews.isNotEmpty() || d.type == DocType.DOCX
-    var preview by remember(d) { mutableStateOf(hasOriginal) }
+    // 0 = ASAL (rupa fail sebenar), 1 = TEKS (blok boleh edit), 2 = BAHARU (rupa fail selepas dibaiki)
+    var mode by remember(d) { mutableIntStateOf(if (d.needsOcr && d.type != DocType.PDF) 1 else 0) }
     var editing by remember { mutableStateOf<DocBlock?>(null) }
     val listState = rememberLazyListState()
     val pendingByBlock = vm.comments.filter { it.status == CommentStatus.PENDING }.groupBy { it.blockId }
@@ -354,38 +392,47 @@ private fun DocumentPane(vm: DocViewModel) {
         val c = selected ?: return@LaunchedEffect
         val idx = vm.blocks.indexOfFirst { it.id == c.blockId }
         if (idx >= 0) {
-            preview = false
+            mode = 1
             listState.animateScrollToItem(idx)
+        }
+    }
+
+    // Jana fail "BAHARU" apabila mod BAHARU dipilih (dikira semula jika blok berubah)
+    var newBytes by remember(d) { mutableStateOf<ByteArray?>(null) }
+    var newBusy by remember { mutableStateOf(false) }
+    val blocksKey = vm.blocks.toList()
+    LaunchedEffect(mode, blocksKey) {
+        if (mode == 2) {
+            newBusy = true
+            newBytes = try { vm.exportDoc() } catch (_: Throwable) { null }
+            newBusy = false
         }
     }
 
     PaneFrame(
         "SKRIN 1 · DOKUMEN DIBAIKI",
-        "${vm.blocks.size} blok · $changed diubah · tekan blok untuk edit",
+        "${d.name} · ${vm.blocks.size} blok · $changed diubah",
         Neon.Cyan,
         trailing = {
-            if (hasOriginal) {
-                NeonChip("TEKS", !preview) { preview = false }
-                Spacer(Modifier.width(4.dp))
-                NeonChip("ASAL", preview) { preview = true }
-            }
+            NeonChip("ASAL", mode == 0) { mode = 0 }
+            Spacer(Modifier.width(4.dp))
+            NeonChip("TEKS", mode == 1) { mode = 1 }
+            Spacer(Modifier.width(4.dp))
+            NeonChip("BAHARU", mode == 2, Neon.Green) { mode = 2 }
         }
     ) {
         when {
-            preview && d.type == DocType.DOCX -> DocxOriginalView(d.bytes)
-            preview -> LazyColumn(
-                Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(d.previews) { bmp ->
-                    val img = remember(bmp) { bmp.asImageBitmap() }
-                    Image(
-                        img, null, contentScale = ContentScale.FillWidth,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+            mode == 0 -> OriginalDocView(d.type, d.bytes, d.blocks, d.previews)
+            mode == 2 -> {
+                val nb = newBytes
+                when {
+                    newBusy -> BusyBar("Menjana dokumen selepas dibaiki…")
+                    changed == 0 -> Text(
+                        "Belum ada perubahan. Terima pembetulan di Skrin 2 dahulu.",
+                        color = Neon.Dim, fontSize = 13.sp, modifier = Modifier.padding(16.dp)
                     )
-                }
-                if (d.type == DocType.PDF) item {
-                    Text("Pratonton halaman asal (maks 15 halaman)", color = Neon.Dim, fontSize = 10.sp, fontFamily = Mono)
+                    nb == null -> Text("Gagal menjana pratonton dokumen baharu.", color = Neon.Red, modifier = Modifier.padding(16.dp))
+                    else -> OriginalDocView(d.type, nb, vm.blocks.toList(), d.previews)
                 }
             }
             vm.blocks.isEmpty() -> Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
@@ -490,7 +537,7 @@ private fun EditBlockDialog(block: DocBlock, onDismiss: () -> Unit, onSave: (Str
 
 // ============================================================ SKRIN 2 · DOKUMEN KOMEN + PEMBETULAN
 @Composable
-private fun CommentPane(vm: DocViewModel, onOpenRef: () -> Unit) {
+private fun CommentPane(vm: DocViewModel, onOpenRef: () -> Unit, onOpenRefBox: () -> Unit) {
     var tab by remember(vm.refDoc) { mutableIntStateOf(if (vm.comments.isEmpty()) 1 else 0) } // 0 = pembetulan, 1 = dokumen komen
     LaunchedEffect(vm.comments.size) { if (vm.comments.isNotEmpty()) tab = 0 }
     var statusFilter by remember { mutableIntStateOf(0) }
@@ -529,7 +576,7 @@ private fun CommentPane(vm: DocViewModel, onOpenRef: () -> Unit) {
         }
     ) {
         if (ref == null && all.isEmpty()) {
-            RefEmptyState(onOpenRef)
+            RefEmptyState(onOpenRef, onOpenRefBox)
             return@PaneFrame
         }
         if (tab == 1 && ref != null) {
@@ -576,7 +623,8 @@ private fun CommentPane(vm: DocViewModel, onOpenRef: () -> Unit) {
                     onSelect = { vm.selectedCommentId = c.id },
                     onAccept = { vm.accept(c.id) },
                     onReject = { vm.reject(c.id) },
-                    onReopen = { vm.reopen(c.id) }
+                    onReopen = { vm.reopen(c.id) },
+                    onAddWord = { vm.addToDictionary(c.original) }
                 )
             }
         }
@@ -584,7 +632,7 @@ private fun CommentPane(vm: DocViewModel, onOpenRef: () -> Unit) {
 }
 
 @Composable
-private fun RefEmptyState(onOpenRef: () -> Unit) {
+private fun RefEmptyState(onOpenRef: () -> Unit, onOpenRefBox: () -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
@@ -597,6 +645,8 @@ private fun RefEmptyState(onOpenRef: () -> Unit) {
         )
         Spacer(Modifier.height(12.dp))
         NeonButton("BUKA DOKUMEN KOMEN", icon = Icons.Filled.FolderOpen, accent = Neon.Magenta, filled = true, onClick = onOpenRef)
+        Spacer(Modifier.height(8.dp))
+        NeonButton("DARI BOX SYARIKAT", icon = Icons.Filled.CloudDownload, accent = Neon.Magenta, onClick = onOpenRefBox)
         Spacer(Modifier.height(12.dp))
         Text(
             "Tanpa dokumen komen, butang semakan AI biasa (SEMAK AYAT, AYAT + PERKATAAN, SEMAKAN PENUH) masih boleh digunakan.",
@@ -607,29 +657,19 @@ private fun RefEmptyState(onOpenRef: () -> Unit) {
 
 @Composable
 private fun RefDocView(ref: com.anuar.docfix.doc.LoadedDoc) {
-    val hasOriginal = ref.previews.isNotEmpty() || ref.type == DocType.DOCX
-    var preview by remember(ref) { mutableStateOf(hasOriginal) }
+    var original by remember(ref) { mutableStateOf(true) }
     Column(Modifier.fillMaxSize()) {
-        if (hasOriginal && ref.blocks.isNotEmpty()) {
-            Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                NeonChip("HALAMAN", preview, Neon.Magenta) { preview = true }
-                NeonChip("TEKS", !preview, Neon.Magenta) { preview = false }
-            }
+        Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            NeonChip("ASAL", original, Neon.Magenta) { original = true }
+            if (ref.blocks.isNotEmpty()) NeonChip("TEKS", !original, Neon.Magenta) { original = false }
         }
-        if (preview && ref.type == DocType.DOCX) {
-            DocxOriginalView(ref.bytes)
-            return@Column
-        }
-        LazyColumn(
-            Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (preview && ref.previews.isNotEmpty()) {
-                items(ref.previews) { bmp ->
-                    val img = remember(bmp) { bmp.asImageBitmap() }
-                    Image(img, null, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)))
-                }
-            } else {
+        if (original) {
+            OriginalDocView(ref.type, ref.bytes, ref.blocks, ref.previews)
+        } else {
+            LazyColumn(
+                Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 items(ref.blocks, key = { it.id }) { b ->
                     Column {
                         Text(b.label.uppercase(), color = Neon.Magenta, fontFamily = Mono, fontSize = 9.sp)
@@ -662,7 +702,8 @@ private fun CommentCard(
     onSelect: () -> Unit,
     onAccept: () -> Unit,
     onReject: () -> Unit,
-    onReopen: () -> Unit
+    onReopen: () -> Unit,
+    onAddWord: () -> Unit = {}
 ) {
     val color = categoryColor(c.category)
     val sevColor = when (c.severity) { "tinggi" -> Neon.Red; "sederhana" -> Neon.Amber; else -> Neon.Green }
@@ -709,6 +750,14 @@ private fun CommentCard(
                 NeonButton("TOLAK", icon = Icons.Filled.Close, accent = Neon.Red, compact = true, onClick = onReject)
                 NeonButton("LIHAT", icon = Icons.Filled.MyLocation, accent = Neon.Cyan, compact = true, onClick = onSelect)
             }
+            else -> Unit
+        }
+        if (c.status == CommentStatus.PENDING && c.source == "KAMUS") {
+            Spacer(Modifier.height(6.dp))
+            NeonButton("TAMBAH KE KAMUS", icon = Icons.Filled.LibraryAdd, accent = Neon.Violet, compact = true, onClick = onAddWord)
+        }
+        when (c.status) {
+            CommentStatus.PENDING -> Unit
             CommentStatus.ACCEPTED -> Text("✓ DITERIMA", color = Neon.Green, fontFamily = Mono, fontSize = 11.sp)
             CommentStatus.REJECTED -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("✗ DITOLAK", color = Neon.Red, fontFamily = Mono, fontSize = 11.sp)
@@ -806,7 +855,7 @@ private fun DiffTerminal(label: String, original: String, suggestion: String) {
 
 // ============================================================ KEADAAN KOSONG
 @Composable
-private fun EmptyDocState(refName: String?, onOpen: () -> Unit, onOpenRef: () -> Unit, onSettings: () -> Unit) {
+private fun EmptyDocState(refName: String?, onOpen: () -> Unit, onOpenRef: () -> Unit, onBox: (Int) -> Unit, onSettings: () -> Unit) {
     val ctx = LocalContext.current
     val hasKey = remember { Prefs(ctx).apiKey.isNotBlank() }
     Column(
@@ -828,6 +877,8 @@ private fun EmptyDocState(refName: String?, onOpen: () -> Unit, onOpenRef: () ->
             Text("Dokumen yang hendak dibaiki (cth. CADANGAN_DRP). Paling baik guna fail .docx asal supaya format dikekalkan.", color = Neon.Text, fontSize = 13.sp)
             Spacer(Modifier.height(8.dp))
             NeonButton("BUKA DOKUMEN DIBAIKI", Modifier.fillMaxWidth(), Icons.Filled.FolderOpen, filled = true, compact = true, onClick = onOpen)
+            Spacer(Modifier.height(6.dp))
+            NeonButton("DARI BOX SYARIKAT", Modifier.fillMaxWidth(), Icons.Filled.CloudDownload, compact = true) { onBox(1) }
         }
         Spacer(Modifier.height(12.dp))
         HudCard(Modifier.fillMaxWidth(), accent = Neon.Magenta) {
@@ -839,6 +890,8 @@ private fun EmptyDocState(refName: String?, onOpen: () -> Unit, onOpenRef: () ->
                 Spacer(Modifier.height(6.dp))
             }
             NeonButton(if (refName == null) "BUKA DOKUMEN KOMEN" else "TUKAR DOKUMEN KOMEN", Modifier.fillMaxWidth(), Icons.Filled.RateReview, Neon.Magenta, compact = true, onClick = onOpenRef)
+            Spacer(Modifier.height(6.dp))
+            NeonButton("DARI BOX SYARIKAT", Modifier.fillMaxWidth(), Icons.Filled.CloudDownload, Neon.Magenta, compact = true) { onBox(2) }
         }
         Spacer(Modifier.height(12.dp))
         HudCard(Modifier.fillMaxWidth(), accent = Neon.Green) {
@@ -868,7 +921,8 @@ private fun CompleteDialog(
     onSaveDoc: () -> Unit,
     onSaveSnaps: () -> Unit,
     onSaveReport: () -> Unit,
-    onShare: () -> Unit
+    onShare: () -> Unit,
+    onSaveBox: () -> Unit
 ) {
     val d = vm.doc ?: return
     var tab by remember { mutableIntStateOf(0) }
@@ -955,6 +1009,7 @@ private fun CompleteDialog(
                 NeonButton("SIMPAN GAMBAR PERUBAHAN (PDF)", icon = Icons.Filled.PhotoLibrary, accent = Neon.Magenta, compact = true,
                     enabled = vm.snapshots.isNotEmpty() && !vm.snapBusy, onClick = onSaveSnaps)
                 NeonButton("SIMPAN MAKLUM BALAS", icon = Icons.Filled.Summarize, accent = Neon.Violet, compact = true, onClick = onSaveReport)
+                NeonButton("SIMPAN KE BOX", icon = Icons.Filled.CloudUpload, accent = Neon.Green, compact = true, onClick = onSaveBox)
                 NeonButton("KONGSI", icon = Icons.Filled.Share, accent = Neon.Amber, compact = true, onClick = onShare)
             }
         }
@@ -971,50 +1026,6 @@ private fun diffHighlight(orig: String, now: String): AnnotatedString = buildAnn
     while (s < orig.length - p && s < now.length - p && orig[orig.length - 1 - s] == now[now.length - 1 - s]) s++
     val end = now.length - s
     if (end > p) addStyle(SpanStyle(background = Neon.Green.copy(alpha = 0.28f), color = Neon.Green), p, end)
-}
-
-// ============================================================ PAPARAN ASAL DOCX
-private class DocxBridge(private val b64: String) {
-    @JavascriptInterface
-    fun data(): String = b64
-}
-
-/** Papar fail Word (.docx) seperti dokumen asal — teks, jadual & gambar — menggunakan mammoth.js. */
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-private fun DocxOriginalView(bytes: ByteArray) {
-    val b64 = remember(bytes) { android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP) }
-    val html = """<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
-<style>
-body{margin:0;background:#e8efe9;font-family:Calibri,Arial,sans-serif}
-#page{background:#fff;margin:10px;padding:22px 20px;box-shadow:0 1px 4px rgba(0,0,0,.25);color:#111;font-size:13px;line-height:1.45}
-table{border-collapse:collapse;width:100%;margin:8px 0}td,th{border:1px solid #999;padding:4px 6px;vertical-align:top}
-img{max-width:100%;height:auto}h1{font-size:20px}h2{font-size:17px}h3{font-size:15px}
-#msg{color:#555;padding:20px;font-size:13px}
-</style>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script></head>
-<body><div id="msg">Memaparkan dokumen asal…</div><div id="page" style="display:none"></div>
-<script>
-try{
- var b=atob(DocFix.data());var u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);
- mammoth.convertToHtml({arrayBuffer:u.buffer}).then(function(r){
-  var p=document.getElementById('page');p.innerHTML=r.value;p.style.display='block';document.getElementById('msg').style.display='none';
- }).catch(function(e){document.getElementById('msg').textContent='Gagal papar: '+e;});
-}catch(e){document.getElementById('msg').textContent='Paparan asal perlukan internet (mammoth.js). Guna tab TEKS. '+e;}
-</script></body></html>"""
-    AndroidView(
-        factory = { c ->
-            WebView(c).apply {
-                settings.javaScriptEnabled = true
-                settings.builtInZoomControls = true
-                settings.displayZoomControls = false
-                setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                addJavascriptInterface(DocxBridge(b64), "DocFix")
-                loadDataWithBaseURL("https://cdnjs.cloudflare.com/", html, "text/html", "UTF-8", null)
-            }
-        },
-        modifier = Modifier.fillMaxSize()
-    )
 }
 
 // ============================================================ MERMAID

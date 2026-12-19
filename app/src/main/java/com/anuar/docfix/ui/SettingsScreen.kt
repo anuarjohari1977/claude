@@ -21,12 +21,15 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.anuar.docfix.data.Box
 import com.anuar.docfix.data.ClaudeClient
 import com.anuar.docfix.data.Prefs
 import com.anuar.docfix.ui.components.*
 import com.anuar.docfix.ui.theme.Mono
 import com.anuar.docfix.ui.theme.Neon
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
 @Composable
@@ -38,6 +41,10 @@ fun SettingsScreen(onBack: () -> Unit) {
     var show by remember { mutableStateOf(false) }
     var model by remember { mutableStateOf(prefs.model) }
     var lang by remember { mutableStateOf(prefs.language) }
+    var boxLink by remember { mutableStateOf(prefs.boxLink) }
+    var boxPass by remember { mutableStateOf(prefs.boxPass) }
+    var boxFolder by remember { mutableStateOf(prefs.boxFolder) }
+    var boxStatus by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
 
@@ -45,6 +52,9 @@ fun SettingsScreen(onBack: () -> Unit) {
         prefs.apiKey = key
         prefs.model = model
         prefs.language = lang
+        prefs.boxLink = boxLink
+        prefs.boxPass = boxPass
+        prefs.boxFolder = boxFolder
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -113,6 +123,46 @@ fun SettingsScreen(onBack: () -> Unit) {
                     value = model, onValueChange = { model = it }, singleLine = true,
                     label = { Text("Atau taip ID model lain") }, colors = neonFieldColors(),
                     modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            HudCard(Modifier.fillMaxWidth(), accent = Neon.Green) {
+                SectionLabel("STORAN BOX SYARIKAT", Neon.Green)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = boxLink, onValueChange = { boxLink = it }, singleLine = true,
+                    label = { Text("Pautan kongsi Box") }, colors = neonFieldColors(), modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = boxPass, onValueChange = { boxPass = it }, singleLine = true,
+                    label = { Text("Kata laluan pautan (jika ada)") }, visualTransformation = PasswordVisualTransformation(),
+                    colors = neonFieldColors(), modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = boxFolder, onValueChange = { boxFolder = it }, singleLine = true,
+                    label = { Text("Folder simpanan dalam Box") }, colors = neonFieldColors(), modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                NeonButton("UJI BOX", icon = Icons.Filled.NetworkCheck, accent = Neon.Green, compact = true) {
+                    save()
+                    scope.launch {
+                        boxStatus = "Menghubungi Box…"
+                        boxStatus = try {
+                            val n = withContext(Dispatchers.IO) { Box.list(boxLink, boxPass, "") }.size
+                            "✓ Box disambung — $n item di folder utama"
+                        } catch (e: Exception) { "✗ ${e.message}" }
+                    }
+                }
+                boxStatus?.let {
+                    Spacer(Modifier.height(6.dp))
+                    Text(it, color = if (it.startsWith("✗")) Neon.Red else Neon.Green, fontFamily = Mono, fontSize = 12.sp)
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Fail diperbaiki disimpan ke: ${boxFolder.ifBlank { "DocFix" }}/<tahun-bulan>/<nama dokumen>/",
+                    color = Neon.Dim, fontSize = 11.sp
                 )
             }
 

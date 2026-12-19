@@ -132,8 +132,7 @@ object DocLoader {
             }
             throw Exception("Gagal baca PDF: $msg")
         }
-        val previews = try { renderPdf(ctx, bytes) } catch (_: Exception) { emptyList() }
-        return LoadedDoc(name, DocType.PDF, bytes, "application/pdf", blocks, previews, needsOcr = blocks.isEmpty())
+        return LoadedDoc(name, DocType.PDF, bytes, "application/pdf", blocks, emptyList(), needsOcr = blocks.isEmpty())
     }
 
     private fun pdfParagraphs(raw: String): List<String> {

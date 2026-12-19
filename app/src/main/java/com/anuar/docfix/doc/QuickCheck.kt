@@ -32,8 +32,15 @@ object QuickCheck {
     private val lowerAfterStop = Regex("(\\p{L}{4,}[.!?])(\\s+)(\\p{Ll}\\p{L}*)")
     private val spellRes = SPELLING.map { (w, r) -> Regex("\\b${Regex.escape(w)}\\b", RegexOption.IGNORE_CASE) to r }
 
-    fun run(blocks: List<DocBlock>, nextId: () -> Int, isPdf: Boolean = false): List<DocComment> {
+    private val wordRe = Regex("(?<![\\p{L}\\d])[\\p{L}][\\p{L}'\\-]*[\\p{L}](?![\\p{L}\\d])")
+
+    fun run(blocks: List<DocBlock>, nextId: () -> Int, isPdf: Boolean = false, kamus: Kamus? = null): List<DocComment> {
         val out = mutableListOf<DocComment>()
+        // kekerapan perkataan dalam seluruh dokumen: istilah yang kerap diulang biasanya betul
+        val freq = HashMap<String, Int>()
+        if (kamus != null) blocks.forEach { b -> wordRe.findAll(b.text).forEach { freq.merge(it.value.lowercase(), 1, Int::plus) } }
+        var kamusFlags = 0
+        val suggestCache = HashMap<String, String?>()
         for (b in blocks) {
             val t = b.text
             var count = 0
@@ -61,10 +68,33 @@ object QuickCheck {
                 add("AYAT", m.value, m.groupValues[1] + m.groupValues[2] + w.replaceFirstChar { it.uppercaseChar() },
                     "Ayat baharu dimulakan dengan huruf besar.")
             }
+            val flaggedWords = HashSet<String>()
             for ((re, right) in spellRes) {
                 re.findAll(t).forEach { m ->
                     val fixed = if (m.value.first().isUpperCase()) right.replaceFirstChar { it.uppercaseChar() } else right
+                    flaggedWords += m.value.lowercase()
                     add("EJAAN", m.value, fixed, "Ejaan/penulisan standard: \"$fixed\".")
+                }
+            }
+            // Kamus BM + EN (offline)
+            if (kamus != null && kamusFlags < 250) {
+                var inBlock = 0
+                for (m in wordRe.findAll(t)) {
+                    val w = m.value
+                    val lw = w.lowercase()
+                    if (w.length < 3 || w.any { it.isUpperCase() } || lw in flaggedWords) continue
+                    if ((freq[lw] ?: 0) >= 3) continue
+                    if (kamus.known(w)) continue
+                    flaggedWords += lw
+                    val sug = suggestCache.getOrPut(lw) { kamus.suggest(w, deep = suggestCache.size < 40) }
+                    if (inBlock >= 15) break
+                    inBlock++; kamusFlags++
+                    out += DocComment(
+                        nextId(), b.id, "EJAAN", "rendah", w, sug ?: w,
+                        if (sug != null) "Tiada dalam kamus BM/EN. Mungkin maksud: \"$sug\"."
+                        else "Tiada dalam kamus BM/EN — semak ejaan, atau TAMBAH KE KAMUS jika istilah betul.",
+                        source = "KAMUS"
+                    )
                 }
             }
         }

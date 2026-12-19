@@ -121,12 +121,25 @@ object PdfLocator {
 
 /** Pemapar halaman PDF berulang (fail dibuka sekali). */
 class PdfPageRenderer(ctx: Context, bytes: ByteArray) : Closeable {
-    private val file = File(ctx.cacheDir, "snap.pdf").apply { writeBytes(bytes) }
+    private val file = File.createTempFile("pdfview", ".pdf", ctx.cacheDir).apply { writeBytes(bytes) }
     private val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     private val renderer = PdfRenderer(pfd)
+    @Volatile
+    private var closed = false
 
+    val pageCount: Int get() = renderer.pageCount
+
+    /** Nisbah tinggi/lebar halaman (untuk ruang letak sebelum dipapar). */
+    @Synchronized
+    fun aspect(index: Int): Float {
+        if (closed || index < 0 || index >= renderer.pageCount) return 1.414f
+        val p = renderer.openPage(index)
+        try { return p.height.toFloat() / p.width } finally { p.close() }
+    }
+
+    @Synchronized
     fun render(index: Int, width: Int): Bitmap? {
-        if (index < 0 || index >= renderer.pageCount) return null
+        if (closed || index < 0 || index >= renderer.pageCount) return null
         val page = renderer.openPage(index)
         try {
             val h = (width.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
@@ -139,8 +152,12 @@ class PdfPageRenderer(ctx: Context, bytes: ByteArray) : Closeable {
         }
     }
 
+    @Synchronized
     override fun close() {
+        if (closed) return
+        closed = true
         try { renderer.close() } catch (_: Exception) {}
         try { pfd.close() } catch (_: Exception) {}
+        file.delete()
     }
 }

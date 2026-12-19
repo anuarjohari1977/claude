@@ -11,6 +11,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.anuar.docfix.ai.CheckMode
 import com.anuar.docfix.ai.Prompts
+import com.anuar.docfix.data.Box
 import com.anuar.docfix.data.ClaudeClient
 import com.anuar.docfix.data.ClaudeException
 import com.anuar.docfix.data.Prefs
@@ -54,48 +55,79 @@ class DocViewModel(app: Application) : AndroidViewModel(app) {
 
     val isDiagram get() = doc?.type == DocType.DIAGRAM_IMAGE || doc?.type == DocType.DIAGRAM_TEXT
 
-    fun open(uri: Uri) {
+    fun open(uri: Uri) = load(false) {
+        Triple(FileUtil.displayName(ctx, uri), FileUtil.mime(ctx, uri) ?: "", FileUtil.readBytes(ctx, uri))
+    }
+
+    fun openRef(uri: Uri) = load(true) {
+        Triple(FileUtil.displayName(ctx, uri), FileUtil.mime(ctx, uri) ?: "", FileUtil.readBytes(ctx, uri))
+    }
+
+    /** Buka fail yang dimuat turun dari Box. [ref] = true untuk Skrin 2 (dokumen komen). */
+    fun openBytes(name: String, bytes: ByteArray, ref: Boolean) = load(ref) { Triple(name, "", bytes) }
+
+    private fun load(ref: Boolean, source: () -> Triple<String, String, ByteArray>) {
         viewModelScope.launch {
-            busy = "Membuka dokumen…"
+            busy = if (ref) "Membuka dokumen komen…" else "Membuka dokumen…"
             try {
                 val loaded = withContext(Dispatchers.IO) {
-                    val name = FileUtil.displayName(ctx, uri)
-                    val mime = FileUtil.mime(ctx, uri) ?: ""
-                    DocLoader.load(ctx, name, mime, FileUtil.readBytes(ctx, uri))
+                    val (name, mime, bytes) = source()
+                    DocLoader.load(ctx, name, mime, bytes)
                 }
-                loadDoc(loaded)
-                message = when {
-                    loaded.needsOcr -> "PDF ini imej imbasan. Tekan butang semakan AI — Claude akan membaca teksnya dahulu."
-                    loaded.type == DocType.DIAGRAM_IMAGE -> "Diagram dimuatkan. Tekan SEMAKAN PENUH untuk analisis AI."
-                    else -> "${loaded.blocks.size} blok teks dimuatkan."
+                if (ref) {
+                    refDoc = loaded
+                    message = if (doc == null) "Dokumen komen dimuatkan. Sekarang buka dokumen yang hendak dibaiki (Skrin 1)."
+                    else "Dokumen komen dimuatkan. Tekan BAIKI IKUT KOMEN."
+                } else {
+                    loadDoc(loaded)
+                    message = when {
+                        loaded.needsOcr -> "PDF ini imej imbasan. Tekan butang semakan AI — Claude akan membaca teksnya dahulu."
+                        loaded.type == DocType.DIAGRAM_IMAGE -> "Diagram dimuatkan. Tekan SEMAKAN PENUH untuk analisis AI."
+                        else -> "${loaded.blocks.size} blok teks dimuatkan."
+                    }
                 }
             } catch (e: Exception) {
-                message = "Gagal buka: ${e.message}"
+                message = (if (ref) "Gagal buka dokumen komen: " else "Gagal buka: ") + e.message
             } finally {
                 busy = null
             }
         }
     }
 
-    fun openRef(uri: Uri) {
+    // ------------------------------------------------------------------ BOX
+    /** Simpan ke Box: [kind] 0 = dokumen diperbaiki, 1 = laporan maklum balas, 2 = PDF gambar perubahan. */
+    fun saveToBox(vararg kinds: Int) {
+        val d = doc ?: return
         viewModelScope.launch {
-            busy = "Membuka dokumen komen…"
+            val done = mutableListOf<String>()
             try {
-                val loaded = withContext(Dispatchers.IO) {
-                    val name = FileUtil.displayName(ctx, uri)
-                    val mime = FileUtil.mime(ctx, uri) ?: ""
-                    DocLoader.load(ctx, name, mime, FileUtil.readBytes(ctx, uri))
+                val month = java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.getDefault()).format(java.util.Date())
+                val base = d.name.substringBeforeLast('.').replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                for (kind in kinds) {
+                    if (kind == 2 && snapshots.isEmpty()) continue
+                    busy = "Menyimpan ke Box… (${done.size + 1}/${kinds.size})"
+                    val (name, mime) = when (kind) {
+                        1 -> reportName() to "text/plain"
+                        2 -> snapshotsName() to "application/pdf"
+                        else -> exportTarget()
+                    }
+                    val bytes = when (kind) {
+                        1 -> report().toByteArray()
+                        2 -> exportSnapshotsPdf()
+                        else -> exportDoc()
+                    }
+                    val path = "${prefs.boxFolder}/$month/$base/$name"
+                    done += withContext(Dispatchers.IO) { Box.upload(prefs.boxLink, prefs.boxPass, path, bytes, mime) }
                 }
-                refDoc = loaded
-                message = if (doc == null) "Dokumen komen dimuatkan. Sekarang buka dokumen yang hendak dibaiki (Skrin 1)."
-                else "Dokumen komen dimuatkan. Tekan BAIKI IKUT KOMEN."
+                message = "✓ Disimpan ke Box: " + done.joinToString(" · ")
             } catch (e: Exception) {
-                message = "Gagal buka dokumen komen: ${e.message}"
+                message = "Gagal simpan ke Box: ${e.message}" + if (done.isNotEmpty()) " (berjaya: ${done.size})" else ""
             } finally {
                 busy = null
             }
         }
     }
+
 
     fun openText(name: String, text: String) {
         loadDoc(DocLoader.fromText(name, text))
@@ -116,10 +148,27 @@ class DocViewModel(app: Application) : AndroidViewModel(app) {
         if (mode == CheckMode.RUJUKAN) { runRefFix(); return }
         if (mode == CheckMode.QUICK) {
             if (blocks.isEmpty()) { message = "Tiada teks untuk disemak. Guna semakan AI dahulu."; return }
-            val found = QuickCheck.run(blocks.toList(), { nextId++ }, d.type == DocType.PDF)
-            comments.removeAll { it.status == CommentStatus.PENDING && it.source == "PANTAS" }
-            comments.addAll(found)
-            message = if (found.isEmpty()) "Semakan pantas: tiada isu asas dijumpai." else "Semakan pantas: ${found.size} isu dijumpai."
+            val snapshot = blocks.toList()
+            viewModelScope.launch {
+                try {
+                    busy = "Memuatkan kamus Bahasa Melayu & English…"
+                    val kamus = withContext(Dispatchers.IO) { Kamus.get(ctx) }
+                    kamus.custom = prefs.customWords
+                    busy = "Semakan pantas (offline) + kamus BM/EN…"
+                    val found = withContext(Dispatchers.Default) {
+                        QuickCheck.run(snapshot, { synchronized(this@DocViewModel) { nextId++ } }, d.type == DocType.PDF, kamus)
+                    }
+                    comments.removeAll { it.status == CommentStatus.PENDING && (it.source == "PANTAS" || it.source == "KAMUS") }
+                    comments.addAll(found)
+                    val k = found.count { it.source == "KAMUS" }
+                    message = if (found.isEmpty()) "Semakan pantas: tiada isu dijumpai."
+                    else "Semakan pantas: ${found.size} isu (termasuk $k perkataan tiada dalam kamus)."
+                } catch (e: Throwable) {
+                    message = "Ralat semakan pantas: ${e.message}"
+                } finally {
+                    busy = null
+                }
+            }
             return
         }
         val client = clientOrNull() ?: return
@@ -495,13 +544,22 @@ class DocViewModel(app: Application) : AndroidViewModel(app) {
         return withContext(Dispatchers.Default) { ChangeSnapshots.toPdf(name, list) }
     }
 
+    /** Tambah perkataan ke kamus pengguna dan buang tanda bagi perkataan itu. */
+    fun addToDictionary(word: String) {
+        val w = word.lowercase().trim()
+        if (w.isEmpty()) return
+        prefs.customWords = prefs.customWords + w
+        comments.removeAll { it.source == "KAMUS" && it.status == CommentStatus.PENDING && it.original.equals(word, ignoreCase = true) }
+        message = "\"$w\" ditambah ke kamus."
+    }
+
     fun reopen(id: Int) {
         val i = comments.indexOfFirst { it.id == id }
         if (i >= 0 && comments[i].status == CommentStatus.REJECTED) comments[i] = comments[i].copy(status = CommentStatus.PENDING)
     }
 
     fun acceptAll() {
-        val ids = comments.filter { it.status == CommentStatus.PENDING && it.original.isNotEmpty() }.map { it.id }
+        val ids = comments.filter { it.status == CommentStatus.PENDING && it.original.isNotEmpty() && it.original != it.suggestion }.map { it.id }
         if (ids.isEmpty()) { message = "Tiada pembetulan untuk diterima."; return }
         var ok = 0
         var fail = 0

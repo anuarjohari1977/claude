@@ -17,8 +17,27 @@ class Prefs(ctx: Context) {
         get() = sp.getString("lang", "Bahasa Melayu") ?: "Bahasa Melayu"
         set(v) = sp.edit().putString("lang", v).apply()
 
+    /** Perkataan tambahan dalam kamus pengguna. */
+    var customWords: Set<String>
+        get() = sp.getStringSet("custom_words", emptySet())?.toSet() ?: emptySet()
+        set(v) = sp.edit().putStringSet("custom_words", v).apply()
+
+    /** Storan Box syarikat (pautan kongsi Nextcloud). */
+    var boxLink: String
+        get() = sp.getString("box_link", DEFAULT_BOX) ?: DEFAULT_BOX
+        set(v) = sp.edit().putString("box_link", v.trim()).apply()
+
+    var boxPass: String
+        get() = sp.getString("box_pass", "") ?: ""
+        set(v) = sp.edit().putString("box_pass", v).apply()
+
+    var boxFolder: String
+        get() = sp.getString("box_folder", "DocFix") ?: "DocFix"
+        set(v) = sp.edit().putString("box_folder", v.trim().trim('/').ifBlank { "DocFix" }).apply()
+
     companion object {
         const val DEFAULT_MODEL = "claude-sonnet-5-5"
+        const val DEFAULT_BOX = "https://box.fhsbatwork.com.my/s/3ycT34LTJWp8DkY"
         val MODELS = listOf(
             "claude-sonnet-5-5" to "Seimbang — disyorkan",
             "claude-opus-5-5" to "Paling bijak, lebih perlahan",

@@ -12,15 +12,30 @@ android {
         applicationId = "com.anuar.docfix"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        val run = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+        versionCode = run
+        versionName = "2.$run"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
+    // Kunci tandatangan tetap daripada GitHub Secrets (sama seperti LEGALS) supaya kemas kini boleh dipasang terus.
+    val ks = System.getenv("LEGALS_KEYSTORE")
+    signingConfigs {
+        if (ks != null) create("fixed") {
+            storeFile = file(ks)
+            storePassword = System.getenv("LEGALS_KS_PASS")
+            keyAlias = "legals"
+            keyPassword = System.getenv("LEGALS_KS_PASS")
+        }
+    }
     buildTypes {
+        debug {
+            isMinifyEnabled = false
+            if (ks != null) signingConfig = signingConfigs.getByName("fixed")
+        }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (ks != null) signingConfigs.getByName("fixed") else signingConfigs.getByName("debug")
         }
     }
     compileOptions {
