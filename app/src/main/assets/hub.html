@@ -460,6 +460,7 @@ body.light .crc,body.light .crp{background:#fffaf0;border-color:#e3d6b8}body.lig
 .psel option{color:#111}.psvg{width:100%;height:auto;display:block}.pgrid{display:grid;grid-template-columns:1fr;gap:0}@media(min-width:900px){.pgrid{grid-template-columns:1fr 1fr}}
 .psum{margin:6px 0 0;padding-left:20px;line-height:1.7;font-size:14px}.ptw{overflow-x:auto}
 body.light .psvg text{fill:#333}
+body.light .pline line{stroke:#c9c2b0}
 </style></head><body>
 <div class="scrim" onclick="document.body.classList.remove('drawer')"></div>
 <aside id="side"></aside>
@@ -664,13 +665,31 @@ function svgBars(rows,opt){ // rows: [label,[v1,v2..]] ; opt.colors, opt.max, op
    g+='<rect x="'+lw+'" y="'+y+'" width="'+w+'" height="'+(bh-4)+'" rx="5" fill="'+c+'"/><text x="'+(lw+w+6)+'" y="'+(y+bh-8)+'" fill="#eee" font-size="13" font-weight="700">'+(v==null?'-':v)+(opt.pct?'%':'')+'</text>'; y+=bh});
   y+=gap});
  return '<svg viewBox="0 0 '+W+' '+H+'" class="psvg">'+g+'</svg>'}
-function svgDaily(s,e,rec,clo){ const days=Math.round((e-s)/864e5)+1, W=640,H=170,pad=24, bw=(W-pad*2)/days;
- const R=new Array(days).fill(0),C=new Array(days).fill(0); rec.forEach(t=>{const i=Math.floor((t-s)/864e5); if(i>=0&&i<days)R[i]++}); clo.forEach(t=>{const i=Math.floor((t-s)/864e5); if(i>=0&&i<days)C[i]++});
- const mx=Math.max(1,...R,...C); let g='';
- for(let i=0;i<days;i++){const x=pad+i*bw; const hr=(H-40)*R[i]/mx, hc=(H-40)*C[i]/mx;
-  g+='<rect x="'+(x+1)+'" y="'+(H-20-hr)+'" width="'+(bw/2-1)+'" height="'+hr+'" fill="#5fb0ff"/><rect x="'+(x+bw/2)+'" y="'+(H-20-hc)+'" width="'+(bw/2-1)+'" height="'+hc+'" fill="#2ecc55"/>';
-  if(i%5==0){const d=new Date(s+i*864e5); g+='<text x="'+x+'" y="'+(H-5)+'" fill="#999" font-size="10">'+d.getDate()+'/'+(d.getMonth()+1)+'</text>'}}
- return '<svg viewBox="0 0 '+W+' '+H+'" class="psvg">'+g+'<text x="'+pad+'" y="12" fill="#5fb0ff" font-size="11">■ Diterima</text><text x="'+(pad+80)+'" y="12" fill="#2ecc55" font-size="11">■ Selesai (CLOSE)</text></svg>'}
+function svgDaily(s,e,T){ // carta garis berbilang siri: tiket OPEN harian ikut negeri + jumlah + selesai kumulatif
+ const days=Math.round((e-s)/864e5)+1, W=760,H=300,L=44,R=16,TP=34,B=36, now=Date.now();
+ const lastDay=Math.min(days-1,Math.floor((Math.min(e,now)-s)/864e5));
+ const sts=ALLST.filter(x=>x!='Lain-lain'||T.some(t=>t.s==x));
+ const at=k=>s+k*864e5+864e5-1;
+ const open=(k,f)=>T.filter(t=>f(t)&&t.m.created&&t.m.created<=at(k)&&(!t.m.closeT||t.m.closeT>at(k))).length;
+ const S=[{n:'Jumlah OPEN',c:'#9aa3ad',m:'+',v:[]}].concat(sts.map((x,i)=>({n:x,c:CLR[x]||'#888',m:['d','s','t','c','x'][i%5],v:[]}))).concat([{n:'Selesai (kumulatif)',c:'#2ecc55',m:'*',v:[]}]);
+ for(let k=0;k<=lastDay;k++){ S[0].v.push(open(k,()=>true)); sts.forEach((x,i)=>S[i+1].v.push(open(k,t=>t.s==x)));
+  S[S.length-1].v.push(T.filter(t=>t.m.closeT&&t.m.closeT>=s&&t.m.closeT<=at(k)).length) }
+ let mx=Math.max(1,...S.flatMap(q=>q.v)); const step=mx<=5?1:mx<=10?2:mx<=25?5:mx<=50?10:20; mx=Math.ceil(mx/step)*step;
+ const X=k=>L+(W-L-R)*k/Math.max(1,days-1), Y=v=>TP+(H-TP-B)*(1-v/mx);
+ let g='';
+ for(let v=0;v<=mx;v+=step){ g+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="rgba(255,255,255,.08)"/><line x1="'+(L-5)+'" x2="'+L+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="#8a8fb0"/>'+
+  '<text x="'+(L-9)+'" y="'+(Y(v)+4)+'" fill="#9aa0c8" font-size="12" font-weight="700" text-anchor="end">'+v+'</text>' }
+ g+='<line x1="'+L+'" x2="'+L+'" y1="'+TP+'" y2="'+(H-B)+'" stroke="#8a8fb0"/><line x1="'+L+'" x2="'+(W-R)+'" y1="'+(H-B)+'" y2="'+(H-B)+'" stroke="#8a8fb0"/>';
+ for(let k=0;k<days;k+=5){ const d=new Date(s+k*864e5); g+='<line x1="'+X(k)+'" x2="'+X(k)+'" y1="'+(H-B)+'" y2="'+(H-B+5)+'" stroke="#8a8fb0"/><text x="'+X(k)+'" y="'+(H-B+19)+'" fill="#9aa0c8" font-size="12" font-weight="700" text-anchor="'+(k+5>=days?'end':'middle')+'">'+d.getDate()+' '+MN[d.getMonth()]+'</text>' }
+ const mk=(m,x,y,c)=>m=='d'?'<path d="M'+x+' '+(y-4.5)+'L'+(x+4.5)+' '+y+'L'+x+' '+(y+4.5)+'L'+(x-4.5)+' '+y+'Z" fill="'+c+'"/>':m=='s'?'<rect x="'+(x-3.6)+'" y="'+(y-3.6)+'" width="7.2" height="7.2" fill="'+c+'"/>':
+  m=='t'?'<path d="M'+x+' '+(y-4.5)+'L'+(x+4.5)+' '+(y+3.5)+'L'+(x-4.5)+' '+(y+3.5)+'Z" fill="'+c+'"/>':m=='c'?'<circle cx="'+x+'" cy="'+y+'" r="3.8" fill="'+c+'"/>':
+  m=='*'?'<path d="M'+(x-4)+' '+y+'H'+(x+4)+'M'+x+' '+(y-4)+'V'+(y+4)+'M'+(x-3)+' '+(y-3)+'L'+(x+3)+' '+(y+3)+'M'+(x+3)+' '+(y-3)+'L'+(x-3)+' '+(y+3)+'" stroke="'+c+'" stroke-width="1.6"/>':
+  '<path d="M'+(x-4)+' '+y+'H'+(x+4)+'M'+x+' '+(y-4)+'V'+(y+4)+'" stroke="'+c+'" stroke-width="1.8"/>';
+ const every=Math.max(1,Math.ceil((lastDay+1)/31));
+ S.forEach(q=>{ if(!q.v.length) return; g+='<polyline fill="none" stroke="'+q.c+'" stroke-width="2" stroke-linejoin="round" points="'+q.v.map((v,k)=>X(k)+','+Y(v)).join(' ')+'"/>';
+  q.v.forEach((v,k)=>{ if(k%every==0||k==q.v.length-1) g+=mk(q.m,X(k),Y(v),q.c) }) });
+ let lg='', lx=L; S.forEach(q=>{ lg+=mk(q.m,lx+5,14,q.c)+'<text x="'+(lx+14)+'" y="18" fill="'+q.c+'" font-size="12" font-weight="700">'+esc(q.n)+'</text>'; lx+=28+q.n.length*7.3 });
+ return '<svg viewBox="0 0 '+W+' '+H+'" class="psvg pline">'+lg+g+'</svg>'}
 function perf(){
  const PF=META.perf||[], [ps,pe]=periodOf(PIDX), now=Date.now(), endRef=Math.min(pe,now);
  const T=PF.map(t=>({t,m:perfStat(t),s:(ALLST.indexOf(t.neg)>=0?t.neg:'Lain-lain')}));
@@ -727,7 +746,7 @@ function perf(){
  h+='<div class="sec"><h3>📝 Ringkasan</h3><ul class="psum">'+S.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>';
  h+='<div class="pgrid"><div class="sec"><h3>Diterima vs Selesai mengikut Negeri</h3>'+svgBars(SR.map(x=>[x.sn,[x.r,x.c]]),{colors:['#5fb0ff','#2ecc55']})+'<div class="us">■ biru = diterima • ■ hijau = selesai</div></div>'+
   '<div class="sec"><h3>Pematuhan SLA 3 hari mengikut Negeri</h3>'+svgBars(SR.map(x=>[x.sn,[x.sla]]),{max:100,pct:true,colors:v=>slaCol(v)})+'<div class="us">Hijau ≥ 80% • Kuning 50–79% • Merah &lt; 50%</div></div></div>';
- h+='<div class="sec"><h3>Aliran harian dalam tempoh</h3>'+svgDaily(ps,pe,rec.map(x=>x.m.created),clo.map(x=>x.m.closeT))+'</div>';
+ h+='<div class="sec"><h3>Aliran harian — tiket OPEN ikut negeri</h3>'+svgDaily(ps,pe,T)+'<div class="us">Bilangan tiket OPEN pada setiap hari dalam tempoh, mengikut negeri. Garis hijau = jumlah tiket diselesaikan (kumulatif) sejak awal tempoh.</div></div>';
  h+='<div class="pgrid"><div class="sec"><h3>Skor prestasi pengguna</h3>'+(UR.filter(x=>x.sc!=null).length?svgBars(UR.filter(x=>x.sc!=null).slice(0,10).map(x=>[x.n,[x.sc]]),{max:100,colors:v=>slaCol(v)}):'<div class="us">Tiada data</div>')+
   '<div class="us">Skor = 50% SLA 3 hari + 30% tepat masa + 20% kepantasan tindakan pertama</div></div>'+
   '<div class="sec"><h3>Isu paling kerap</h3>'+(IR.length?svgBars(IR.slice(0,8).map(x=>[x.k,[x.r,x.c]]),{colors:['#a970ff','#2ecc55']}):'<div class="us">Tiada data</div>')+'<div class="us">■ ungu = diterima • ■ hijau = selesai</div></div></div>';
