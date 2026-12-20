@@ -39,9 +39,13 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         web = WebView(this)
         web.setBackgroundColor(0xFF0B1220.toInt())
-        setContentView(web)
-        // Elak header bertindih dengan status bar (Android 15 edge-to-edge)
-        ViewCompat.setOnApplyWindowInsetsListener(web) { v, insets ->
+        // Bekas WebView — jarak status bar & nav bar dikenakan pada bekas (WebView abaikan padding sendiri)
+        val root = android.widget.FrameLayout(this)
+        root.setBackgroundColor(0xFF0B1220.toInt())
+        root.addView(web, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
+        setContentView(root)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
