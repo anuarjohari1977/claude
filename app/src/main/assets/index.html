@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>ANUAR PLAN</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">▤</span><div><b>ANUAR PLAN</b><small id="projName">Tiada projek</small></div></div>
+  <button class="icon" id="btnSettings" title="Tetapan">⚙</button>
+</header>
+
+<main id="view"></main>
+
+<nav class="bottom">
+  <button data-v="projek" class="on"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span>Projek</span></button>
+  <button data-v="tugasan"><svg viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12"/><path d="M3.5 6l1 1 2-2M3.5 12l1 1 2-2M3.5 18l1 1 2-2"/></svg><span>Tugasan</span></button>
+  <button data-v="timeplan"><svg viewBox="0 0 24 24"><path d="M3 4v16h18"/><path d="M7 8h8M10 12h9M7 16h6"/></svg><span>Timeplan</span></button>
+  <button data-v="analisis"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.4 6.4"/></svg><span>Analisis</span></button>
+  <button data-v="ai"><svg viewBox="0 0 24 24"><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/></svg><span>AI Cloud</span></button>
+</nav>
+
+<div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
+<div id="toast" class="toast hidden"></div>
+<input type="file" id="fileInput" multiple hidden>
+
+<script src="jszip.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

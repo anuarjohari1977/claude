@@ -1,0 +1,710 @@
+/* ANUAR PLAN — app planning kerja dengan analisis automatik & Claude API */
+'use strict';
+
+/* ================= UTIL ================= */
+const $ = s => document.querySelector(s);
+const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DAY = 86400000;
+const pd = s => { if (!s) return null; const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const fd = d => d ? `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` : '';
+const today = () => { const d = new Date(); d.setHours(0,0,0,0); return d; };
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const diffDays = (a, b) => Math.round((pd(b) - pd(a)) / DAY);
+const BULAN = ['Jan','Feb','Mac','Apr','Mei','Jun','Jul','Ogo','Sep','Okt','Nov','Dis'];
+const HARI = ['Ahd','Isn','Sel','Rab','Kha','Jum','Sab'];
+const fmtD = s => { const d = pd(s); return d ? `${d.getDate()} ${BULAN[d.getMonth()]} ${d.getFullYear()}` : '-'; };
+const isAndroid = typeof window.Android !== 'undefined';
+
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.remove('hidden'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.add('hidden'), 2600); }
+
+/* ================= STATE ================= */
+const DEF_SETTINGS = { apiKey: '', model: 'claude-sonnet-5-5', weekend: [0, 6], hoursPerDay: 8, holidays: '' };
+let S = load();
+function load() {
+  try { const s = JSON.parse(localStorage.getItem('anuarplan') || 'null'); if (s) { s.settings = Object.assign({}, DEF_SETTINGS, s.settings); return s; } } catch (e) {}
+  return { projects: [], currentId: null, settings: { ...DEF_SETTINGS } };
+}
+function save() { localStorage.setItem('anuarplan', JSON.stringify(S)); }
+const P = () => S.projects.find(p => p.id === S.currentId) || null;
+
+/* ================= INDEXEDDB (dokumen rujukan) ================= */
+let dbP = null;
+function db() {
+  if (dbP) return dbP;
+  dbP = new Promise((res, rej) => {
+    const r = indexedDB.open('anuarplan-docs', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('docs', { keyPath: 'id' }).createIndex('pid', 'projectId');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  return dbP;
+}
+async function docsOf(pid) {
+  const d = await db();
+  return new Promise(res => { const q = d.transaction('docs').objectStore('docs').index('pid').getAll(pid); q.onsuccess = () => res(q.result || []); });
+}
+async function putDoc(o) { const d = await db(); return new Promise(res => { const tx = d.transaction('docs', 'readwrite'); tx.objectStore('docs').put(o); tx.oncomplete = res; }); }
+async function delDoc(id) { const d = await db(); return new Promise(res => { const tx = d.transaction('docs', 'readwrite'); tx.objectStore('docs').delete(id); tx.oncomplete = res; }); }
+
+/* ================= KIRAAN DURASI ================= */
+function holidaySet() { return new Set((S.settings.holidays || '').split(/[\s,;]+/).filter(Boolean)); }
+function workDays(start, end) {
+  const a = pd(start), b = pd(end); if (!a || !b || b < a) return 0;
+  const we = S.settings.weekend, hs = holidaySet(); let n = 0;
+  for (let d = new Date(a); d <= b; d = addDays(d, 1)) if (!we.includes(d.getDay()) && !hs.has(fd(d))) n++;
+  return n;
+}
+function calDays(start, end) { const a = pd(start), b = pd(end); return a && b && b >= a ? diffDays(start, end) + 1 : 0; }
+function endFromWorkDays(start, n) {
+  let d = pd(start); if (!d || n < 1) return start;
+  const we = S.settings.weekend, hs = holidaySet(); let c = 0;
+  while (true) { if (!we.includes(d.getDay()) && !hs.has(fd(d))) c++; if (c >= n) break; d = addDays(d, 1); }
+  return fd(d);
+}
+function taskHours(t) { return Number(t.hours) || workDays(t.start, t.end) * (S.settings.hoursPerDay || 8); }
+function projectSpan(p) {
+  const ts = p.tasks.filter(t => t.start && t.end);
+  let s = p.start, e = p.end;
+  ts.forEach(t => { if (!s || t.start < s) s = t.start; if (!e || t.end > e) e = t.end; });
+  return { start: s, end: e };
+}
+
+/* ================= ANALISIS AUTOMATIK (tempatan) ================= */
+function analyse(p) {
+  const T = today(), ts = fd(T), tasks = p.tasks, issues = [];
+  const n = tasks.length;
+  const done = tasks.filter(t => t.status === 'Selesai').length;
+  const totH = tasks.reduce((a, t) => a + taskHours(t), 0);
+  const progW = totH ? tasks.reduce((a, t) => a + taskHours(t) * (t.status === 'Selesai' ? 100 : (Number(t.progress) || 0)), 0) / totH : 0;
+  const span = projectSpan(p);
+  // kemajuan sepatutnya ikut masa (planned value)
+  let planned = 0;
+  tasks.forEach(t => {
+    const cd = calDays(t.start, t.end); if (!cd) return;
+    let f = ts < t.start ? 0 : ts > t.end ? 1 : (diffDays(t.start, ts) + 1) / cd;
+    planned += taskHours(t) * f * 100;
+  });
+  planned = totH ? planned / totH : 0;
+  const spi = planned > 0 ? progW / planned : 1;
+
+  const overdue = tasks.filter(t => t.end && t.end < ts && t.status !== 'Selesai');
+  overdue.forEach(t => issues.push({ lv: 'hi', m: `Lewat: <b>${esc(t.title)}</b> sepatutnya siap ${fmtD(t.end)} (${diffDays(t.end, ts)} hari lewat, ${t.progress || 0}% siap).` }));
+  const lateStart = tasks.filter(t => t.start && t.start < ts && t.status === 'Belum' && !(t.end < ts));
+  lateStart.forEach(t => issues.push({ lv: 'md', m: `Belum bermula: <b>${esc(t.title)}</b> dijadual mula ${fmtD(t.start)}.` }));
+  tasks.forEach(t => {
+    if (!t.start || !t.end) issues.push({ lv: 'md', m: `Tarikh tidak lengkap: <b>${esc(t.title)}</b>.` });
+    else if (t.end < t.start) issues.push({ lv: 'hi', m: `Tarikh tamat sebelum tarikh mula: <b>${esc(t.title)}</b>.` });
+    (t.deps || []).forEach(did => {
+      const d = tasks.find(x => x.id === did);
+      if (d && d.end && t.start && t.start <= d.end) issues.push({ lv: 'hi', m: `Konflik kebergantungan: <b>${esc(t.title)}</b> mula ${fmtD(t.start)} sebelum <b>${esc(d.title)}</b> tamat ${fmtD(d.end)}.` });
+    });
+  });
+  if (p.end && span.end && span.end > p.end) issues.push({ lv: 'hi', m: `Jadual tugasan melepasi tarikh sasaran projek (${fmtD(p.end)}) — tamat sebenar ${fmtD(span.end)}.` });
+
+  // beban kerja PIC (jam/hari bertindih)
+  const load = {};
+  tasks.filter(t => t.start && t.end && t.status !== 'Selesai').forEach(t => {
+    const wd = workDays(t.start, t.end) || 1, perDay = taskHours(t) / wd, who = (t.pic || 'Tiada PIC').trim();
+    for (let d = pd(t.start); d <= pd(t.end); d = addDays(d, 1)) {
+      if (S.settings.weekend.includes(d.getDay())) continue;
+      const k = who + '|' + fd(d); load[k] = (load[k] || 0) + perDay;
+    }
+  });
+  const over = {};
+  Object.entries(load).forEach(([k, h]) => { const [who, d] = k.split('|'); if (h > (S.settings.hoursPerDay || 8) + 0.01) { (over[who] = over[who] || []).push(d); } });
+  Object.entries(over).forEach(([who, ds]) => { ds.sort(); issues.push({ lv: 'md', m: `Beban berlebihan: <b>${esc(who)}</b> melebihi ${S.settings.hoursPerDay} jam/hari pada ${ds.length} hari (mula ${fmtD(ds[0])}).` }); });
+  const noPic = tasks.filter(t => !t.pic).length;
+  if (noPic) issues.push({ lv: 'info', m: `${noPic} tugasan belum ada PIC.` });
+
+  // laluan kritikal ringkas (rantai kebergantungan terpanjang ikut hari kalendar)
+  const memo = {};
+  const chain = t => {
+    if (memo[t.id]) return memo[t.id];
+    memo[t.id] = { len: 0, path: [] };
+    let best = { len: 0, path: [] };
+    (t.deps || []).forEach(id => { const d = tasks.find(x => x.id === id); if (d) { const c = chain(d); if (c.len > best.len) best = c; } });
+    return memo[t.id] = { len: best.len + calDays(t.start, t.end), path: [...best.path, t] };
+  };
+  let crit = { len: 0, path: [] };
+  tasks.forEach(t => { const c = chain(t); if (c.len > crit.len) crit = c; });
+
+  const next7 = tasks.filter(t => t.start >= ts && t.start <= fd(addDays(T, 7)) && t.status !== 'Selesai');
+  let score = 100 - overdue.length * 12 - issues.filter(i => i.lv === 'hi').length * 6 - issues.filter(i => i.lv === 'md').length * 3;
+  if (spi < 0.9) score -= Math.round((0.9 - spi) * 60);
+  score = Math.max(0, Math.min(100, score));
+  if (!issues.length && n) issues.push({ lv: 'ok', m: 'Tiada isu dikesan. Plan kelihatan sihat.' });
+  return { n, done, totH, prog: progW, planned, spi, overdue, next7, issues, span, crit, score, over };
+}
+
+/* ================= NAVIGASI ================= */
+let view = 'projek';
+document.querySelectorAll('nav.bottom button').forEach(b => b.onclick = () => go(b.dataset.v));
+$('#btnSettings').onclick = () => openSettings();
+function go(v) {
+  view = v;
+  document.querySelectorAll('nav.bottom button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  render(); window.scrollTo(0, 0);
+}
+window.goBack = () => {
+  if (!$('#modal').classList.contains('hidden')) { closeModal(); return true; }
+  if (view !== 'projek') { go('projek'); return true; }
+  return false;
+};
+function render() {
+  const p = P();
+  $('#projName').textContent = p ? p.name : 'Tiada projek';
+  if (view !== 'projek' && !p) { $('#view').innerHTML = `<div class="empty">Cipta atau pilih projek dahulu.<br><br><button class="btn pri" onclick="go('projek')">Ke Projek</button></div>`; return; }
+  ({ projek: vProjek, tugasan: vTugasan, timeplan: vTimeplan, analisis: vAnalisis, ai: vAI })[view]();
+}
+function openModal(html) { $('#sheet').innerHTML = html; $('#modal').classList.remove('hidden'); }
+function closeModal() { $('#modal').classList.add('hidden'); }
+$('#modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
+
+/* ================= VIEW: PROJEK ================= */
+function vProjek() {
+  const p = P();
+  let h = `<div class="row"><h2 class="sp">Projek</h2><button class="btn pri sm" onclick="editProject()">+ Projek Baru</button></div>`;
+  if (!S.projects.length) h += `<div class="empty">Belum ada projek.<br>Tekan <b>+ Projek Baru</b> untuk mula,<br>atau guna tab <b>AI Cloud</b> untuk jana plan daripada dokumen.</div>`;
+  S.projects.forEach(x => {
+    const a = analyse(x), sp = projectSpan(x);
+    h += `<div class="card proj ${x.id === S.currentId ? 'on' : ''}" onclick="pickProject('${x.id}')">
+      <div class="row"><b class="sp">${esc(x.name)}</b><span class="chip">${x.tasks.length} tugasan</span></div>
+      <div class="mut">${fmtD(sp.start)} → ${fmtD(sp.end)} · ${calDays(sp.start, sp.end)} hari</div>
+      <div class="bar"><div style="width:${a.prog.toFixed(0)}%"></div></div>
+      <div class="mut" style="margin-top:4px">${a.prog.toFixed(0)}% siap · Skor kesihatan ${a.score}</div></div>`;
+  });
+  if (p) {
+    h += `<h3>Butiran projek semasa</h3><div class="card">
+      <div class="mut">Objektif</div><div>${esc(p.objective) || '-'}</div>
+      <div class="mut" style="margin-top:8px">Keterangan</div><div style="white-space:pre-wrap">${esc(p.desc) || '-'}</div>
+      <div class="grid2" style="margin-top:8px"><div><div class="mut">Pemilik</div>${esc(p.owner) || '-'}</div><div><div class="mut">Sasaran</div>${fmtD(p.start)} → ${fmtD(p.end)}</div></div>
+      <div class="row wrap" style="margin-top:10px"><button class="btn sm" onclick="editProject('${p.id}')">Edit</button>
+      <button class="btn sm" onclick="dupProject('${p.id}')">Salin</button>
+      <button class="btn sm red" onclick="delProject('${p.id}')">Padam</button></div></div>`;
+  }
+  $('#view').innerHTML = h;
+}
+window.pickProject = id => { S.currentId = id; save(); render(); };
+window.editProject = id => {
+  const p = id ? S.projects.find(x => x.id === id) : { name: '', objective: '', desc: '', owner: 'KHAIRUL ANUAR JOHARI', start: fd(today()), end: '' };
+  openModal(`<h2>${id ? 'Edit' : 'Projek Baru'}</h2>
+    <label>Nama projek *</label><input id="f_name" value="${esc(p.name)}">
+    <label>Objektif</label><textarea id="f_obj" style="min-height:60px">${esc(p.objective)}</textarea>
+    <label>Keterangan / skop</label><textarea id="f_desc">${esc(p.desc)}</textarea>
+    <label>Pemilik / disediakan oleh</label><input id="f_owner" value="${esc(p.owner)}">
+    <div class="grid2"><div><label>Tarikh mula</label><input type="date" id="f_s" value="${p.start || ''}"></div>
+    <div><label>Tarikh sasaran siap</label><input type="date" id="f_e" value="${p.end || ''}"></div></div>
+    <button class="btn pri full" onclick="saveProject('${id || ''}')">Simpan</button>`);
+};
+window.saveProject = id => {
+  const name = $('#f_name').value.trim(); if (!name) return toast('Nama projek diperlukan');
+  const data = { name, objective: $('#f_obj').value.trim(), desc: $('#f_desc').value.trim(), owner: $('#f_owner').value.trim(), start: $('#f_s').value, end: $('#f_e').value };
+  if (id) Object.assign(S.projects.find(x => x.id === id), data);
+  else { const p = { id: uid(), createdAt: Date.now(), tasks: [], ai: {}, ...data }; S.projects.unshift(p); S.currentId = p.id; }
+  save(); closeModal(); render();
+if (isAndroid) setTimeout(() => checkUpdate(false), 2500);
+};
+window.dupProject = id => { const o = JSON.parse(JSON.stringify(S.projects.find(x => x.id === id))); o.id = uid(); o.name += ' (salinan)'; S.projects.unshift(o); S.currentId = o.id; save(); render(); toast('Projek disalin'); };
+window.delProject = async id => {
+  if (!confirm('Padam projek ini beserta semua tugasan & dokumen?')) return;
+  (await docsOf(id)).forEach(d => delDoc(d.id));
+  S.projects = S.projects.filter(x => x.id !== id); if (S.currentId === id) S.currentId = S.projects[0]?.id || null; save(); render();
+if (isAndroid) setTimeout(() => checkUpdate(false), 2500);
+};
+
+/* ================= VIEW: TUGASAN ================= */
+function phases(p) { const s = []; p.tasks.forEach(t => { const f = t.phase || 'Umum'; if (!s.includes(f)) s.push(f); }); return s; }
+function vTugasan() {
+  const p = P(), ts = fd(today());
+  let h = `<div class="row"><h2 class="sp">Susun atur & keterangan</h2><button class="btn pri sm" onclick="editTask()">+ Tugasan</button></div>`;
+  if (!p.tasks.length) h += `<div class="empty">Tiada tugasan lagi.</div>`;
+  phases(p).forEach(f => {
+    const list = p.tasks.filter(t => (t.phase || 'Umum') === f);
+    const fs = list.map(t => t.start).filter(Boolean).sort()[0], fe = list.map(t => t.end).filter(Boolean).sort().pop();
+    h += `<div class="phase">${esc(f)} · ${fmtD(fs)} → ${fmtD(fe)}</div>`;
+    list.forEach(t => {
+      const late = t.end && t.end < ts && t.status !== 'Selesai';
+      const prog = t.status === 'Selesai' ? 100 : (t.progress || 0);
+      h += `<div class="card task" onclick="editTask('${t.id}')">
+        <div class="row"><span class="t sp">${esc(t.title)}</span><span class="chip ${t.status}">${late ? '⚠ ' : ''}${t.status}</span></div>
+        ${t.desc ? `<div class="mut" style="margin-top:3px;white-space:pre-wrap">${esc(t.desc.length > 160 ? t.desc.slice(0, 160) + '…' : t.desc)}</div>` : ''}
+        <div class="meta"><span>📅 ${fmtD(t.start)} → ${fmtD(t.end)}</span><span>⏱ ${calDays(t.start, t.end)} hari · ${workDays(t.start, t.end)} hari kerja · ${taskHours(t)} jam</span>
+        ${t.pic ? `<span>👤 ${esc(t.pic)}</span>` : ''}<span class="chip ${t.priority}">${t.priority}</span>
+        ${(t.deps || []).length ? `<span>🔗 ${t.deps.map(d => esc(p.tasks.find(x => x.id === d)?.title || '?')).join(', ')}</span>` : ''}</div>
+        <div class="bar"><div style="width:${prog}%"></div></div>
+        <div class="row" style="margin-top:6px" onclick="event.stopPropagation()"><span class="mut sp">${prog}%</span>
+          <button class="btn sm" onclick="moveTask('${t.id}',-1)">▲</button><button class="btn sm" onclick="moveTask('${t.id}',1)">▼</button></div></div>`;
+    });
+  });
+  if (p.tasks.length) h += `<button class="btn full" onclick="sortTasks()">Susun ikut tarikh mula</button>`;
+  $('#view').innerHTML = h;
+}
+window.moveTask = (id, dir) => { const a = P().tasks, i = a.findIndex(t => t.id === id), j = i + dir; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; save(); render(); };
+window.sortTasks = () => { P().tasks.sort((a, b) => (a.start || '9').localeCompare(b.start || '9')); save(); render(); toast('Disusun ikut tarikh'); };
+window.editTask = id => {
+  const p = P(), last = p.tasks[p.tasks.length - 1];
+  const t = id ? p.tasks.find(x => x.id === id) : { title: '', desc: '', phase: last?.phase || '', pic: '', start: last?.end ? fd(addDays(pd(last.end), 1)) : (p.start || fd(today())), end: '', hours: '', progress: 0, status: 'Belum', priority: 'Sederhana', deps: [] };
+  const others = p.tasks.filter(x => x.id !== id);
+  openModal(`<h2>${id ? 'Edit tugasan' : 'Tugasan baru'}</h2>
+    <label>Tajuk tugasan *</label><input id="t_title" value="${esc(t.title)}">
+    <label>Keterangan</label><textarea id="t_desc">${esc(t.desc)}</textarea>
+    <div class="grid2"><div><label>Fasa</label><input id="t_phase" list="phl" value="${esc(t.phase)}"><datalist id="phl">${phases(p).map(f => `<option value="${esc(f)}">`).join('')}</datalist></div>
+    <div><label>PIC</label><input id="t_pic" value="${esc(t.pic)}"></div></div>
+    <div class="grid2"><div><label>Tarikh mula</label><input type="date" id="t_s" value="${t.start || ''}"></div>
+    <div><label>Tarikh tamat</label><input type="date" id="t_e" value="${t.end || ''}"></div></div>
+    <div class="grid3"><div><label>Hari kerja</label><input type="number" min="1" id="t_wd" placeholder="auto"></div>
+    <div><label>Jam (anggaran)</label><input type="number" min="0" id="t_h" value="${t.hours || ''}" placeholder="auto"></div>
+    <div><label>Kemajuan %</label><input type="number" min="0" max="100" id="t_p" value="${t.progress || 0}"></div></div>
+    <div class="mut" id="t_dur" style="margin-top:6px"></div>
+    <div class="grid2"><div><label>Status</label><select id="t_st">${['Belum', 'Berjalan', 'Selesai', 'Tertangguh'].map(s => `<option ${s === t.status ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+    <div><label>Keutamaan</label><select id="t_pr">${['Tinggi', 'Sederhana', 'Rendah'].map(s => `<option ${s === t.priority ? 'selected' : ''}>${s}</option>`).join('')}</select></div></div>
+    <label>Bergantung pada (mesti siap dahulu)</label>
+    <div class="card" style="max-height:150px;overflow:auto;margin:0">${others.length ? others.map(o => `<label style="display:flex;gap:8px;color:var(--tx);margin:4px 0"><input type="checkbox" style="width:auto" value="${o.id}" class="t_dep" ${(t.deps || []).includes(o.id) ? 'checked' : ''}>${esc(o.title)}</label>`).join('') : '<span class="mut">Tiada tugasan lain</span>'}</div>
+    <button class="btn pri full" onclick="saveTask('${id || ''}')">Simpan</button>
+    ${id ? `<button class="btn red full" onclick="delTask('${id}')">Padam tugasan</button>` : ''}`);
+  const upd = () => { const s = $('#t_s').value, e = $('#t_e').value; $('#t_dur').textContent = s && e ? `Durasi: ${calDays(s, e)} hari kalendar · ${workDays(s, e)} hari kerja · ${workDays(s, e) * S.settings.hoursPerDay} jam (pada ${S.settings.hoursPerDay} jam/hari)` : ''; };
+  $('#t_s').onchange = () => { const n = Number($('#t_wd').value); if (n) $('#t_e').value = endFromWorkDays($('#t_s').value, n); upd(); };
+  $('#t_e').onchange = upd;
+  $('#t_wd').oninput = () => { const n = Number($('#t_wd').value); if (n && $('#t_s').value) $('#t_e').value = endFromWorkDays($('#t_s').value, n); upd(); };
+  upd();
+};
+window.saveTask = id => {
+  const p = P(), title = $('#t_title').value.trim(); if (!title) return toast('Tajuk diperlukan');
+  const d = { title, desc: $('#t_desc').value.trim(), phase: $('#t_phase').value.trim(), pic: $('#t_pic').value.trim(), start: $('#t_s').value, end: $('#t_e').value,
+    hours: $('#t_h').value ? Number($('#t_h').value) : '', progress: Math.max(0, Math.min(100, Number($('#t_p').value) || 0)), status: $('#t_st').value, priority: $('#t_pr').value,
+    deps: [...document.querySelectorAll('.t_dep:checked')].map(c => c.value) };
+  if (d.status === 'Selesai') d.progress = 100;
+  if (d.progress > 0 && d.progress < 100 && d.status === 'Belum') d.status = 'Berjalan';
+  if (id) Object.assign(p.tasks.find(x => x.id === id), d); else p.tasks.push({ id: uid(), ...d });
+  save(); closeModal(); render();
+if (isAndroid) setTimeout(() => checkUpdate(false), 2500);
+};
+window.delTask = id => { if (!confirm('Padam tugasan ini?')) return; const p = P(); p.tasks = p.tasks.filter(t => t.id !== id); p.tasks.forEach(t => t.deps = (t.deps || []).filter(d => d !== id)); save(); closeModal(); render(); };
+
+/* ================= VIEW: TIMEPLAN (Gantt + time vs date) ================= */
+let zoom = 'hari';
+function vTimeplan() {
+  const p = P(), sp = projectSpan(p);
+  let h = `<div class="row"><h2 class="sp">Timeplan</h2><div class="seg">${['hari', 'minggu', 'bulan'].map(z => `<button class="${z === zoom ? 'on' : ''}" onclick="zoom='${z}';render()">${z[0].toUpperCase() + z.slice(1)}</button>`).join('')}</div></div>`;
+  const tasks = p.tasks.filter(t => t.start && t.end);
+  if (!tasks.length) { $('#view').innerHTML = h + `<div class="empty">Tambah tugasan bertarikh untuk lihat carta Gantt.</div>`; return; }
+  h += `<div class="mut" style="margin-bottom:8px">${fmtD(sp.start)} → ${fmtD(sp.end)} · ${calDays(sp.start, sp.end)} hari kalendar · ${workDays(sp.start, sp.end)} hari kerja</div>`;
+  const G = gantt(p, tasks, sp);
+  h += `<div class="gantt-wrap"><div class="gl">${G.left}</div><div class="gr" id="ganttR">${G.right}</div></div>
+    <div class="row wrap mut" style="font-size:11px;margin-top:6px;gap:10px"><span style="color:#63B3ED">■ Biasa</span><span style="color:#F5B93A">■ Keutamaan tinggi</span><span style="color:#48BB78">■ Selesai</span><span style="color:#F56565">■ Lewat</span><span style="color:#B794F4">─ Kebergantungan</span></div>`;
+  h += `<h3>Masa vs tarikh (jam dirancang ${zoom === 'bulan' ? 'sebulan' : 'seminggu'})</h3><div class="card">${hoursChart(p, sp)}</div>`;
+  h += `<h3>Jadual durasi</h3><div class="card" style="overflow-x:auto"><table class="dt"><tr><th>Tugasan</th><th>Mula</th><th>Tamat</th><th>Hari</th><th>H.Kerja</th><th>Jam</th></tr>
+    ${p.tasks.map(t => `<tr><td>${esc(t.title)}</td><td>${fmtD(t.start)}</td><td>${fmtD(t.end)}</td><td>${calDays(t.start, t.end)}</td><td>${workDays(t.start, t.end)}</td><td>${taskHours(t)}</td></tr>`).join('')}
+    <tr><th>Jumlah</th><th>${fmtD(sp.start)}</th><th>${fmtD(sp.end)}</th><th>${calDays(sp.start, sp.end)}</th><th>${workDays(sp.start, sp.end)}</th><th>${p.tasks.reduce((a, t) => a + taskHours(t), 0)}</th></tr></table></div>
+    <button class="btn full" onclick="exportCSV()">Eksport CSV timeplan</button>`;
+  $('#view').innerHTML = h;
+  const tl = document.getElementById('todayLine'); if (tl) $('#ganttR').scrollLeft = Math.max(0, Number(tl.getAttribute('x1')) - 100);
+}
+function gantt(p, tasks, sp) {
+  const px = { hari: 26, minggu: 9, bulan: 3.2 }[zoom], LW = 0, LBL = 128, RH = 30, HH = 40;
+  const s0 = addDays(pd(sp.start), -2), e0 = addDays(pd(sp.end), 3);
+  const nd = Math.round((e0 - s0) / DAY) + 1, W = LW + nd * px;
+  const rows = [];
+  phases(p).forEach(f => { rows.push({ phase: f }); p.tasks.filter(t => (t.phase || 'Umum') === f && t.start && t.end).forEach(t => rows.push({ t })); });
+  const H = HH + rows.length * RH + 8, X = d => LW + Math.round((pd(d) - s0) / DAY) * px;
+  let g = `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg" font-family="system-ui" font-size="11">`;
+  let lf = `<svg width="${LBL}" height="${H}" xmlns="http://www.w3.org/2000/svg" font-family="system-ui" font-size="11"><text x="6" y="30" fill="#8A9BB8">Tugasan</text>`;
+  for (let i = 0; i < nd; i++) {
+    const d = addDays(s0, i), x = LW + i * px;
+    if (S.settings.weekend.includes(d.getDay()) && zoom !== 'bulan') g += `<rect x="${x}" y="${HH}" width="${px}" height="${H - HH}" fill="#0D1526"/>`;
+    if (zoom === 'hari') { g += `<text x="${x + px / 2}" y="30" text-anchor="middle" fill="#8A9BB8">${d.getDate()}</text>`; if (d.getDate() === 1 || i === 0) g += `<text x="${x + 2}" y="14" fill="#F5B93A">${BULAN[d.getMonth()]} ${d.getFullYear()}</text>`; g += `<line x1="${x}" y1="${HH}" x2="${x}" y2="${H}" stroke="#1B2740"/>`; }
+    else if (zoom === 'minggu') { if (d.getDay() === 1) { g += `<line x1="${x}" y1="${HH - 14}" x2="${x}" y2="${H}" stroke="#1B2740"/><text x="${x + 2}" y="32" fill="#8A9BB8">${d.getDate()}/${d.getMonth() + 1}</text>`; } if (d.getDate() === 1 || i === 0) g += `<text x="${x + 2}" y="14" fill="#F5B93A">${BULAN[d.getMonth()]} ${d.getFullYear()}</text>`; }
+    else if (d.getDate() === 1 || i === 0) g += `<line x1="${x}" y1="${HH - 20}" x2="${x}" y2="${H}" stroke="#24314D"/><text x="${x + 2}" y="30" fill="#F5B93A">${BULAN[d.getMonth()]} ${String(d.getFullYear()).slice(2)}</text>`;
+  }
+  const pos = {};
+  rows.forEach((r, i) => {
+    const y = HH + i * RH;
+    if (r.phase) { g += `<rect x="0" y="${y}" width="${W}" height="${RH}" fill="#4FD1C512"/>`; lf += `<rect x="0" y="${y}" width="${LBL}" height="${RH}" fill="#4FD1C512"/><text x="6" y="${y + 19}" fill="#4FD1C5" font-weight="700">${esc(r.phase.slice(0, 18))}</text>`; return; }
+    const t = r.t, x1 = X(t.start), x2 = X(t.end) + px, prog = t.status === 'Selesai' ? 100 : (t.progress || 0);
+    const late = t.end < fd(today()) && t.status !== 'Selesai';
+    const col = t.status === 'Selesai' ? '#48BB78' : late ? '#F56565' : t.priority === 'Tinggi' ? '#F5B93A' : '#63B3ED';
+    pos[t.id] = { x1, x2, y: y + RH / 2 };
+    lf += `<text x="10" y="${y + 19}" fill="#E2E8F0">${esc(t.title.length > 19 ? t.title.slice(0, 18) + '…' : t.title)}</text><line x1="0" x2="${LBL}" y1="${y + RH}" y2="${y + RH}" stroke="#1B2740"/>`;
+    g += `<rect x="${x1}" y="${y + 7}" width="${Math.max(3, x2 - x1)}" height="${RH - 14}" rx="4" fill="${col}" opacity=".35"/>`;
+    g += `<rect x="${x1}" y="${y + 7}" width="${Math.max(0, (x2 - x1) * prog / 100)}" height="${RH - 14}" rx="4" fill="${col}"/>`;
+    if (x2 - x1 > 34) g += `<text x="${x1 + 4}" y="${y + 19}" fill="#04121A" font-weight="700">${calDays(t.start, t.end)}h</text>`;
+  });
+  p.tasks.forEach(t => (t.deps || []).forEach(d => { const a = pos[d], b = pos[t.id]; if (a && b) g += `<path d="M${a.x2} ${a.y} H${a.x2 + 6} V${b.y} H${b.x1}" fill="none" stroke="#B794F4" stroke-width="1.2" opacity=".8"/><circle cx="${b.x1}" cy="${b.y}" r="2.5" fill="#B794F4"/>`; }));
+  const tx = LW + Math.round((today() - s0) / DAY) * px + px / 2;
+  if (tx > LW && tx < W) g += `<line id="todayLine" x1="${tx}" y1="${HH - 6}" x2="${tx}" y2="${H}" stroke="#F56565" stroke-width="1.5" stroke-dasharray="4 3"/><text x="${tx + 3}" y="${H - 4}" fill="#F56565">Hari ini</text>`;
+  g += `</svg>`; lf += `</svg>`;
+  return { left: lf, right: g };
+}
+function hoursChart(p, sp) {
+  const byMonth = zoom === 'bulan', buckets = {};
+  p.tasks.filter(t => t.start && t.end).forEach(t => {
+    const wd = workDays(t.start, t.end) || 1, per = taskHours(t) / wd;
+    for (let d = pd(t.start); d <= pd(t.end); d = addDays(d, 1)) {
+      if (S.settings.weekend.includes(d.getDay())) continue;
+      const k = byMonth ? fd(d).slice(0, 7) : fd(addDays(d, -((d.getDay() + 6) % 7)));
+      buckets[k] = (buckets[k] || 0) + per;
+    }
+  });
+  const keys = Object.keys(buckets).sort(); if (!keys.length) return '<span class="mut">Tiada data</span>';
+  const cap = (byMonth ? 21 : 5) * S.settings.hoursPerDay, max = Math.max(cap, ...Object.values(buckets));
+  const bw = 34, W = keys.length * bw + 40, H = 170;
+  let s = `<div style="overflow-x:auto"><svg width="${W}" height="${H}" font-family="system-ui" font-size="10">`;
+  const cy = 140 - cap / max * 120;
+  keys.forEach((k, i) => {
+    const v = buckets[k], h = v / max * 120, x = 30 + i * bw;
+    s += `<rect x="${x}" y="${140 - h}" width="${bw - 8}" height="${h}" rx="3" fill="${v > cap ? '#F56565' : '#4FD1C5'}"/><text x="${x + (bw - 8) / 2}" y="${136 - h}" text-anchor="middle" fill="#E2E8F0">${Math.round(v)}</text>`;
+    const d = pd(byMonth ? k + '-01' : k);
+    s += `<text x="${x + (bw - 8) / 2}" y="156" text-anchor="middle" fill="#8A9BB8">${byMonth ? BULAN[d.getMonth()] : d.getDate() + '/' + (d.getMonth() + 1)}</text>`;
+  });
+  s += `<line x1="26" x2="${W}" y1="${cy}" y2="${cy}" stroke="#F5B93A" stroke-dasharray="4 3"/><text x="0" y="${cy + 3}" fill="#F5B93A">${cap}</text></svg></div>
+    <div class="mut">Garis kuning = kapasiti 1 orang (${cap} jam). Merah = melebihi kapasiti.</div>`;
+  return s;
+}
+window.exportCSV = () => {
+  const p = P(), q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const rows = [['Fasa', 'Tugasan', 'Keterangan', 'PIC', 'Mula', 'Tamat', 'Hari', 'Hari Kerja', 'Jam', 'Kemajuan %', 'Status', 'Keutamaan', 'Bergantung Pada']];
+  p.tasks.forEach(t => rows.push([t.phase, t.title, t.desc, t.pic, t.start, t.end, calDays(t.start, t.end), workDays(t.start, t.end), taskHours(t), t.progress, t.status, t.priority, (t.deps || []).map(d => p.tasks.find(x => x.id === d)?.title).join('; ')]));
+  saveFile(safeName(p.name) + '_timeplan.csv', 'text/csv', '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n'));
+};
+
+/* ================= VIEW: ANALISIS AUTOMATIK ================= */
+function vAnalisis() {
+  const p = P(), a = analyse(p);
+  const sc = a.score >= 75 ? 'var(--grn)' : a.score >= 50 ? 'var(--gold)' : 'var(--red)';
+  let h = `<h2>Analisis automatik</h2>
+    <div class="card row"><div class="score" style="border:4px solid ${sc};color:${sc}">${a.score}</div>
+      <div class="sp" style="padding-left:12px"><b>Skor kesihatan plan</b><div class="mut">${a.score >= 75 ? 'Plan dalam landasan.' : a.score >= 50 ? 'Ada risiko — perlu perhatian.' : 'Kritikal — tindakan segera diperlukan.'}</div>
+      <div class="mut">Dikemas kini automatik setiap kali data berubah.</div></div></div>
+    <div class="kpis">
+      <div class="kpi"><b>${a.prog.toFixed(0)}%</b><span>Kemajuan sebenar</span></div>
+      <div class="kpi"><b>${a.planned.toFixed(0)}%</b><span>Kemajuan dirancang (hari ini)</span></div>
+      <div class="kpi"><b style="color:${a.spi >= 0.95 ? 'var(--grn)' : a.spi >= 0.8 ? 'var(--gold)' : 'var(--red)'}">${a.spi.toFixed(2)}</b><span>Indeks jadual (SPI)</span></div>
+      <div class="kpi"><b>${a.done}/${a.n}</b><span>Tugasan selesai</span></div>
+      <div class="kpi"><b style="color:${a.overdue.length ? 'var(--red)' : 'var(--grn)'}">${a.overdue.length}</b><span>Tugasan lewat</span></div>
+      <div class="kpi"><b>${Math.round(a.totH)}</b><span>Jumlah jam dirancang</span></div>
+      <div class="kpi"><b>${calDays(a.span.start, a.span.end)}</b><span>Hari kalendar</span></div>
+      <div class="kpi"><b>${workDays(a.span.start, a.span.end)}</b><span>Hari kerja</span></div>
+    </div>
+    <h3>Isu & risiko dikesan</h3>${a.issues.map(i => `<div class="issue ${i.lv}">${i.m}</div>`).join('') || '<div class="mut">Tiada tugasan.</div>'}
+    <h3>Laluan kritikal</h3><div class="card">${a.crit.path.length ? a.crit.path.map(t => `${esc(t.title)} <span class="mut">(${calDays(t.start, t.end)}h)</span>`).join(' → ') + `<div class="mut" style="margin-top:6px">Jumlah ${a.crit.len} hari. Kelewatan pada rantai ini melewatkan projek.</div>` : '<span class="mut">Tetapkan kebergantungan tugasan untuk kira laluan kritikal.</span>'}</div>
+    <h3>7 hari akan datang</h3><div class="card">${a.next7.length ? a.next7.map(t => `<div>▸ ${fmtD(t.start)} — ${esc(t.title)} ${t.pic ? `<span class="mut">(${esc(t.pic)})</span>` : ''}</div>`).join('') : '<span class="mut">Tiada tugasan bermula minggu ini.</span>'}</div>
+    <h3>Status tugasan</h3><div class="card">${statusBars(p)}</div>
+    <button class="btn gold full" onclick="go('ai');setTimeout(()=>runAI('analisis'),50)">✦ Analisis mendalam dengan Claude</button>`;
+  $('#view').innerHTML = h;
+}
+function statusBars(p) {
+  const st = ['Belum', 'Berjalan', 'Selesai', 'Tertangguh'], col = { Belum: '#8A9BB8', Berjalan: '#63B3ED', Selesai: '#48BB78', Tertangguh: '#F56565' }, n = p.tasks.length || 1;
+  return st.map(s => { const c = p.tasks.filter(t => t.status === s).length; return `<div class="row" style="margin:4px 0"><span style="width:84px" class="mut">${s}</span><div class="sp bar" style="margin:0;height:10px"><div style="width:${c / n * 100}%;background:${col[s]}"></div></div><span style="width:26px;text-align:right">${c}</span></div>`; }).join('');
+}
+
+/* ================= VIEW: AI CLOUD ================= */
+const AI_ACTIONS = {
+  struktur: { t: 'Jana struktur plan', d: 'Fasa, tugasan, tarikh & PIC daripada dokumen', icon: '▤' },
+  analisis: { t: 'Analisis AI', d: 'Risiko, jurang, kebolehlaksanaan', icon: '◉' },
+  cadangan: { t: 'Cadangan & usulan', d: 'Penambahbaikan & tindakan', icon: '✧' },
+  dokumen: { t: 'Dokumen planning lengkap', d: 'Laporan penuh sedia cetak', icon: '▣' }
+};
+let busy = false;
+async function vAI() {
+  const p = P(); p.ai = p.ai || {};
+  const docs = await docsOf(p.id);
+  if (view !== 'ai') return;
+  let h = `<h2>AI Cloud (Claude)</h2>
+    ${S.settings.apiKey ? '' : `<div class="issue hi">API key belum ditetapkan. <a href="#" onclick="openSettings();return false" style="color:var(--acc)">Tetapkan sekarang</a></div>`}
+    <h3>Dokumen rujukan (${docs.length})</h3><div class="card">
+      ${docs.map(d => `<div class="doc"><div class="ic">${esc(d.ext)}</div><div class="sp"><div>${esc(d.name)}</div><div class="mut">${(d.size / 1024).toFixed(0)} KB · ${d.kind === 'text' ? (d.data.length / 1000).toFixed(1) + 'k aksara' : d.kind}</div></div><button class="btn sm red" onclick="removeDoc('${d.id}')">✕</button></div>`).join('') || '<div class="mut">Muat naik dokumen (PDF, Word, Excel, gambar, teks) — Claude akan mengkaji kandungannya.</div>'}
+      <button class="btn full" onclick="$('#fileInput').click()">+ Tambah dokumen</button></div>
+    <label>Arahan tambahan kepada Claude (pilihan)</label><textarea id="aiNote" style="min-height:60px" placeholder="cth: Projek mesti siap sebelum 31 Mac, 3 orang juruteknik, kerja tapak hanya hari bekerja">${esc(p.aiNote || '')}</textarea>
+    <h3>Tindakan</h3><div class="aibtns">${Object.entries(AI_ACTIONS).map(([k, a]) => `<button class="btn ${k === 'struktur' ? 'pri' : ''}" onclick="runAI('${k}')" ${busy ? 'disabled' : ''}>${a.icon} ${a.t}<small>${a.d}</small></button>`).join('')}</div>
+    <div id="aiOut">${outputsHtml(p)}</div>`;
+  $('#view').innerHTML = h;
+  $('#aiNote').onchange = e => { p.aiNote = e.target.value; save(); };
+}
+function outputsHtml(p) {
+  return Object.keys(AI_ACTIONS).filter(k => p.ai[k]).map(k => `<h3>${AI_ACTIONS[k].icon} ${AI_ACTIONS[k].t} <span class="mut">· ${new Date(p.ai[k].at).toLocaleString('ms-MY')}</span></h3>
+    <div class="out" id="out_${k}">${md(p.ai[k].text)}</div>
+    <div class="row wrap" style="margin-top:6px">
+      ${k === 'struktur' && p.ai[k].plan ? `<button class="btn sm pri" onclick="importPlan()">Import ke tugasan</button>` : ''}
+      <button class="btn sm" onclick="exportOut('${k}','pdf')">PDF</button><button class="btn sm" onclick="exportOut('${k}','doc')">Word</button>
+      <button class="btn sm" onclick="exportOut('${k}','md')">MD</button><button class="btn sm" onclick="exportOut('${k}','share')">Kongsi</button>
+      <button class="btn sm" onclick="copyOut('${k}')">Salin</button><button class="btn sm red" onclick="delete P().ai['${k}'];save();render()">✕</button></div>`).join('');
+}
+
+/* ---- muat naik dokumen ---- */
+$('#fileInput').onchange = async e => {
+  const p = P(), files = [...e.target.files]; e.target.value = '';
+  for (const f of files) {
+    try { toast('Memproses ' + f.name + '…'); await putDoc(await readDoc(f, p.id)); }
+    catch (err) { alert('Gagal baca ' + f.name + ': ' + err.message); }
+  }
+  render();
+if (isAndroid) setTimeout(() => checkUpdate(false), 2500);
+};
+const b64 = buf => { let s = '', b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
+async function readDoc(f, pid) {
+  const ext = (f.name.split('.').pop() || '').toLowerCase(), buf = await f.arrayBuffer();
+  const base = { id: uid(), projectId: pid, name: f.name, size: f.size, ext: ext.toUpperCase().slice(0, 4), addedAt: Date.now() };
+  if (ext === 'pdf' || f.type === 'application/pdf') { if (f.size > 30e6) throw new Error('PDF melebihi 30MB'); return { ...base, kind: 'pdf', mime: 'application/pdf', data: b64(buf) }; }
+  if (/^(png|jpe?g|webp|gif)$/.test(ext) || f.type.startsWith('image/')) return { ...base, kind: 'image', mime: await imgMime(f, ext), data: await shrinkImage(f) };
+  if (ext === 'docx') return { ...base, kind: 'text', data: await docxText(buf) };
+  if (ext === 'xlsx') return { ...base, kind: 'text', data: await xlsxText(buf) };
+  if (ext === 'pptx') return { ...base, kind: 'text', data: await pptxText(buf) };
+  if (/^(doc|xls|ppt)$/.test(ext)) throw new Error('Format lama (.' + ext + ') tidak disokong — simpan semula sebagai .' + ext + 'x atau PDF');
+  return { ...base, kind: 'text', data: new TextDecoder('utf-8').decode(buf) };
+}
+async function imgMime() { return 'image/jpeg'; }
+function shrinkImage(f) {
+  return new Promise((res, rej) => {
+    const img = new Image(), u = URL.createObjectURL(f);
+    img.onload = () => { const m = 1568, r = Math.min(1, m / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = img.width * r; c.height = img.height * r; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg', 0.85).split(',')[1]); };
+    img.onerror = () => rej(new Error('Gambar tidak dapat dibaca')); img.src = u;
+  });
+}
+const xmlText = x => x.replace(/<w:tab\/>/g, '\t').replace(/<\/w:p>/g, '\n').replace(/<w:br\/>/g, '\n').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+async function docxText(buf) {
+  const z = await JSZip.loadAsync(buf), x = await z.file('word/document.xml')?.async('string'); if (!x) throw new Error('Fail Word rosak');
+  return xmlText(x.replace(/<\/w:tc>/g, ' | ').replace(/<\/w:tr>/g, '\n')).replace(/\n{3,}/g, '\n\n').trim();
+}
+async function pptxText(buf) {
+  const z = await JSZip.loadAsync(buf), names = Object.keys(z.files).filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a, b) => parseInt(a.match(/\d+/)) - parseInt(b.match(/\d+/)));
+  let out = ''; for (const [i, n] of names.entries()) out += `--- Slaid ${i + 1} ---\n` + xmlText((await z.file(n).async('string')).replace(/<\/a:p>/g, '\n')).trim() + '\n';
+  return out;
+}
+async function xlsxText(buf) {
+  const z = await JSZip.loadAsync(buf), ssx = await z.file('xl/sharedStrings.xml')?.async('string') || '';
+  const ss = [...ssx.matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m => xmlText(m[1]));
+  const wb = await z.file('xl/workbook.xml')?.async('string') || '', names = [...wb.matchAll(/<sheet [^>]*name="([^"]+)"/g)].map(m => m[1]);
+  const sheets = Object.keys(z.files).filter(n => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort((a, b) => parseInt(a.match(/\d+/)) - parseInt(b.match(/\d+/)));
+  let out = '';
+  for (const [i, n] of sheets.entries()) {
+    const x = await z.file(n).async('string'); out += `=== Sheet: ${names[i] || i + 1} ===\n`;
+    for (const r of x.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)) {
+      const cells = [...r[1].matchAll(/<c ([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)].map(c => { const v = (c[2] || '').match(/<v>([\s\S]*?)<\/v>/)?.[1] ?? xmlText((c[2] || '').match(/<is>([\s\S]*?)<\/is>/)?.[1] || ''); return /t="s"/.test(c[1]) ? ss[+v] ?? '' : v; });
+      out += cells.join(' | ') + '\n';
+    }
+  }
+  return out;
+}
+window.removeDoc = async id => { if (confirm('Buang dokumen ini?')) { await delDoc(id); render(); } };
+
+/* ---- panggilan Claude API (streaming) ---- */
+function projectContext(p) {
+  const a = analyse(p);
+  return JSON.stringify({
+    projek: { nama: p.name, objektif: p.objective, keterangan: p.desc, pemilik: p.owner, tarikh_mula: p.start, tarikh_sasaran: p.end },
+    tetapan: { hari_cuti_mingguan: S.settings.weekend.map(d => HARI[d]), jam_sehari: S.settings.hoursPerDay, cuti_umum: S.settings.holidays },
+    tarikh_hari_ini: fd(today()),
+    tugasan: p.tasks.map((t, i) => ({ no: i + 1, fasa: t.phase, tajuk: t.title, keterangan: t.desc, pic: t.pic, mula: t.start, tamat: t.end, hari: calDays(t.start, t.end), hari_kerja: workDays(t.start, t.end), jam: taskHours(t), kemajuan: t.progress, status: t.status, keutamaan: t.priority, bergantung_pada: (t.deps || []).map(d => p.tasks.findIndex(x => x.id === d) + 1) })),
+    analisis_automatik: { kemajuan_sebenar: +a.prog.toFixed(1), kemajuan_dirancang: +a.planned.toFixed(1), spi: +a.spi.toFixed(2), skor: a.score, isu: a.issues.map(i => i.m.replace(/<[^>]+>/g, '')) }
+  }, null, 1);
+}
+const SYS = `Anda ialah perancang projek kanan (PMP) yang membantu jurutera di Malaysia. Jawab dalam Bahasa Melayu profesional (istilah teknikal Inggeris dibenarkan). Kaji SEMUA dokumen rujukan yang diberi dengan teliti dan rujuk nama dokumen apabila menggunakan maklumatnya. Gunakan format Markdown (tajuk #, jadual |, senarai -). Jangan reka fakta yang tiada dalam dokumen — nyatakan andaian dengan jelas.`;
+const PROMPTS = {
+  struktur: `Berdasarkan dokumen rujukan dan maklumat projek, hasilkan STRUKTUR PLAN KERJA yang lengkap dan realistik.
+Mula tarikh pada tarikh mula projek (atau hari ini jika tiada). Patuhi hari cuti mingguan & jam sehari dalam tetapan. Pecahkan kepada fasa logik (cth: Perancangan, Perolehan, Pelaksanaan, Pengujian, Penyerahan). Setiap tugasan mesti boleh diukur.
+Keluarkan DUA bahagian:
+1) Ringkasan Markdown: objektif, skop, andaian, fasa & jadual ringkas (jadual Markdown), milestone utama.
+2) Blok kod \`\`\`json mengikut skema TEPAT ini (tiada komen):
+{"tasks":[{"phase":"","title":"","desc":"","pic":"","start":"YYYY-MM-DD","end":"YYYY-MM-DD","hours":0,"priority":"Tinggi|Sederhana|Rendah","depends_on":[nombor_indeks_tugasan_bermula_1]}]}`,
+  analisis: `Buat ANALISIS MENDALAM terhadap plan semasa berbanding dokumen rujukan:
+- Status keseluruhan & tafsiran SPI/kemajuan
+- Kebolehlaksanaan jadual (durasi realistik? timeplan vs tarikh sasaran)
+- Jurang: keperluan dalam dokumen yang TIADA dalam plan
+- Daftar risiko (jadual: Risiko | Kebarangkalian | Impak | Mitigasi | Pemilik)
+- Beban kerja PIC & kesesakan sumber
+- Laluan kritikal & titik kegagalan
+Akhiri dengan 5 dapatan utama.`,
+  cadangan: `Berikan CADANGAN DAN USULAN konkrit untuk menambah baik plan ini berdasarkan dokumen rujukan dan analisis automatik:
+- Tindakan segera (7 hari) — jadual: Tindakan | PIC | Tarikh sasaran
+- Cadangan penjadualan semula (tugasan mana dianjak/dipendekkan/diselari, dengan tarikh baharu)
+- Cadangan sumber & kos (jika ada data)
+- Usulan penambahbaikan proses/teknikal
+- Cadangan kepada pengurusan (keputusan yang diperlukan)
+Nyatakan justifikasi setiap cadangan.`,
+  dokumen: `Hasilkan DOKUMEN PERANCANGAN PROJEK LENGKAP, sedia untuk dibentang kepada pengurusan. Struktur:
+# [Nama Projek] — Pelan Pelaksanaan Projek
+Disediakan oleh, tarikh, versi
+1. Ringkasan Eksekutif
+2. Latar Belakang & Objektif
+3. Skop Kerja (dalam/luar skop)
+4. Struktur Pecahan Kerja (WBS) — jadual
+5. Jadual Pelaksanaan / Timeplan — jadual: No | Fasa | Aktiviti | Mula | Tamat | Durasi | PIC
+6. Milestone & Deliverables
+7. Sumber & Tanggungjawab (matriks RACI ringkas)
+8. Pengurusan Risiko — jadual
+9. Pemantauan & Pelaporan (KPI, kekerapan laporan)
+10. Kesimpulan & Keperluan Keputusan Pengurusan
+Gunakan data sebenar daripada plan dan dokumen rujukan.`
+};
+window.runAI = async kind => {
+  if (busy) return;
+  const p = P(); if (!p) return;
+  if (!S.settings.apiKey) { openSettings(); return toast('Masukkan Claude API key dahulu'); }
+  if (kind !== 'struktur' && !p.tasks.length && !(await docsOf(p.id)).length) return toast('Tambah tugasan atau dokumen dahulu');
+  p.aiNote = $('#aiNote')?.value || p.aiNote || ''; save();
+  const docs = await docsOf(p.id);
+  const content = [];
+  let textBudget = 400000;
+  docs.forEach(d => {
+    if (d.kind === 'pdf') content.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: d.data }, title: d.name });
+    else if (d.kind === 'image') { content.push({ type: 'text', text: `Gambar rujukan: ${d.name}` }); content.push({ type: 'image', source: { type: 'base64', media_type: d.mime, data: d.data } }); }
+    else { const t = d.data.slice(0, Math.max(0, textBudget)); textBudget -= t.length; content.push({ type: 'text', text: `<dokumen nama="${d.name}">\n${t}${t.length < d.data.length ? '\n[...dipotong]' : ''}\n</dokumen>` }); }
+  });
+  content.push({ type: 'text', text: `DATA PROJEK SEMASA (JSON):\n${projectContext(p)}\n\n${p.aiNote ? 'ARAHAN TAMBAHAN PENGGUNA: ' + p.aiNote + '\n\n' : ''}TUGASAN:\n${PROMPTS[kind]}` });
+
+  busy = true; p.ai = p.ai || {}; p.ai[kind] = { text: '', at: Date.now() }; render();
+if (isAndroid) setTimeout(() => checkUpdate(false), 2500);
+  const setOut = (txt, live) => { const el = document.getElementById('out_' + kind); if (el) el.innerHTML = md(txt) + (live ? ' <span class="spin"></span>' : ''); };
+  setTimeout(() => { setOut('', true); document.getElementById('out_' + kind)?.scrollIntoView({ behavior: 'smooth' }); }, 60);
+  let text = '';
+  try {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': S.settings.apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+      body: JSON.stringify({ model: S.settings.model, max_tokens: kind === 'dokumen' ? 16000 : 10000, stream: true, system: SYS, messages: [{ role: 'user', content }] })
+    });
+    if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(`${r.status} ${e.error?.message || r.statusText}`); }
+    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', last = 0;
+    while (true) {
+      const { done, value } = await rd.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i; while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line.startsWith('data:')) continue;
+        let ev; try { ev = JSON.parse(line.slice(5)); } catch (e) { continue; }
+        if (ev.type === 'content_block_delta' && ev.delta?.text) text += ev.delta.text;
+        if (ev.type === 'error') throw new Error(ev.error?.message || 'Ralat strim');
+      }
+      if (Date.now() - last > 250) { setOut(text, true); last = Date.now(); }
+    }
+    p.ai[kind] = { text, at: Date.now() };
+    if (kind === 'struktur') { const plan = parsePlan(text); if (plan) p.ai[kind].plan = plan; else toast('Struktur JSON tidak ditemui — lihat teks'); }
+    save(); toast('Siap: ' + AI_ACTIONS[kind].t);
+  } catch (e) {
+    p.ai[kind] = { text: (text ? text + '\n\n' : '') + `**Ralat:** ${e.message}\n\nSemak API key, model dan sambungan internet.`, at: Date.now() };
+    save();
+  } finally { busy = false; if (view === 'ai') render(); }
+};
+function parsePlan(text) {
+  let m = text.match(/```json\s*([\s\S]*?)```/), j = m ? m[1] : null;
+  if (!j) { const a = text.indexOf('{"tasks"'); if (a >= 0) j = text.slice(a, text.lastIndexOf('}') + 1); }
+  try { const o = JSON.parse(j); return Array.isArray(o.tasks) && o.tasks.length ? o.tasks : null; } catch (e) { return null; }
+}
+window.importPlan = () => {
+  const p = P(), plan = p.ai.struktur?.plan; if (!plan) return;
+  const mode = p.tasks.length ? (confirm(`Import ${plan.length} tugasan.\nOK = GANTI tugasan sedia ada\nBatal = TAMBAH di hujung`) ? 'ganti' : 'tambah') : 'ganti';
+  const ok = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '') ? s : '';
+  const nt = plan.map(t => ({ id: uid(), title: String(t.title || 'Tugasan'), desc: String(t.desc || ''), phase: String(t.phase || ''), pic: String(t.pic || ''), start: ok(t.start), end: ok(t.end), hours: Number(t.hours) || '', progress: 0, status: 'Belum', priority: ['Tinggi', 'Sederhana', 'Rendah'].includes(t.priority) ? t.priority : 'Sederhana', deps: [] }));
+  plan.forEach((t, i) => nt[i].deps = (t.depends_on || []).map(n => nt[n - 1]?.id).filter(Boolean));
+  p.tasks = mode === 'ganti' ? nt : p.tasks.concat(nt);
+  if (!p.start) p.start = projectSpan(p).start;
+  save(); toast(`${nt.length} tugasan diimport`); go('tugasan');
+};
+
+/* ---- eksport ---- */
+const safeName = s => (s || 'plan').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 50) || 'plan';
+function saveFile(name, mime, text) {
+  if (isAndroid) { const r = Android.saveText(name, mime, text); if (String(r).startsWith('ERR')) alert(r); return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: mime })); a.download = name; a.click();
+}
+function printableHtml(title, body) {
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
+  body{font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#111;margin:18mm 16mm;line-height:1.4}
+  h1{font-size:18pt;color:#0B3B5C;border-bottom:2px solid #0B3B5C;padding-bottom:4px}h2{font-size:14pt;color:#0B3B5C;margin-top:18px}h3{font-size:12pt}
+  table{border-collapse:collapse;width:100%;margin:8px 0;font-size:9.5pt}th,td{border:1px solid #999;padding:4px 6px;vertical-align:top}th{background:#DCE8F2}
+  .ft{margin-top:24px;font-size:8.5pt;color:#666;border-top:1px solid #ccc;padding-top:4px}</style></head>
+  <body>${body}<div class="ft">Dijana oleh ANUAR PLAN · ${new Date().toLocaleString('ms-MY')}</div></body></html>`;
+}
+window.exportOut = (k, type) => {
+  const p = P(), o = p.ai[k]; if (!o) return;
+  const title = `${p.name} - ${AI_ACTIONS[k].t}`, fn = safeName(p.name) + '_' + k;
+  const body = md(o.text.replace(/```json[\s\S]*?```/g, ''));
+  if (type === 'pdf') { const html = printableHtml(title, body); if (isAndroid) Android.printHtml(html, fn); else { const w = window.open(''); w.document.write(html); w.document.close(); w.print(); } }
+  else if (type === 'doc') saveFile(fn + '.doc', 'application/msword', `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word">` + printableHtml(title, body).replace(/^<!DOCTYPE html><html>/, ''));
+  else if (type === 'md') saveFile(fn + '.md', 'text/markdown', o.text);
+  else if (type === 'share') { if (isAndroid) Android.shareText(fn + '.md', 'text/plain', o.text); else navigator.share ? navigator.share({ title, text: o.text }) : copyOut(k); }
+};
+window.copyOut = k => { const t = P().ai[k].text; (navigator.clipboard?.writeText(t) || Promise.reject()).then(() => toast('Disalin'), () => { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); toast('Disalin'); }); };
+
+/* ================= MARKDOWN RINGKAS ================= */
+function md(src) {
+  if (!src) return '';
+  const inl = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>');
+  const L = src.replace(/\r/g, '').split('\n'); let h = '', i = 0;
+  while (i < L.length) {
+    let l = L[i];
+    if (/^```/.test(l)) { let c = ''; i++; while (i < L.length && !/^```/.test(L[i])) c += L[i++] + '\n'; i++; h += `<pre class="out" style="font-size:11px;max-height:220px;overflow:auto">${esc(c)}</pre>`; continue; }
+    if (/^#{1,6}\s/.test(l)) { const n = Math.min(4, l.match(/^#+/)[0].length); h += `<h${n}>${inl(l.replace(/^#+\s*/, ''))}</h${n}>`; i++; continue; }
+    if (/^\s*(-{3,}|\*{3,})\s*$/.test(l)) { h += '<hr>'; i++; continue; }
+    if (/^\s*\|/.test(l)) {
+      const rows = []; while (i < L.length && /^\s*\|/.test(L[i])) rows.push(L[i++]);
+      const cells = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+      let t = '<table>'; rows.forEach((r, j) => { if (/^\s*\|?\s*:?-{2,}/.test(r)) return; const tag = j === 0 ? 'th' : 'td'; t += '<tr>' + cells(r).map(c => `<${tag}>${inl(c)}</${tag}>`).join('') + '</tr>'; });
+      h += t + '</table>'; continue;
+    }
+    if (/^\s*([-*+]|\d+[.)])\s+/.test(l)) {
+      const ol = /^\s*\d/.test(l); h += ol ? '<ol>' : '<ul>';
+      while (i < L.length && /^\s*([-*+]|\d+[.)])\s+/.test(L[i])) { const ind = L[i].match(/^\s*/)[0].length; h += `<li${ind >= 2 ? ' style="margin-left:14px"' : ''}>${inl(L[i].replace(/^\s*([-*+]|\d+[.)])\s+/, ''))}</li>`; i++; }
+      h += ol ? '</ol>' : '</ul>'; continue;
+    }
+    if (!l.trim()) { i++; continue; }
+    let para = []; while (i < L.length && L[i].trim() && !/^(#|\s*\||\s*([-*+]|\d+[.)])\s|```)/.test(L[i])) para.push(L[i++]);
+    if (!para.length) { para.push(L[i++]); }
+    h += `<p>${para.map(inl).join('<br>')}</p>`;
+  }
+  return h;
+}
+
+/* ================= TETAPAN ================= */
+window.openSettings = function () {
+  const s = S.settings;
+  openModal(`<h2>Tetapan</h2>
+    <label>Claude API key</label><input id="s_key" type="password" value="${esc(s.apiKey)}" placeholder="sk-ant-...">
+    <div class="mut">Disimpan dalam telefon sahaja. Dapatkan di platform.claude.com.</div>
+    <label>Model</label><select id="s_model">${['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'].map(m => `<option ${m === s.model ? 'selected' : ''}>${m}</option>`).join('')}</select>
+    <label>Hari cuti mingguan</label><div class="row wrap">${HARI.map((h, i) => `<label style="display:flex;gap:4px;margin:0;color:var(--tx)"><input type="checkbox" class="s_we" value="${i}" style="width:auto" ${s.weekend.includes(i) ? 'checked' : ''}>${h}</label>`).join('')}</div>
+    <label>Jam kerja sehari</label><input id="s_hpd" type="number" min="1" max="24" value="${s.hoursPerDay}">
+    <label>Cuti umum (YYYY-MM-DD, asing dengan koma)</label><textarea id="s_hol" style="min-height:60px" placeholder="2027-01-01, 2027-02-17">${esc(s.holidays)}</textarea>
+    <button class="btn pri full" onclick="saveSettings()">Simpan tetapan</button>
+    <h3>Sandaran data</h3>
+    <div class="grid2"><button class="btn" onclick="backup()">Eksport sandaran</button><button class="btn" onclick="restorePick()">Pulih sandaran</button></div>
+    <div class="mut" style="margin-top:6px">Sandaran mengandungi projek & tugasan (tanpa dokumen rujukan dan API key).</div>
+    <h3>Kemas kini</h3><button class="btn full" onclick="checkUpdate(true)">Semak kemas kini</button>
+    <div class="mut" style="margin-top:14px;text-align:center">ANUAR PLAN ${isAndroid && Android.versionName ? 'v' + Android.versionName() : 'v1'} · KHAIRUL ANUAR JOHARI</div>`);
+};
+window.saveSettings = () => {
+  Object.assign(S.settings, { apiKey: $('#s_key').value.trim(), model: $('#s_model').value, weekend: [...document.querySelectorAll('.s_we:checked')].map(c => +c.value), hoursPerDay: Math.max(1, +$('#s_hpd').value || 8), holidays: $('#s_hol').value.trim() });
+  save(); closeModal(); render(); toast('Tetapan disimpan');
+};
+window.backup = () => { const o = JSON.parse(JSON.stringify(S)); o.settings.apiKey = ''; saveFile(`ANUAR_PLAN_sandaran_${fd(today())}.json`, 'application/json', JSON.stringify(o, null, 1)); };
+window.restorePick = () => {
+  const inp = document.createElement('input'); inp.type = 'file';
+  inp.onchange = async () => {
+    try { const o = JSON.parse(await inp.files[0].text()); if (!Array.isArray(o.projects)) throw 0;
+      if (!confirm(`Pulih ${o.projects.length} projek? Projek dengan ID sama akan ditimpa.`)) return;
+      o.projects.forEach(np => { const i = S.projects.findIndex(x => x.id === np.id); i >= 0 ? S.projects[i] = np : S.projects.push(np); });
+      S.currentId = S.currentId || o.currentId; save(); closeModal(); render(); toast('Sandaran dipulihkan');
+    } catch (e) { alert('Fail sandaran tidak sah'); }
+  };
+  inp.click();
+};
+
+/* ================= KEMAS KINI AUTOMATIK (GitHub Releases) ================= */
+const REPO = 'anuarjohari1977/claude', TAG = 'anuarplan-build-';
+const myVer = () => isAndroid && Android.versionCode ? Number(Android.versionCode()) : 0;
+window.checkUpdate = async manual => {
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=40`, { headers: { Accept: 'application/vnd.github+json' } });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const rel = (await r.json()).filter(x => x.tag_name.startsWith(TAG)).map(x => ({ n: +x.tag_name.slice(TAG.length), url: x.assets.find(a => a.name.endsWith('.apk'))?.browser_download_url })).filter(x => x.url).sort((a, b) => b.n - a.n)[0];
+    if (!rel) { if (manual) toast('Tiada release ditemui'); return; }
+    if (rel.n > myVer()) {
+      if (confirm(`Versi baharu ANUAR PLAN tersedia (build ${rel.n}).\nVersi anda: build ${myVer() || '-'}\n\nMuat turun sekarang?`)) isAndroid ? Android.openUrl(rel.url) : window.open(rel.url);
+    } else if (manual) toast(`Sudah versi terkini (build ${myVer()})`);
+  } catch (e) { if (manual) toast('Semakan gagal: ' + e.message); }
+};
+
+/* ================= MULA ================= */
+if (!S.currentId && S.projects.length) S.currentId = S.projects[0].id;
+render();
+if (isAndroid) setTimeout(() => checkUpdate(false), 2500);
