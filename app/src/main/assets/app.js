@@ -73,6 +73,17 @@ function projectSpan(p) {
   return { start: s, end: e };
 }
 
+/* Anjak jadual ikut hari kerja: kekalkan kedudukan & durasi hari kerja, elak hari cuti */
+function wdShifter(oldStart, newStart) {
+  const isWork = d => d && !S.settings.weekend.includes(pd(d).getDay()) && !holidaySet().has(d);
+  const nextWork = d => { let x = pd(d); for (let i = 0; i < 30 && !isWork(fd(x)); i++) x = addDays(x, 1); return fd(x); };
+  const doShift = !!(oldStart && newStart && oldStart !== newStart), base = doShift ? nextWork(newStart) : null;
+  const mvStart = d => { if (!doShift || !d) return d; const k = Math.max(0, workDays(oldStart, d) - (isWork(d) ? 1 : 0)); return k ? endFromWorkDays(base, k + 1) : base; };
+  const mvEnd = (s0, e0, newS) => (!doShift || !e0 || !s0) ? e0 : endFromWorkDays(newS, Math.max(1, workDays(s0, e0)));
+  const shiftTask = t => { const ns = mvStart(t.start); t.end = mvEnd(t.start, t.end, ns); t.start = ns; };
+  return { doShift, base, mvStart, mvEnd, shiftTask };
+}
+
 /* ================= ANALISIS AUTOMATIK (tempatan) ================= */
 function analyse(p) {
   const T = today(), ts = fd(T), tasks = p.tasks, issues = [];
@@ -184,12 +195,35 @@ function vProjek() {
       <div class="mut" style="margin-top:8px">Keterangan</div><div style="white-space:pre-wrap">${esc(p.desc) || '-'}</div>
       <div class="grid2" style="margin-top:8px"><div><div class="mut">Jenis projek</div>${projType(p)}</div><div></div></div>
       <div class="grid2" style="margin-top:8px"><div><div class="mut">Pemilik</div>${esc(p.owner) || '-'}</div><div><div class="mut">Sasaran</div>${fmtD(p.start)} → ${fmtD(p.end)}</div></div>
+      ${p.dupFrom ? `<div class="mut" style="margin-top:8px">⧉ Diduplicate daripada <b style="color:var(--tx)">${esc(S.projects.find(x => x.id === p.dupFrom.id)?.name || p.dupFrom.name)}</b> · ${new Date(p.dupFrom.at).toLocaleDateString('ms-MY')}</div>` : ''}
       <div class="row wrap" style="margin-top:10px"><button class="btn sm" onclick="editProject('${p.id}')">Edit</button>
       <button class="btn sm gold" onclick="dupProject('${p.id}')">⧉ Duplicate</button>
       <button class="btn sm red" onclick="delProject('${p.id}')">Padam</button></div></div>`;
+    const a = analyse(p), sp2 = projectSpan(p);
+    h += `<h3>Susun atur tugasan</h3><div class="card">
+      <div class="row wrap mut" style="gap:6px 14px;margin-bottom:8px"><span>📅 ${fmtD(sp2.start)} → ${fmtD(sp2.end)}</span><span>⏱ ${workDays(sp2.start, sp2.end)} hari kerja · ${Math.round(a.totH)} jam</span><span>☰ ${p.tasks.length} tugasan · ${phases(p).length} fasa</span></div>
+      ${p.end && sp2.end > p.end ? `<div class="issue hi">Tugasan tamat ${fmtD(sp2.end)} — melepasi sasaran ${fmtD(p.end)}.</div>` : ''}
+      ${p.start && sp2.start && sp2.start < p.start ? `<div class="issue md">Tugasan bermula ${fmtD(sp2.start)} — sebelum tarikh mula projek ${fmtD(p.start)}. <a href="#" style="color:var(--acc)" onclick="alignTasks('${p.id}');return false">Anjak tugasan ke ${fmtD(p.start)}</a></div>` : ''}
+      ${layoutTable(p)}
+      <div class="grid2" style="margin-top:8px"><button class="btn" onclick="go('tugasan')">☰ Urus tugasan</button><button class="btn" onclick="go('timeplan')">▥ Timeplan</button></div></div>`;
   }
   $('#view').innerHTML = h;
 }
+function layoutTable(p, clickable = true) {
+  if (!p.tasks.length) return '<div class="mut">Tiada tugasan.</div>';
+  let n = 0, h = '<div style="overflow-x:auto"><table class="dt"><tr><th>#</th><th>Tugasan</th><th>Tarikh</th><th>H.K</th><th>PIC</th><th>Status</th></tr>';
+  phases(p).forEach(f => {
+    const list = p.tasks.filter(t => (t.phase || 'Umum') === f);
+    h += `<tr><td colspan="6" style="color:var(--acc);font-weight:700">${esc(f)}</td></tr>`;
+    list.forEach(t => { n++; h += `<tr ${clickable ? `onclick="go('tugasan');setTimeout(()=>editTask('${t.id}'),80)"` : ''}><td>${n}</td><td>${esc(t.title)}${(t.deps || []).length ? `<div class="mut" style="font-size:11px">🔗 ${t.deps.map(d => esc(p.tasks.find(x => x.id === d)?.title || '?')).join(', ')}</div>` : ''}</td><td style="white-space:nowrap">${fmtD(t.start)}<br>${fmtD(t.end)}</td><td>${workDays(t.start, t.end)}</td><td>${esc(t.pic) || '-'}</td><td><span class="chip ${t.status}">${t.status === 'Selesai' ? 100 : (t.progress || 0)}%</span></td></tr>`; });
+  });
+  return h + '</table></div>';
+}
+window.alignTasks = id => {
+  const p = S.projects.find(x => x.id === id), sh = wdShifter(projectSpan(p).start, p.start);
+  if (!confirm(`Anjak semua tugasan supaya bermula ${fmtD(sh.base)}? (ikut hari kerja)`)) return;
+  p.tasks.forEach(sh.shiftTask); p.updatedAt = Date.now(); save(false); schedulePush(); render(); toast('Tugasan dianjak');
+};
 window.pickProject = id => { S.currentId = id; persist(); render(); };
 window.editProject = id => {
   const p = id ? S.projects.find(x => x.id === id) : { name: '', objective: '', desc: '', owner: 'KHAIRUL ANUAR JOHARI', start: fd(today()), end: '' };
@@ -206,38 +240,67 @@ window.editProject = id => {
 window.saveProject = id => {
   const name = $('#f_name').value.trim(); if (!name) return toast('Nama projek diperlukan');
   const data = { name, objective: $('#f_obj').value.trim(), desc: $('#f_desc').value.trim(), owner: $('#f_owner').value.trim(), type: $('#f_type').value, start: $('#f_s').value, end: $('#f_e').value };
-  if (id) Object.assign(S.projects.find(x => x.id === id), data, { updatedAt: Date.now() });
+  if (id) {
+    const p = S.projects.find(x => x.id === id), oldS = projectSpan(p).start;
+    const moved = data.start && oldS && data.start !== oldS && p.tasks.length && (data.start !== p.start);
+    Object.assign(p, data, { updatedAt: Date.now() });
+    if (moved && confirm(`Tarikh mula projek ditukar ke ${fmtD(data.start)}.\n\nAnjak semua ${p.tasks.length} tugasan supaya bermula pada tarikh ini (ikut hari kerja, durasi & susunan dikekalkan)?`)) {
+      const sh = wdShifter(oldS, data.start); p.tasks.forEach(sh.shiftTask); toast('Tugasan dianjak bermula ' + fmtD(sh.base));
+    }
+  }
   else { const p = { id: uid(), createdAt: Date.now(), tasks: [], ai: {}, ...data }; S.projects.unshift(p); S.currentId = p.id; }
   save(); closeModal(); render();
 };
 const baseName = n => String(n || '').replace(/(\s*\((salinan|copy)\))+\s*$/i, '').replace(/\s*-\s*Salinan( \d+)?$/i, '').trim();
-window.dupProject = id => {
-  const p = S.projects.find(x => x.id === id), sp = projectSpan(p), b = baseName(p.name);
+window.dupProject = async id => {
+  const p = S.projects.find(x => x.id === id), sp = projectSpan(p), b = baseName(p.name), docs = await docsOf(id);
   let n = 2; while (S.projects.some(x => x.name === `${b} - Salinan ${n}`)) n++;
-  const ck = (id, lbl, on) => `<label style="display:flex;gap:8px;color:var(--tx);margin:8px 0"><input type="checkbox" id="${id}" style="width:auto" ${on ? 'checked' : ''}>${lbl}</label>`;
-  openModal(`<h2>⧉ Duplicate projek</h2><div class="mut">Daripada: ${esc(p.name)}</div>
+  const ck = (id, lbl, on) => `<label style="display:flex;gap:8px;color:var(--tx);margin:8px 0"><input type="checkbox" id="${id}" style="width:auto" ${on ? 'checked' : ''} onchange="dupPreview('${p.id}')">${lbl}</label>`;
+  const aiN = Object.keys(p.ai || {}).filter(k => p.ai[k]).length;
+  openModal(`<h2>⧉ Duplicate projek</h2>
+    <div class="card"><div class="mut">Sumber</div><b>${esc(p.name)}</b>
+      <div class="mut" style="margin-top:4px">${projType(p)} · ${fmtD(sp.start)} → ${fmtD(sp.end)} · ${workDays(sp.start, sp.end)} hari kerja · ${p.tasks.length} tugasan · ${docs.length} dokumen · ${aiN} laporan AI</div>
+      ${p.objective ? `<div style="margin-top:4px">${esc(p.objective)}</div>` : ''}</div>
+    <h3>Butiran projek baharu</h3>
     <label>Nama projek baharu *</label><input id="d_name" value="${esc(`${b} - Salinan ${n}`)}">
-    <label>Tarikh mula baharu (semua tarikh tugasan dianjak sama rata)</label><input type="date" id="d_start" value="${sp.start || ''}">
+    <label>Objektif</label><textarea id="d_obj" style="min-height:56px">${esc(p.objective)}</textarea>
+    <label>Keterangan / skop</label><textarea id="d_desc">${esc(p.desc)}</textarea>
+    <div class="grid2"><div><label>Jenis projek</label><select id="d_type">${JENIS.map(j => `<option ${j === projType(p) ? 'selected' : ''}>${j}</option>`).join('')}</select></div>
+    <div><label>Pemilik</label><input id="d_owner" value="${esc(p.owner || 'KHAIRUL ANUAR JOHARI')}"></div></div>
+    <div class="grid2"><div><label>Tarikh mula baharu</label><input type="date" id="d_start" value="${sp.start || ''}" onchange="dupPreview('${p.id}',true)"></div>
+    <div><label>Tarikh sasaran siap</label><input type="date" id="d_end" value="${p.end || sp.end || ''}" oninput="this.dataset.manual=1;dupPreview('${p.id}')"></div></div>
+    <div class="mut">Tugasan dianjak ikut hari kerja — durasi & susunan dikekalkan, tiada tugasan jatuh pada hari cuti.</div>
+    <h3>Kandungan disalin</h3>
     ${ck('d_tasks', `Salin tugasan (${p.tasks.length})`, true)}
-    ${ck('d_reset', 'Set semula kemajuan & status tugasan (0%, Belum)', true)}
-    ${ck('d_docs', 'Salin dokumen rujukan', true)}
-    ${ck('d_ai', 'Salin laporan AI', false)}
-    <button class="btn pri full" onclick="doDupProject('${id}')">Duplicate</button>`);
+    ${ck('d_reset', 'Set semula kemajuan & status (0%, Belum)', true)}
+    ${ck('d_docs', `Salin dokumen rujukan (${docs.length})`, true)}
+    ${ck('d_ai', `Salin laporan AI (${aiN})`, false)}
+    <h3>Pratonton susun atur projek baharu</h3><div id="d_prev"></div>
+    <button class="btn pri full" onclick="doDupProject('${id}')">⧉ Duplicate</button>`);
+  dupPreview(id);
+};
+window.dupPreview = (id, startChanged) => {
+  const p = S.projects.find(x => x.id === id), sp = projectSpan(p), el = $('#d_prev'); if (!el) return;
+  const shP = wdShifter(sp.start, $('#d_start').value), endIn = $('#d_end');
+  if (startChanged && endIn && !endIn.dataset.manual) { const e0 = p.end || sp.end; endIn.value = e0 && shP.doShift ? endFromWorkDays(shP.base, Math.max(1, workDays(sp.start, e0))) : (e0 || ''); }
+  if (!$('#d_tasks').checked) { el.innerHTML = '<div class="mut">Tugasan tidak disalin — projek baharu kosong.</div>'; return; }
+  const sh = wdShifter(sp.start, $('#d_start').value), ts = JSON.parse(JSON.stringify(p.tasks));
+  ts.forEach(t => { sh.shiftTask(t); if ($('#d_reset').checked) { t.progress = 0; t.status = 'Belum'; } });
+  const ns = ts.map(t => t.start).filter(Boolean).sort()[0], ne = ts.map(t => t.end).filter(Boolean).sort().pop();
+  const tgt = endIn?.value, over = tgt && ne > tgt;
+  el.innerHTML = `<div class="mut" style="margin-bottom:6px">${fmtD(ns)} → ${fmtD(ne)} · ${calDays(ns, ne)} hari · ${workDays(ns, ne)} hari kerja</div>`
+    + (over ? `<div class="issue hi">Tugasan tamat ${fmtD(ne)} — melepasi tarikh sasaran ${fmtD(tgt)}.</div>` : '') + layoutTable({ ...p, tasks: ts }, false);
 };
 window.doDupProject = async id => {
   const src = S.projects.find(x => x.id === id), name = $('#d_name').value.trim(); if (!name) return toast('Nama projek diperlukan');
   const o = JSON.parse(JSON.stringify(src)), sp = projectSpan(src), ns = $('#d_start').value;
-  // anjak ikut hari kerja: kekalkan kedudukan & durasi hari kerja, elak hari cuti
-  const isWork = d => d && !S.settings.weekend.includes(pd(d).getDay()) && !holidaySet().has(d);
-  const nextWork = d => { let x = pd(d); for (let i = 0; i < 30 && !isWork(fd(x)); i++) x = addDays(x, 1); return fd(x); };
-  const doShift = !!(ns && sp.start && ns !== sp.start), base = doShift ? nextWork(ns) : null;
-  const mvStart = d => { if (!doShift || !d) return d; const k = Math.max(0, workDays(sp.start, d) - (isWork(d) ? 1 : 0)); return k ? endFromWorkDays(base, k + 1) : base; };
-  const mvEnd = (s0, e0, newS) => (!doShift || !e0) ? e0 : endFromWorkDays(newS, Math.max(1, workDays(s0, e0)));
-  const shift = doShift ? diffDays(sp.start, base) : 0;
-  Object.assign(o, { id: uid(), name, createdAt: Date.now(), updatedAt: Date.now(), start: o.start ? mvStart(o.start) : o.start, end: o.end && sp.start && doShift ? endFromWorkDays(base, Math.max(1, workDays(sp.start, o.end))) : o.end });
+  const sh = wdShifter(sp.start, ns), doShift = sh.doShift, base = sh.base;
+  Object.assign(o, { id: uid(), name, createdAt: Date.now(), updatedAt: Date.now(), dupFrom: { id: src.id, name: src.name, at: Date.now() },
+    objective: $('#d_obj').value.trim(), desc: $('#d_desc').value.trim(), type: $('#d_type').value, owner: $('#d_owner').value.trim(),
+    start: doShift ? base : (o.start || sp.start), end: $('#d_end').value, aiNote: o.aiNote });
   if (!$('#d_tasks').checked) o.tasks = [];
   const map = {}; o.tasks.forEach(t => map[t.id] = uid());
-  o.tasks.forEach(t => { t.id = map[t.id]; t.deps = (t.deps || []).map(d => map[d]).filter(Boolean); const ns0 = mvStart(t.start); t.end = mvEnd(t.start, t.end, ns0); t.start = ns0; if ($('#d_reset').checked) { t.progress = 0; t.status = 'Belum'; } });
+  o.tasks.forEach(t => { t.id = map[t.id]; t.deps = (t.deps || []).map(d => map[d]).filter(Boolean); sh.shiftTask(t); if ($('#d_reset').checked) { t.progress = 0; t.status = 'Belum'; } });
   if (!$('#d_ai').checked) o.ai = {};
   if ($('#d_docs').checked) for (const d of await docsOf(src.id)) await putDoc({ ...d, id: uid(), projectId: o.id });
   const i = S.projects.findIndex(x => x.id === id); S.projects.splice(i + 1, 0, o); S.currentId = o.id;
@@ -830,8 +893,8 @@ const ms = s => { const n = Date.parse(s); return isNaN(n) ? 0 : n; };
 
 async function buildCSVs() {
   const P_ = S.projects, out = {};
-  out['projek.csv'] = toCSV(['id', 'nama', 'objektif', 'keterangan', 'pemilik', 'tarikh_mula', 'tarikh_sasaran', 'dicipta', 'dikemaskini', 'arahan_ai', 'jenis'],
-    P_.map(p => [p.id, p.name, p.objective, p.desc, p.owner, p.start, p.end, iso(p.createdAt), iso(p.updatedAt || p.createdAt), p.aiNote, projType(p)]));
+  out['projek.csv'] = toCSV(['id', 'nama', 'objektif', 'keterangan', 'pemilik', 'tarikh_mula', 'tarikh_sasaran', 'dicipta', 'dikemaskini', 'arahan_ai', 'jenis', 'diduplicate_daripada_id', 'diduplicate_daripada', 'diduplicate_pada'],
+    P_.map(p => [p.id, p.name, p.objective, p.desc, p.owner, p.start, p.end, iso(p.createdAt), iso(p.updatedAt || p.createdAt), p.aiNote, projType(p), p.dupFrom?.id || '', p.dupFrom?.name || '', iso(p.dupFrom?.at)]));
   const tr = [];
   P_.forEach(p => p.tasks.forEach((t, i) => tr.push([p.id, p.name, t.id, i + 1, t.phase, t.title, t.desc, t.pic, t.start, t.end, calDays(t.start, t.end), workDays(t.start, t.end), t.hours, taskHours(t), t.progress, t.status, t.priority, (t.deps || []).join(';'), (t.deps || []).map(d => p.tasks.find(x => x.id === d)?.title || '').join('; ')])));
   out['tugasan.csv'] = toCSV(['projek_id', 'projek', 'id', 'susunan', 'fasa', 'tugasan', 'keterangan', 'pic', 'mula', 'tamat', 'hari', 'hari_kerja', 'jam_ditetapkan', 'jam', 'kemajuan', 'status', 'keutamaan', 'bergantung_id', 'bergantung_pada'], tr);
@@ -887,7 +950,7 @@ async function pullMerge() {
     const tasks = tr.filter(t => t.projek_id === r.id).sort((a, b) => (+a.susunan) - (+b.susunan)).map(t => ({ id: t.id, phase: t.fasa, title: t.tugasan, desc: t.keterangan, pic: t.pic, start: t.mula, end: t.tamat,
       hours: t.jam_ditetapkan === '' ? '' : Number(t.jam_ditetapkan), progress: Number(t.kemajuan) || 0, status: t.status || 'Belum', priority: t.keutamaan || 'Sederhana', deps: (t.bergantung_id || '').split(';').filter(Boolean) }));
     const ai = {}; ar.filter(a => a.projek_id === r.id).forEach(a => { ai[a.jenis] = { text: a.teks, at: ms(a.masa) }; if (a.jenis === 'struktur') { const pl = parsePlan(a.teks); if (pl) ai[a.jenis].plan = pl; } });
-    const np = { id: r.id, name: r.nama, objective: r.objektif, desc: r.keterangan, owner: r.pemilik, start: r.tarikh_mula, end: r.tarikh_sasaran, createdAt: ms(r.dicipta), updatedAt: rUpd, aiNote: r.arahan_ai, type: r.jenis || 'IT', tasks, ai };
+    const np = { id: r.id, name: r.nama, objective: r.objektif, desc: r.keterangan, owner: r.pemilik, start: r.tarikh_mula, end: r.tarikh_sasaran, createdAt: ms(r.dicipta), updatedAt: rUpd, aiNote: r.arahan_ai, type: r.jenis || 'IT', dupFrom: r.diduplicate_daripada_id ? { id: r.diduplicate_daripada_id, name: r.diduplicate_daripada, at: ms(r.diduplicate_pada) } : undefined, tasks, ai };
     if (loc) Object.assign(loc, np); else S.projects.push(np);
     changed++;
   });
