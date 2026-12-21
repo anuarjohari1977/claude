@@ -171,6 +171,96 @@ function svgToPng({ svg, w, h }) {
   });
 }
 
+/* ---------- Gantt vektor terus dalam PDF (nama penuh & butiran) ---------- */
+const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+function drawGantt(o, p, rows, sp) {
+  const doc = o.doc, L = o.m.l, ts = fd(today());
+  const cols = [{ k: 'no', w: 7, t: 'No' }, { k: 'task', w: 66, t: 'Tugasan & keterangan' }, { k: 'pic', w: 24, t: 'PIC' }, { k: 'date', w: 23, t: 'Mula / Tamat' }, { k: 'hk', w: 10, t: 'H.K' }];
+  const LW = cols.reduce((a, c) => a + c.w, 0), GX = L + LW, GW = o.cw - LW;
+  const s0 = addDays(pd(sp.start), -1), e0 = addDays(pd(sp.end), 1), nd = Math.round((e0 - s0) / DAY) + 1, px = GW / nd;
+  const X = d => GX + Math.round((pd(d) - s0) / DAY) * px, HH = 11;
+  const font = (sz, b) => { doc.setFont('DejaVu', b ? 'bold' : 'normal'); doc.setFontSize(sz); };
+  const num = {}; p.tasks.forEach((t, i) => num[t.id] = i + 1);
+  // ukur tinggi setiap baris
+  const meas = rows.map(r => {
+    if (r.phase) return { ...r, h: 6.5 };
+    font(7.6, true); const tl = doc.splitTextToSize(r.t.title, cols[1].w - 2.5);
+    font(6.4, false); let dl = r.t.desc ? doc.splitTextToSize(r.t.desc.replace(/\\n+/g, ' · '), cols[1].w - 2.5) : [];
+    if (dl.length > 4) { dl = dl.slice(0, 4); dl[3] = dl[3].replace(/.{0,2}$/, '…'); }
+    font(6.8, false); const pl = doc.splitTextToSize(r.t.pic || '-', cols[2].w - 2);
+    return { ...r, tl, dl, pl, h: Math.max(9, 2.2 + tl.length * 3.1 + dl.length * 2.7 + 1.2, 2.2 + pl.length * 2.9 + 1) };
+  });
+  let pageRows = [], y0 = 0;
+  const header = () => {
+    y0 = o.y; doc.setFillColor(...C.head); doc.rect(L, y0, o.cw, HH, 'F');
+    let x = L; font(7, true); doc.setTextColor(...C.navy);
+    cols.forEach(c => { doc.text(c.t, x + 1.2, y0 + 7.2); x += c.w; });
+    // bulan & hari
+    for (let i = 0; i < nd; i++) {
+      const d = addDays(s0, i), x1 = GX + i * px;
+      if (d.getDate() === 1 || i === 0) {
+        const lbl = `${BULAN[d.getMonth()]} ${d.getFullYear()}`; font(6.8, true); const lw = doc.getTextWidth(lbl) + 1.5;
+        const dim = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(), room = Math.min(dim - d.getDate() + 1, nd - i) * px;
+        doc.setDrawColor(150, 170, 195); doc.setLineWidth(0.25); doc.line(x1, y0, x1, y0 + HH);
+        if (room >= lw) { doc.setTextColor(...C.navy); doc.text(lbl, x1 + 0.6, y0 + 3.6); }
+        else if (room >= 6) { const sh = BULAN[d.getMonth()]; if (doc.getTextWidth(sh) + 1 <= room) { doc.setTextColor(...C.navy); doc.text(sh, x1 + 0.6, y0 + 3.6); } }
+      }
+      if (px >= 3.3) { font(Math.min(6, px * 1.45), false); doc.setTextColor(80, 80, 80); doc.text(String(d.getDate()), x1 + px / 2, y0 + 8.6, { align: 'center' }); }
+      else if (d.getDay() === 1) { font(5.6, false); doc.setTextColor(80, 80, 80); doc.text(`${d.getDate()}/${d.getMonth() + 1}`, x1 + 0.4, y0 + 8.6); }
+    }
+    o.y = y0 + HH; pageRows = [];
+  };
+  const finishPage = () => {
+    const yEnd = o.y;
+    // garisan grid lajur kiri & sempadan
+    doc.setDrawColor(...C.line); doc.setLineWidth(0.2);
+    let x = L; cols.forEach(c => { doc.line(x, y0, x, yEnd); x += c.w; }); doc.line(GX, y0, GX, yEnd); doc.line(L + o.cw, y0, L + o.cw, yEnd); doc.line(L, yEnd, L + o.cw, yEnd);
+    pageRows.filter(r => r.phase).forEach(r => { doc.setFillColor(230, 242, 242); doc.rect(L + 0.1, r.y + 0.1, LW - 0.2, r.h - 0.2, 'F'); font(7.4, true); doc.setTextColor(...C.teal); doc.text(`Fasa: ${r.phase}`, L + 1.5, r.y + 4.5); });
+    // kebergantungan (dalam halaman sama)
+    const pos = {}; pageRows.forEach(r => { if (r.t) pos[r.t.id] = r; });
+    doc.setDrawColor(128, 90, 213); doc.setLineWidth(0.3);
+    pageRows.forEach(r => (r.t?.deps || []).forEach(d => { const a = pos[d]; if (!a) return; const xa = a.x2, xb = r.x1, ya = a.yc, yb = r.yc; doc.line(xa, ya, xa + 1.2, ya); doc.line(xa + 1.2, ya, xa + 1.2, yb); doc.line(xa + 1.2, yb, xb, yb); doc.setFillColor(128, 90, 213); doc.circle(xb, yb, 0.55, 'F'); }));
+    // hari ini
+    const tx = GX + Math.round((today() - s0) / DAY) * px + px / 2;
+    if (tx > GX && tx < L + o.cw) { doc.setDrawColor(229, 62, 62); doc.setLineWidth(0.35); doc.setLineDashPattern([1.2, 0.8], 0); doc.line(tx, y0, tx, yEnd); doc.setLineDashPattern([], 0); }
+  };
+  o.ensure(HH + 20); header();
+  meas.forEach(r => {
+    if (o.y + r.h > o.H - o.m.b - 6) { finishPage(); doc.addPage(); o.y = o.m.t; header(); }
+    const y = o.y;
+    // cuti mingguan
+    if (px >= 0.9) for (let i = 0; i < nd; i++) { const d = addDays(s0, i); if (S.settings.weekend.includes(d.getDay())) { doc.setFillColor(241, 244, 248); doc.rect(GX + i * px, y, px, r.h, 'F'); } }
+    if (r.phase) {
+      doc.setFillColor(230, 242, 242); doc.rect(L, y, o.cw, r.h, 'F'); pageRows.push({ phase: r.phase, y, h: r.h });
+      o.y += r.h; return;
+    }
+    const t = r.t, prog = t.status === 'Selesai' ? 100 : (t.progress || 0), late = t.end && t.end < ts && t.status !== 'Selesai';
+    const col = hex(t.status === 'Selesai' ? '#38A169' : late ? '#E53E3E' : t.priority === 'Tinggi' ? '#D69E2E' : '#3182CE');
+    let x = L, ty = y + 3.6;
+    font(7, false); doc.setTextColor(...C.txt); doc.text(String(num[t.id]), x + 1.2, ty); x += cols[0].w;
+    font(7.6, true); doc.text(r.tl, x + 1.2, ty, { lineHeightFactor: 1.15 });
+    font(6.4, false); doc.setTextColor(...C.mut); if (r.dl.length) doc.text(r.dl, x + 1.2, ty + r.tl.length * 3.1, { lineHeightFactor: 1.2 });
+    x += cols[1].w; font(6.8, false); doc.setTextColor(...C.txt); doc.text(r.pl, x + 1, ty, { lineHeightFactor: 1.2 });
+    x += cols[2].w; doc.text([fmtD(t.start), fmtD(t.end)], x + 1, ty, { lineHeightFactor: 1.25 });
+    x += cols[3].w; doc.text(String(workDays(t.start, t.end)), x + cols[4].w - 1.5, ty, { align: 'right' });
+    // bar
+    if (t.start && t.end) {
+      const x1 = X(t.start), x2 = X(t.end) + px, yc = y + r.h / 2, bh = 4;
+      doc.setFillColor(...col.map(v => Math.round(v + (255 - v) * 0.68))); doc.roundedRect(x1, yc - bh / 2, Math.max(0.8, x2 - x1), bh, 0.8, 0.8, 'F');
+      if (prog) { doc.setFillColor(...col); doc.roundedRect(x1, yc - bh / 2, Math.max(0.8, (x2 - x1) * prog / 100), bh, 0.8, 0.8, 'F'); }
+      const lab = `${workDays(t.start, t.end)} h.k · ${prog}%${late ? ' · LEWAT' : ''}`;
+      font(5.8, true); const lw = doc.getTextWidth(lab);
+      if (x2 - x1 > lw + 3) { doc.setTextColor(20, 30, 45); doc.text(lab, x1 + 1.8, yc + 1); }
+      else if (x2 + lw + 2 < L + o.cw) { doc.setTextColor(...C.mut); doc.text(lab, x2 + 1, yc + 1); }
+      else { doc.setTextColor(...C.mut); doc.text(lab, x1 - 1, yc + 1, { align: 'right' }); }
+      pageRows.push({ t, x1, x2, yc });
+    }
+    doc.setDrawColor(228, 234, 240); doc.setLineWidth(0.15); doc.line(L, y + r.h, L + o.cw, y + r.h);
+    o.y += r.h;
+  });
+  finishPage(); o.y += 3;
+}
+
 /* ---------- PDF: Timeplan ---------- */
 async function timeplanPdf(p) {
   const doc = await newPdf('landscape'), o = Writer(doc), a = analyse(p), sp = projectSpan(p);
@@ -184,15 +274,10 @@ async function timeplanPdf(p) {
   const rows = [];
   phases(p).forEach(f => { const ts = p.tasks.filter(t => (t.phase || 'Umum') === f && t.start && t.end); if (ts.length) { rows.push({ phase: f }); ts.forEach(t => rows.push({ t })); } });
   if (rows.length) {
+    doc.addPage(); o.y = o.m.t;
     o.heading('Carta Gantt', 2);
-    const per = 20;
-    for (let k = 0; k < rows.length; k += per) {
-      const chunk = rows.slice(k, k + per), img = await svgToPng(ganttPrintSvg(p, chunk, sp, 1150));
-      const wmm = o.cw, hmm = wmm * (44 + chunk.length * 24 + 6) / 1150;
-      o.ensure(hmm + 2);
-      doc.addImage(img, 'PNG', o.m.l, o.y, wmm, hmm); o.y += hmm + 2;
-    }
-    o.text('Petunjuk: biru = biasa · kuning = keutamaan tinggi · hijau = selesai · merah = lewat · ungu = kebergantungan · bahagian pekat = kemajuan · lajur kelabu = hari cuti mingguan', { size: 7.5, color: C.mut });
+    drawGantt(o, p, rows, sp);
+    o.text('Petunjuk: biru = biasa · kuning = keutamaan tinggi · hijau = selesai · merah = lewat · ungu = kebergantungan · bahagian pekat = kemajuan · lajur kelabu = hari cuti mingguan · garis merah = hari ini', { size: 7, color: C.mut });
   }
   o.heading('Jadual Durasi Tugasan', 2);
   o.table(['No', 'Fasa', 'Tugasan', 'PIC', 'Mula', 'Tamat', 'Hari', 'H.Kerja', 'Jam', 'Kemajuan', 'Status', 'Bergantung pada'],

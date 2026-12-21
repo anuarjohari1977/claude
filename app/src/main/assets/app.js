@@ -408,7 +408,7 @@ function vTimeplan() {
   const tl = document.getElementById('todayLine'); if (tl) $('#ganttR').scrollLeft = Math.max(0, Number(tl.getAttribute('x1')) - 100);
 }
 function gantt(p, tasks, sp) {
-  const px = { hari: 26, minggu: 9, bulan: 3.2 }[zoom], LW = 0, LBL = 128, RH = 30, HH = 40;
+  const px = { hari: 26, minggu: 9, bulan: 3.2 }[zoom], LW = 0, LBL = 168, RH = 48, HH = 40;
   const s0 = addDays(pd(sp.start), -2), e0 = addDays(pd(sp.end), 3);
   const nd = Math.round((e0 - s0) / DAY) + 1, W = LW + nd * px;
   const rows = [];
@@ -419,22 +419,29 @@ function gantt(p, tasks, sp) {
   for (let i = 0; i < nd; i++) {
     const d = addDays(s0, i), x = LW + i * px;
     if (S.settings.weekend.includes(d.getDay()) && zoom !== 'bulan') g += `<rect x="${x}" y="${HH}" width="${px}" height="${H - HH}" fill="#0D1526"/>`;
-    if (zoom === 'hari') { g += `<text x="${x + px / 2}" y="30" text-anchor="middle" fill="#8A9BB8">${d.getDate()}</text>`; if (d.getDate() === 1 || i === 0) g += `<text x="${x + 2}" y="14" fill="#F5B93A">${BULAN[d.getMonth()]} ${d.getFullYear()}</text>`; g += `<line x1="${x}" y1="${HH}" x2="${x}" y2="${H}" stroke="#1B2740"/>`; }
-    else if (zoom === 'minggu') { if (d.getDay() === 1) { g += `<line x1="${x}" y1="${HH - 14}" x2="${x}" y2="${H}" stroke="#1B2740"/><text x="${x + 2}" y="32" fill="#8A9BB8">${d.getDate()}/${d.getMonth() + 1}</text>`; } if (d.getDate() === 1 || i === 0) g += `<text x="${x + 2}" y="14" fill="#F5B93A">${BULAN[d.getMonth()]} ${d.getFullYear()}</text>`; }
-    else if (d.getDate() === 1 || i === 0) g += `<line x1="${x}" y1="${HH - 20}" x2="${x}" y2="${H}" stroke="#24314D"/><text x="${x + 2}" y="30" fill="#F5B93A">${BULAN[d.getMonth()]} ${String(d.getFullYear()).slice(2)}</text>`;
+    if (zoom === 'hari') { g += `<text x="${x + px / 2}" y="30" text-anchor="middle" fill="#8A9BB8">${d.getDate()}</text>`; if (d.getDate() === 1 || (i === 0 && d.getDate() < new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - 3)) g += `<text x="${x + 2}" y="14" fill="#F5B93A">${BULAN[d.getMonth()]} ${d.getFullYear()}</text>`; g += `<line x1="${x}" y1="${HH}" x2="${x}" y2="${H}" stroke="#1B2740"/>`; }
+    else if (zoom === 'minggu') { if (d.getDay() === 1) { g += `<line x1="${x}" y1="${HH - 14}" x2="${x}" y2="${H}" stroke="#1B2740"/><text x="${x + 2}" y="32" fill="#8A9BB8">${d.getDate()}/${d.getMonth() + 1}</text>`; } if (d.getDate() === 1 || (i === 0 && d.getDate() < new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - 3)) g += `<text x="${x + 2}" y="14" fill="#F5B93A">${BULAN[d.getMonth()]} ${d.getFullYear()}</text>`; }
+    else if (d.getDate() === 1 || (i === 0 && d.getDate() < new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - 3)) g += `<line x1="${x}" y1="${HH - 20}" x2="${x}" y2="${H}" stroke="#24314D"/><text x="${x + 2}" y="30" fill="#F5B93A">${BULAN[d.getMonth()]} ${String(d.getFullYear()).slice(2)}</text>`;
   }
   const pos = {};
   rows.forEach((r, i) => {
     const y = HH + i * RH;
-    if (r.phase) { g += `<rect x="0" y="${y}" width="${W}" height="${RH}" fill="#4FD1C512"/>`; lf += `<rect x="0" y="${y}" width="${LBL}" height="${RH}" fill="#4FD1C512"/><text x="6" y="${y + 19}" fill="#4FD1C5" font-weight="700">${esc(r.phase.slice(0, 18))}</text>`; return; }
+    if (r.phase) { g += `<rect x="0" y="${y}" width="${W}" height="${RH}" fill="#4FD1C512"/>`; lf += `<rect x="0" y="${y}" width="${LBL}" height="${RH}" fill="#4FD1C512"/><text x="6" y="${y + 29}" fill="#4FD1C5" font-weight="700">Fasa: ${esc(r.phase.slice(0, 20))}</text>`; return; }
     const t = r.t, x1 = X(t.start), x2 = X(t.end) + px, prog = t.status === 'Selesai' ? 100 : (t.progress || 0);
     const late = t.end < fd(today()) && t.status !== 'Selesai';
     const col = t.status === 'Selesai' ? '#48BB78' : late ? '#F56565' : t.priority === 'Tinggi' ? '#F5B93A' : '#63B3ED';
     pos[t.id] = { x1, x2, y: y + RH / 2 };
-    lf += `<text x="10" y="${y + 19}" fill="#E2E8F0">${esc(t.title.length > 19 ? t.title.slice(0, 18) + '…' : t.title)}</text><line x1="0" x2="${LBL}" y1="${y + RH}" y2="${y + RH}" stroke="#1B2740"/>`;
-    g += `<rect x="${x1}" y="${y + 7}" width="${Math.max(3, x2 - x1)}" height="${RH - 14}" rx="4" fill="${col}" opacity=".35"/>`;
-    g += `<rect x="${x1}" y="${y + 7}" width="${Math.max(0, (x2 - x1) * prog / 100)}" height="${RH - 14}" rx="4" fill="${col}"/>`;
-    if (x2 - x1 > 34) g += `<text x="${x1 + 4}" y="${y + 19}" fill="#04121A" font-weight="700">${calDays(t.start, t.end)}h</text>`;
+    { // nama penuh dalam 2 baris + PIC
+      const words = t.title.split(/\s+/), ln = ['']; words.forEach(w => { const c = ln[ln.length - 1]; if ((c + ' ' + w).trim().length > 24 && c) ln.push(w); else ln[ln.length - 1] = (c + ' ' + w).trim(); });
+      if (ln.length > 2) { ln.length = 2; ln[1] = ln[1].slice(0, 22) + '…'; }
+      const ty = ln.length > 1 ? y + 15 : y + 20;
+      lf += `<text x="8" y="${ty}" fill="#E2E8F0" font-size="11">${ln.map((l, k) => `<tspan x="8" dy="${k ? 13 : 0}">${esc(l)}</tspan>`).join('')}</text>`;
+      if (t.pic) lf += `<text x="8" y="${y + (ln.length > 1 ? 42 : 36)}" fill="#8A9BB8" font-size="9">👤 ${esc(t.pic.slice(0, 26))}</text>`;
+      lf += `<line x1="0" x2="${LBL}" y1="${y + RH}" y2="${y + RH}" stroke="#1B2740"/>`;
+    }
+    g += `<rect x="${x1}" y="${y + 13}" width="${Math.max(3, x2 - x1)}" height="${RH - 26}" rx="4" fill="${col}" opacity=".35"/>`;
+    g += `<rect x="${x1}" y="${y + 13}" width="${Math.max(0, (x2 - x1) * prog / 100)}" height="${RH - 26}" rx="4" fill="${col}"/>`;
+    if (x2 - x1 > 58) g += `<text x="${x1 + 5}" y="${y + 28}" fill="#04121A" font-weight="700" font-size="11">${workDays(t.start, t.end)} h.k · ${prog}%</text>`; else g += `<text x="${x2 + 4}" y="${y + 28}" fill="#8A9BB8" font-size="10">${workDays(t.start, t.end)} h.k</text>`;
   });
   p.tasks.forEach(t => (t.deps || []).forEach(d => { const a = pos[d], b = pos[t.id]; if (a && b) g += `<path d="M${a.x2} ${a.y} H${a.x2 + 6} V${b.y} H${b.x1}" fill="none" stroke="#B794F4" stroke-width="1.2" opacity=".8"/><circle cx="${b.x1}" cy="${b.y}" r="2.5" fill="#B794F4"/>`; }));
   const tx = LW + Math.round((today() - s0) / DAY) * px + px / 2;
