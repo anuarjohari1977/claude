@@ -421,7 +421,9 @@ async function vAI() {
       ${docs.map(d => `<div class="doc"><div class="ic">${esc(d.ext)}</div><div class="sp"><div>${esc(d.name)}</div><div class="mut">${(d.size / 1024).toFixed(0)} KB · ${d.kind === 'text' ? (d.data.length / 1000).toFixed(1) + 'k aksara' : d.kind}</div></div><button class="btn sm red" onclick="removeDoc('${d.id}')">✕</button></div>`).join('') || '<div class="mut">Muat naik dokumen (PDF, Word, Excel, gambar, teks) — Claude akan mengkaji kandungannya.</div>'}
       <button class="btn full" onclick="$('#fileInput').click()">+ Tambah dokumen</button></div>
     <label>Arahan tambahan kepada Claude (pilihan)</label><textarea id="aiNote" style="min-height:60px" placeholder="cth: Go-live sebelum 31 Mac, 2 jurutera sistem + vendor Huawei, cutover hanya hujung minggu (maintenance window)">${esc(p.aiNote || '')}</textarea>
-    <h3>Tindakan</h3><div class="aibtns">${Object.entries(AI_ACTIONS).map(([k, a]) => `<button class="btn ${k === 'struktur' ? 'pri' : ''}" onclick="runAI('${k}')" ${busy ? 'disabled' : ''}>${a.icon} ${a.t}<small>${a.d}</small></button>`).join('')}</div>
+    <h3>Tindakan</h3>
+    ${Object.keys(AI_ACTIONS).some(k => p.ai[k]) ? `<button class="btn gold full" style="margin:0 0 8px" onclick="regenAll()" ${busy ? 'disabled' : ''}>⟳ Jana semula semua laporan AI (padam laporan lama)<small style="display:block;font-weight:400;font-size:11px">Analisis → Cadangan → Dokumen planning, dibuat dari mula berdasarkan data plan terkini</small></button>` : ''}
+    <div class="aibtns">${Object.entries(AI_ACTIONS).map(([k, a]) => `<button class="btn ${k === 'struktur' ? 'pri' : ''}" onclick="runAI('${k}')" ${busy ? 'disabled' : ''}>${a.icon} ${a.t}<small>${a.d}</small></button>`).join('')}</div>
     <div id="aiOut">${outputsHtml(p)}</div>`;
   $('#view').innerHTML = h;
   $('#aiNote').onchange = e => { p.aiNote = e.target.value; save(); };
@@ -433,7 +435,7 @@ function outputsHtml(p) {
       ${k === 'struktur' && p.ai[k].plan ? `<button class="btn sm pri" onclick="importPlan()">Import ke tugasan</button>` : ''}
       <button class="btn sm pri" onclick="aiPdfOut('${k}','open')">PDF</button><button class="btn sm" onclick="aiPdfOut('${k}','share')">Kongsi PDF</button>
       <button class="btn sm" onclick="exportOut('${k}','doc')">Word</button><button class="btn sm" onclick="exportOut('${k}','md')">MD</button>
-      <button class="btn sm" onclick="copyOut('${k}')">Salin</button><button class="btn sm red" onclick="delete P().ai['${k}'];save();render()">✕</button></div>`).join('');
+      <button class="btn sm" onclick="copyOut('${k}')">Salin</button><button class="btn sm gold" onclick="regenAI('${k}')" ${busy ? 'disabled' : ''}>⟳ Jana semula</button><button class="btn sm red" onclick="if(confirm('Padam laporan ini?')){delete P().ai['${k}'];save();render()}">✕</button></div>`).join('');
 }
 
 /* ---- muat naik dokumen ---- */
@@ -590,10 +592,10 @@ window.runAI = async kind => {
   });
   content.push({ type: 'text', text: `DATA PROJEK SEMASA (JSON):\n${projectContext(p)}\n\n${p.aiNote ? 'ARAHAN TAMBAHAN PENGGUNA: ' + p.aiNote + '\n\n' : ''}TUGASAN:\n${PROMPTS[kind](p)}` });
 
-  busy = true; p.ai = p.ai || {}; p.ai[kind] = { text: '', at: Date.now() }; render();
+  busy = true; p.ai = p.ai || {}; p.ai[kind] = { text: '', at: Date.now() }; save(); render();
   const setOut = (txt, live) => { const el = document.getElementById('out_' + kind); if (el) el.innerHTML = md(txt) + (live ? ' <span class="spin"></span>' : ''); };
   setTimeout(() => { setOut('', true); document.getElementById('out_' + kind)?.scrollIntoView({ behavior: 'smooth' }); }, 60);
-  let text = '';
+  let text = '', ok = false;
   try {
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
@@ -616,11 +618,32 @@ window.runAI = async kind => {
     }
     p.ai[kind] = { text, at: Date.now() };
     if (kind === 'struktur') { const plan = parsePlan(text); if (plan) p.ai[kind].plan = plan; else toast('Struktur JSON tidak ditemui — lihat teks'); }
-    save(); toast('Siap: ' + AI_ACTIONS[kind].t);
+    save(); toast('Siap: ' + AI_ACTIONS[kind].t); ok = true;
   } catch (e) {
     p.ai[kind] = { text: (text ? text + '\n\n' : '') + `**Ralat:** ${e.message}\n\nSemak API key, model dan sambungan internet.`, at: Date.now() };
     save();
   } finally { busy = false; if (view === 'ai') render(); }
+  return ok;
+};
+/* Jana semula: padam laporan lama dan buat baharu dari mula */
+window.regenAI = async kind => {
+  const p = P(); if (!p || busy) return;
+  if (!S.settings.apiKey) { openSettings(); return toast('Masukkan Claude API key dahulu'); }
+  if (p.ai?.[kind] && !confirm(`Padam laporan "${AI_ACTIONS[kind].t}" lama dan jana laporan baharu dari mula?`)) return;
+  delete p.ai[kind]; save(); render();
+  await runAI(kind);
+};
+window.regenAll = async () => {
+  const p = P(); if (!p || busy) return;
+  if (!S.settings.apiKey) { openSettings(); return toast('Masukkan Claude API key dahulu'); }
+  const list = ['analisis', 'cadangan', 'dokumen'];
+  if (!confirm('Padam SEMUA laporan AI lama (Analisis, Cadangan, Dokumen planning) dan jana semula dari mula?\n\nIni mengambil beberapa minit.')) return;
+  list.forEach(k => delete p.ai[k]); save(); render();
+  for (const [i, k] of list.entries()) {
+    toast(`Menjana ${i + 1}/${list.length}: ${AI_ACTIONS[k].t}…`);
+    if (!(await runAI(k))) { toast('Dihentikan — ralat pada ' + AI_ACTIONS[k].t); return; }
+  }
+  toast('Semua laporan AI baharu siap');
 };
 function parsePlan(text) {
   let m = text.match(/```json\s*([\s\S]*?)```/), j = m ? m[1] : null;
