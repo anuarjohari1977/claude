@@ -157,6 +157,22 @@ class MainActivity : AppCompatActivity() {
         startActivity(Intent.createChooser(i, "Kongsi $name"))
     }
 
+    /** Buka fail (cth PDF) dalam aplikasi pemapar telefon. */
+    fun openBytes(name: String, mime: String, bytes: ByteArray) = runOnUiThread {
+        try {
+            val dir = File(cacheDir, "share"); dir.mkdirs()
+            val f = File(dir, name); f.writeBytes(bytes)
+            val uri = FileProvider.getUriForFile(this, "$packageName.files", f)
+            val i = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(Intent.createChooser(i, "Buka $name"))
+        } catch (e: Exception) {
+            Toast.makeText(this, "Tiada aplikasi untuk buka PDF: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     fun runJs(js: String) = runOnUiThread { web.evaluateJavascript(js, null) }
 
     class Bridge(private val a: MainActivity) {
@@ -204,6 +220,10 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun shareBase64(name: String, mime: String, b64: String) =
             a.shareBytes(name, mime, Base64.decode(b64, Base64.DEFAULT))
+
+        @JavascriptInterface
+        fun openBase64(name: String, mime: String, b64: String) =
+            a.openBytes(name, mime, Base64.decode(b64, Base64.DEFAULT))
 
         @JavascriptInterface
         fun versionCode(): Int = BuildConfig.VERSION_CODE

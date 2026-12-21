@@ -29,6 +29,8 @@ function load() {
 function persist() { localStorage.setItem('anuarplan', JSON.stringify(S)); }
 function save(touch = true) { const p = P(); if (touch && p) p.updatedAt = Date.now(); persist(); if (touch) schedulePush(); }
 const P = () => S.projects.find(p => p.id === S.currentId) || null;
+const JENIS = ['IT', 'Tapak / Kejuruteraan', 'Umum'];
+const projType = p => (p && JENIS.includes(p.type)) ? p.type : 'IT';
 
 /* ================= INDEXEDDB (dokumen rujukan) ================= */
 let dbP = null;
@@ -180,6 +182,7 @@ function vProjek() {
     h += `<h3>Butiran projek semasa</h3><div class="card">
       <div class="mut">Objektif</div><div>${esc(p.objective) || '-'}</div>
       <div class="mut" style="margin-top:8px">Keterangan</div><div style="white-space:pre-wrap">${esc(p.desc) || '-'}</div>
+      <div class="grid2" style="margin-top:8px"><div><div class="mut">Jenis projek</div>${projType(p)}</div><div></div></div>
       <div class="grid2" style="margin-top:8px"><div><div class="mut">Pemilik</div>${esc(p.owner) || '-'}</div><div><div class="mut">Sasaran</div>${fmtD(p.start)} → ${fmtD(p.end)}</div></div>
       <div class="row wrap" style="margin-top:10px"><button class="btn sm" onclick="editProject('${p.id}')">Edit</button>
       <button class="btn sm" onclick="dupProject('${p.id}')">Salin</button>
@@ -194,6 +197,7 @@ window.editProject = id => {
     <label>Nama projek *</label><input id="f_name" value="${esc(p.name)}">
     <label>Objektif</label><textarea id="f_obj" style="min-height:60px">${esc(p.objective)}</textarea>
     <label>Keterangan / skop</label><textarea id="f_desc">${esc(p.desc)}</textarea>
+    <label>Jenis projek</label><select id="f_type">${JENIS.map(j => `<option ${j === projType(p) ? 'selected' : ''}>${j}</option>`).join('')}</select>
     <label>Pemilik / disediakan oleh</label><input id="f_owner" value="${esc(p.owner)}">
     <div class="grid2"><div><label>Tarikh mula</label><input type="date" id="f_s" value="${p.start || ''}"></div>
     <div><label>Tarikh sasaran siap</label><input type="date" id="f_e" value="${p.end || ''}"></div></div>
@@ -201,7 +205,7 @@ window.editProject = id => {
 };
 window.saveProject = id => {
   const name = $('#f_name').value.trim(); if (!name) return toast('Nama projek diperlukan');
-  const data = { name, objective: $('#f_obj').value.trim(), desc: $('#f_desc').value.trim(), owner: $('#f_owner').value.trim(), start: $('#f_s').value, end: $('#f_e').value };
+  const data = { name, objective: $('#f_obj').value.trim(), desc: $('#f_desc').value.trim(), owner: $('#f_owner').value.trim(), type: $('#f_type').value, start: $('#f_s').value, end: $('#f_e').value };
   if (id) Object.assign(S.projects.find(x => x.id === id), data, { updatedAt: Date.now() });
   else { const p = { id: uid(), createdAt: Date.now(), tasks: [], ai: {}, ...data }; S.projects.unshift(p); S.currentId = p.id; }
   save(); closeModal(); render();
@@ -296,7 +300,9 @@ function vTimeplan() {
   h += `<h3>Jadual durasi</h3><div class="card" style="overflow-x:auto"><table class="dt"><tr><th>Tugasan</th><th>Mula</th><th>Tamat</th><th>Hari</th><th>H.Kerja</th><th>Jam</th></tr>
     ${p.tasks.map(t => `<tr><td>${esc(t.title)}</td><td>${fmtD(t.start)}</td><td>${fmtD(t.end)}</td><td>${calDays(t.start, t.end)}</td><td>${workDays(t.start, t.end)}</td><td>${taskHours(t)}</td></tr>`).join('')}
     <tr><th>Jumlah</th><th>${fmtD(sp.start)}</th><th>${fmtD(sp.end)}</th><th>${calDays(sp.start, sp.end)}</th><th>${workDays(sp.start, sp.end)}</th><th>${p.tasks.reduce((a, t) => a + taskHours(t), 0)}</th></tr></table></div>
-    <button class="btn full" onclick="exportCSV()">Eksport CSV timeplan</button>`;
+    <h3>Eksport timeplan</h3>
+    <div class="grid3"><button class="btn pri" onclick="timeplanPdfOut('open')">PDF</button><button class="btn" onclick="timeplanPdfOut('share')">Kongsi PDF</button><button class="btn" onclick="exportCSV()">CSV</button></div>
+    <div class="mut" style="margin-top:6px">PDF mengandungi carta Gantt, jadual durasi, jam seminggu & analisis. Disimpan ke Download/ANUAR PLAN dan dibuka untuk paparan.</div>`;
   $('#view').innerHTML = h;
   const tl = document.getElementById('todayLine'); if (tl) $('#ganttR').scrollLeft = Math.max(0, Number(tl.getAttribute('x1')) - 100);
 }
@@ -414,7 +420,7 @@ async function vAI() {
     <h3>Dokumen rujukan (${docs.length})</h3><div class="card">
       ${docs.map(d => `<div class="doc"><div class="ic">${esc(d.ext)}</div><div class="sp"><div>${esc(d.name)}</div><div class="mut">${(d.size / 1024).toFixed(0)} KB · ${d.kind === 'text' ? (d.data.length / 1000).toFixed(1) + 'k aksara' : d.kind}</div></div><button class="btn sm red" onclick="removeDoc('${d.id}')">✕</button></div>`).join('') || '<div class="mut">Muat naik dokumen (PDF, Word, Excel, gambar, teks) — Claude akan mengkaji kandungannya.</div>'}
       <button class="btn full" onclick="$('#fileInput').click()">+ Tambah dokumen</button></div>
-    <label>Arahan tambahan kepada Claude (pilihan)</label><textarea id="aiNote" style="min-height:60px" placeholder="cth: Projek mesti siap sebelum 31 Mac, 3 orang juruteknik, kerja tapak hanya hari bekerja">${esc(p.aiNote || '')}</textarea>
+    <label>Arahan tambahan kepada Claude (pilihan)</label><textarea id="aiNote" style="min-height:60px" placeholder="cth: Go-live sebelum 31 Mac, 2 jurutera sistem + vendor Huawei, cutover hanya hujung minggu (maintenance window)">${esc(p.aiNote || '')}</textarea>
     <h3>Tindakan</h3><div class="aibtns">${Object.entries(AI_ACTIONS).map(([k, a]) => `<button class="btn ${k === 'struktur' ? 'pri' : ''}" onclick="runAI('${k}')" ${busy ? 'disabled' : ''}>${a.icon} ${a.t}<small>${a.d}</small></button>`).join('')}</div>
     <div id="aiOut">${outputsHtml(p)}</div>`;
   $('#view').innerHTML = h;
@@ -425,8 +431,8 @@ function outputsHtml(p) {
     <div class="out" id="out_${k}">${md(p.ai[k].text)}</div>
     <div class="row wrap" style="margin-top:6px">
       ${k === 'struktur' && p.ai[k].plan ? `<button class="btn sm pri" onclick="importPlan()">Import ke tugasan</button>` : ''}
-      <button class="btn sm" onclick="exportOut('${k}','pdf')">PDF</button><button class="btn sm" onclick="exportOut('${k}','doc')">Word</button>
-      <button class="btn sm" onclick="exportOut('${k}','md')">MD</button><button class="btn sm" onclick="exportOut('${k}','share')">Kongsi</button>
+      <button class="btn sm pri" onclick="aiPdfOut('${k}','open')">PDF</button><button class="btn sm" onclick="aiPdfOut('${k}','share')">Kongsi PDF</button>
+      <button class="btn sm" onclick="exportOut('${k}','doc')">Word</button><button class="btn sm" onclick="exportOut('${k}','md')">MD</button>
       <button class="btn sm" onclick="copyOut('${k}')">Salin</button><button class="btn sm red" onclick="delete P().ai['${k}'];save();render()">✕</button></div>`).join('');
 }
 
@@ -495,37 +501,65 @@ window.removeDoc = async id => { if (confirm('Buang dokumen ini?')) { await delD
 function projectContext(p) {
   const a = analyse(p);
   return JSON.stringify({
-    projek: { nama: p.name, objektif: p.objective, keterangan: p.desc, pemilik: p.owner, tarikh_mula: p.start, tarikh_sasaran: p.end },
+    projek: { nama: p.name, jenis_projek: projType(p), objektif: p.objective, keterangan: p.desc, pemilik: p.owner, tarikh_mula: p.start, tarikh_sasaran: p.end },
     tetapan: { hari_cuti_mingguan: S.settings.weekend.map(d => HARI[d]), jam_sehari: S.settings.hoursPerDay, cuti_umum: S.settings.holidays },
     tarikh_hari_ini: fd(today()),
     tugasan: p.tasks.map((t, i) => ({ no: i + 1, fasa: t.phase, tajuk: t.title, keterangan: t.desc, pic: t.pic, mula: t.start, tamat: t.end, hari: calDays(t.start, t.end), hari_kerja: workDays(t.start, t.end), jam: taskHours(t), kemajuan: t.progress, status: t.status, keutamaan: t.priority, bergantung_pada: (t.deps || []).map(d => p.tasks.findIndex(x => x.id === d) + 1) })),
     analisis_automatik: { kemajuan_sebenar: +a.prog.toFixed(1), kemajuan_dirancang: +a.planned.toFixed(1), spi: +a.spi.toFixed(2), skor: a.score, isu: a.issues.map(i => i.m.replace(/<[^>]+>/g, '')) }
   }, null, 1);
 }
-const SYS = `Anda ialah perancang projek kanan (PMP) yang membantu jurutera di Malaysia. Jawab dalam Bahasa Melayu profesional (istilah teknikal Inggeris dibenarkan). Kaji SEMUA dokumen rujukan yang diberi dengan teliti dan rujuk nama dokumen apabila menggunakan maklumatnya. Gunakan format Markdown (tajuk #, jadual |, senarai -). Jangan reka fakta yang tiada dalam dokumen — nyatakan andaian dengan jelas.`;
+const SYS_BASE = `Jawab dalam Bahasa Melayu profesional (istilah teknikal Inggeris dibenarkan). Kaji SEMUA dokumen rujukan yang diberi dengan teliti dan rujuk nama dokumen apabila menggunakan maklumatnya. Gunakan format Markdown (tajuk #, jadual |, senarai -). Jangan reka fakta yang tiada dalam dokumen — nyatakan andaian dengan jelas.`;
+const SYS_TYPE = {
+  'IT': `Anda ialah Pengurus Projek IT kanan (PMP, PRINCE2, ITIL) di Malaysia. Projek ini ialah PROJEK IT — BUKAN projek tapak/pembinaan. Skop lazim: infrastruktur rangkaian (switch, router, firewall, cabling rangkaian/rak), pelayan & storan (SAN/NAS, NetApp), virtualisasi/HCI (Sangfor, VMware), platform kontena (Kubernetes, SKE, Rancher), sistem aplikasi & pangkalan data, keselamatan siber, backup/DRC dan migrasi data. Gunakan kitaran hayat & istilah projek IT: keperluan, reka bentuk penyelesaian (HLD/LLD), perolehan & penerimaan perkakasan/lesen, pemasangan rak & cabling, konfigurasi, integrasi, migrasi, pengujian (SIT, UAT, ujian failover/DR, ujian keselamatan), change request & tetingkap penyelenggaraan, cutover/go-live dengan pelan rollback, serah terima, dokumentasi as-built, latihan, hypercare & sokongan. Risiko IT yang perlu dinilai: kebergantungan vendor/lesen/support, keserasian firmware & versi, downtime perkhidmatan, keselamatan & integriti data, kapasiti/prestasi, IP/VLAN/DNS/sijil, akses & kebenaran. Jangan gunakan konteks kerja tapak, pembinaan sivil atau cuaca melainkan dokumen menyatakannya.`,
+  'Tapak / Kejuruteraan': `Anda ialah perancang projek kejuruteraan kanan (PMP) di Malaysia untuk kerja tapak/pemasangan di lapangan. Ambil kira akses tapak, logistik, keselamatan (HSE/permit kerja), cuaca dan kebergantungan pihak ketiga.`,
+  'Umum': `Anda ialah perancang projek kanan (PMP) di Malaysia.`
+};
+const SYS = p => SYS_TYPE[projType(p)] + ' ' + SYS_BASE;
+const PHASES = {
+  'IT': 'Inisiasi & Keperluan, Reka Bentuk (HLD/LLD), Perolehan & Penerimaan Perkakasan/Lesen, Pemasangan & Konfigurasi, Integrasi & Migrasi, Pengujian (SIT/UAT/DR), Go-Live & Cutover, Serah Terima & Hypercare',
+  'Tapak / Kejuruteraan': 'Perancangan, Perolehan, Mobilisasi, Pelaksanaan Tapak, Pengujian & Pentauliahan, Penyerahan',
+  'Umum': 'Perancangan, Persediaan, Pelaksanaan, Semakan, Penutupan'
+};
 const PROMPTS = {
-  struktur: `Berdasarkan dokumen rujukan dan maklumat projek, hasilkan STRUKTUR PLAN KERJA yang lengkap dan realistik.
-Mula tarikh pada tarikh mula projek (atau hari ini jika tiada). Patuhi hari cuti mingguan & jam sehari dalam tetapan. Pecahkan kepada fasa logik (cth: Perancangan, Perolehan, Pelaksanaan, Pengujian, Penyerahan). Setiap tugasan mesti boleh diukur.
+  struktur: p => `Berdasarkan dokumen rujukan dan maklumat projek, hasilkan STRUKTUR PLAN KERJA yang lengkap dan realistik untuk projek ${projType(p)}.
+Mula tarikh pada tarikh mula projek (atau hari ini jika tiada). Patuhi hari cuti mingguan, cuti umum & jam sehari dalam tetapan (tugasan tidak bermula/tamat pada hari cuti kecuali kerja cutover yang dirancang dalam maintenance window). Pecahkan kepada fasa logik (cth: ${PHASES[projType(p)]}). Setiap tugasan mesti boleh diukur dan ada deliverable yang jelas.${projType(p) === 'IT' ? ' Sertakan milestone teknikal (cth: HLD diluluskan, perkakasan diterima, SIT lulus, UAT ditandatangani, go-live) serta tugasan dokumentasi as-built & serah terima.' : ''}
 Keluarkan DUA bahagian:
 1) Ringkasan Markdown: objektif, skop, andaian, fasa & jadual ringkas (jadual Markdown), milestone utama.
 2) Blok kod \`\`\`json mengikut skema TEPAT ini (tiada komen):
 {"tasks":[{"phase":"","title":"","desc":"","pic":"","start":"YYYY-MM-DD","end":"YYYY-MM-DD","hours":0,"priority":"Tinggi|Sederhana|Rendah","depends_on":[nombor_indeks_tugasan_bermula_1]}]}`,
-  analisis: `Buat ANALISIS MENDALAM terhadap plan semasa berbanding dokumen rujukan:
+  analisis: p => `Buat ANALISIS MENDALAM terhadap plan projek ${projType(p)} semasa berbanding dokumen rujukan:
 - Status keseluruhan & tafsiran SPI/kemajuan
 - Kebolehlaksanaan jadual (durasi realistik? timeplan vs tarikh sasaran)
-- Jurang: keperluan dalam dokumen yang TIADA dalam plan
+- Jurang: keperluan dalam dokumen yang TIADA dalam plan${projType(p) === 'IT' ? ' (cth: reka bentuk, ujian SIT/UAT/DR, pelan rollback, backup, keselamatan, lesen, dokumentasi, latihan)' : ''}
 - Daftar risiko (jadual: Risiko | Kebarangkalian | Impak | Mitigasi | Pemilik)
-- Beban kerja PIC & kesesakan sumber
+- Beban kerja PIC & kesesakan sumber${projType(p) === 'IT' ? ' (termasuk kebergantungan vendor)' : ''}
 - Laluan kritikal & titik kegagalan
 Akhiri dengan 5 dapatan utama.`,
-  cadangan: `Berikan CADANGAN DAN USULAN konkrit untuk menambah baik plan ini berdasarkan dokumen rujukan dan analisis automatik:
+  cadangan: p => `Berikan CADANGAN DAN USULAN konkrit untuk menambah baik plan projek ${projType(p)} ini berdasarkan dokumen rujukan dan analisis automatik:
 - Tindakan segera (7 hari) — jadual: Tindakan | PIC | Tarikh sasaran
 - Cadangan penjadualan semula (tugasan mana dianjak/dipendekkan/diselari, dengan tarikh baharu)
 - Cadangan sumber & kos (jika ada data)
-- Usulan penambahbaikan proses/teknikal
+- Usulan penambahbaikan ${projType(p) === 'IT' ? 'teknikal (seni bina, keselamatan, ketersediaan tinggi, backup/DR, pemantauan) dan proses (change management, ujian, dokumentasi)' : 'proses/teknikal'}
 - Cadangan kepada pengurusan (keputusan yang diperlukan)
 Nyatakan justifikasi setiap cadangan.`,
-  dokumen: `Hasilkan DOKUMEN PERANCANGAN PROJEK LENGKAP, sedia untuk dibentang kepada pengurusan. Struktur:
+  dokumen: p => projType(p) === 'IT' ? `Hasilkan DOKUMEN PERANCANGAN PROJEK IT LENGKAP, sedia untuk dibentang kepada pengurusan. Struktur:
+# [Nama Projek] — Pelan Pelaksanaan Projek IT
+Disediakan oleh, tarikh, versi
+1. Ringkasan Eksekutif
+2. Latar Belakang & Objektif
+3. Skop Kerja (dalam/luar skop) & Senarai Perkakasan/Perisian
+4. Seni Bina Penyelesaian (ringkasan HLD: rangkaian, storan, virtualisasi/kontena, keselamatan)
+5. Struktur Pecahan Kerja (WBS) — jadual
+6. Jadual Pelaksanaan / Timeplan — jadual: No | Fasa | Aktiviti | Mula | Tamat | Durasi | PIC
+7. Milestone & Deliverables
+8. Pelan Pengujian & Penerimaan (SIT, UAT, DR/failover) — jadual
+9. Pelan Cutover / Go-Live & Rollback
+10. Sumber & Tanggungjawab (matriks RACI, termasuk vendor)
+11. Pengurusan Risiko — jadual
+12. Pengurusan Perubahan, Pemantauan & Pelaporan (KPI, kekerapan laporan)
+13. Serah Terima, Dokumentasi As-Built, Latihan & Hypercare
+14. Kesimpulan & Keperluan Keputusan Pengurusan
+Gunakan data sebenar daripada plan dan dokumen rujukan.` : `Hasilkan DOKUMEN PERANCANGAN PROJEK LENGKAP, sedia untuk dibentang kepada pengurusan. Struktur:
 # [Nama Projek] — Pelan Pelaksanaan Projek
 Disediakan oleh, tarikh, versi
 1. Ringkasan Eksekutif
@@ -554,7 +588,7 @@ window.runAI = async kind => {
     else if (d.kind === 'image') { content.push({ type: 'text', text: `Gambar rujukan: ${d.name}` }); content.push({ type: 'image', source: { type: 'base64', media_type: d.mime, data: d.data } }); }
     else { const t = d.data.slice(0, Math.max(0, textBudget)); textBudget -= t.length; content.push({ type: 'text', text: `<dokumen nama="${d.name}">\n${t}${t.length < d.data.length ? '\n[...dipotong]' : ''}\n</dokumen>` }); }
   });
-  content.push({ type: 'text', text: `DATA PROJEK SEMASA (JSON):\n${projectContext(p)}\n\n${p.aiNote ? 'ARAHAN TAMBAHAN PENGGUNA: ' + p.aiNote + '\n\n' : ''}TUGASAN:\n${PROMPTS[kind]}` });
+  content.push({ type: 'text', text: `DATA PROJEK SEMASA (JSON):\n${projectContext(p)}\n\n${p.aiNote ? 'ARAHAN TAMBAHAN PENGGUNA: ' + p.aiNote + '\n\n' : ''}TUGASAN:\n${PROMPTS[kind](p)}` });
 
   busy = true; p.ai = p.ai || {}; p.ai[kind] = { text: '', at: Date.now() }; render();
   const setOut = (txt, live) => { const el = document.getElementById('out_' + kind); if (el) el.innerHTML = md(txt) + (live ? ' <span class="spin"></span>' : ''); };
@@ -564,7 +598,7 @@ window.runAI = async kind => {
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': S.settings.apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: JSON.stringify({ model: S.settings.model, max_tokens: kind === 'dokumen' ? 16000 : 10000, stream: true, system: SYS, messages: [{ role: 'user', content }] })
+      body: JSON.stringify({ model: S.settings.model, max_tokens: kind === 'dokumen' ? 16000 : 10000, stream: true, system: SYS(p), messages: [{ role: 'user', content }] })
     });
     if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(`${r.status} ${e.error?.message || r.statusText}`); }
     const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', last = 0;
@@ -622,10 +656,10 @@ window.exportOut = (k, type) => {
   const p = P(), o = p.ai[k]; if (!o) return;
   const title = `${p.name} - ${AI_ACTIONS[k].t}`, fn = safeName(p.name) + '_' + k;
   const body = md(o.text.replace(/```json[\s\S]*?```/g, ''));
-  if (type === 'pdf') { const html = printableHtml(title, body); if (isAndroid) Android.printHtml(html, fn); else { const w = window.open(''); w.document.write(html); w.document.close(); w.print(); } }
+  if (type === 'pdf') aiPdfOut(k, 'open');
+  else if (type === 'share') aiPdfOut(k, 'share');
   else if (type === 'doc') saveFile(fn + '.doc', 'application/msword', `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word">` + printableHtml(title, body).replace(/^<!DOCTYPE html><html>/, ''));
   else if (type === 'md') saveFile(fn + '.md', 'text/markdown', o.text);
-  else if (type === 'share') { if (isAndroid) Android.shareText(fn + '.md', 'text/plain', o.text); else navigator.share ? navigator.share({ title, text: o.text }) : copyOut(k); }
 };
 window.copyOut = k => { const t = P().ai[k].text; (navigator.clipboard?.writeText(t) || Promise.reject()).then(() => toast('Disalin'), () => { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); toast('Disalin'); }); };
 
@@ -735,8 +769,8 @@ const ms = s => { const n = Date.parse(s); return isNaN(n) ? 0 : n; };
 
 async function buildCSVs() {
   const P_ = S.projects, out = {};
-  out['projek.csv'] = toCSV(['id', 'nama', 'objektif', 'keterangan', 'pemilik', 'tarikh_mula', 'tarikh_sasaran', 'dicipta', 'dikemaskini', 'arahan_ai'],
-    P_.map(p => [p.id, p.name, p.objective, p.desc, p.owner, p.start, p.end, iso(p.createdAt), iso(p.updatedAt || p.createdAt), p.aiNote]));
+  out['projek.csv'] = toCSV(['id', 'nama', 'objektif', 'keterangan', 'pemilik', 'tarikh_mula', 'tarikh_sasaran', 'dicipta', 'dikemaskini', 'arahan_ai', 'jenis'],
+    P_.map(p => [p.id, p.name, p.objective, p.desc, p.owner, p.start, p.end, iso(p.createdAt), iso(p.updatedAt || p.createdAt), p.aiNote, projType(p)]));
   const tr = [];
   P_.forEach(p => p.tasks.forEach((t, i) => tr.push([p.id, p.name, t.id, i + 1, t.phase, t.title, t.desc, t.pic, t.start, t.end, calDays(t.start, t.end), workDays(t.start, t.end), t.hours, taskHours(t), t.progress, t.status, t.priority, (t.deps || []).join(';'), (t.deps || []).map(d => p.tasks.find(x => x.id === d)?.title || '').join('; ')])));
   out['tugasan.csv'] = toCSV(['projek_id', 'projek', 'id', 'susunan', 'fasa', 'tugasan', 'keterangan', 'pic', 'mula', 'tamat', 'hari', 'hari_kerja', 'jam_ditetapkan', 'jam', 'kemajuan', 'status', 'keutamaan', 'bergantung_id', 'bergantung_pada'], tr);
@@ -792,7 +826,7 @@ async function pullMerge() {
     const tasks = tr.filter(t => t.projek_id === r.id).sort((a, b) => (+a.susunan) - (+b.susunan)).map(t => ({ id: t.id, phase: t.fasa, title: t.tugasan, desc: t.keterangan, pic: t.pic, start: t.mula, end: t.tamat,
       hours: t.jam_ditetapkan === '' ? '' : Number(t.jam_ditetapkan), progress: Number(t.kemajuan) || 0, status: t.status || 'Belum', priority: t.keutamaan || 'Sederhana', deps: (t.bergantung_id || '').split(';').filter(Boolean) }));
     const ai = {}; ar.filter(a => a.projek_id === r.id).forEach(a => { ai[a.jenis] = { text: a.teks, at: ms(a.masa) }; if (a.jenis === 'struktur') { const pl = parsePlan(a.teks); if (pl) ai[a.jenis].plan = pl; } });
-    const np = { id: r.id, name: r.nama, objective: r.objektif, desc: r.keterangan, owner: r.pemilik, start: r.tarikh_mula, end: r.tarikh_sasaran, createdAt: ms(r.dicipta), updatedAt: rUpd, aiNote: r.arahan_ai, tasks, ai };
+    const np = { id: r.id, name: r.nama, objective: r.objektif, desc: r.keterangan, owner: r.pemilik, start: r.tarikh_mula, end: r.tarikh_sasaran, createdAt: ms(r.dicipta), updatedAt: rUpd, aiNote: r.arahan_ai, type: r.jenis || 'IT', tasks, ai };
     if (loc) Object.assign(loc, np); else S.projects.push(np);
     changed++;
   });
