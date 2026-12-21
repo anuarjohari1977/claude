@@ -185,7 +185,7 @@ function vProjek() {
       <div class="grid2" style="margin-top:8px"><div><div class="mut">Jenis projek</div>${projType(p)}</div><div></div></div>
       <div class="grid2" style="margin-top:8px"><div><div class="mut">Pemilik</div>${esc(p.owner) || '-'}</div><div><div class="mut">Sasaran</div>${fmtD(p.start)} → ${fmtD(p.end)}</div></div>
       <div class="row wrap" style="margin-top:10px"><button class="btn sm" onclick="editProject('${p.id}')">Edit</button>
-      <button class="btn sm" onclick="dupProject('${p.id}')">Salin</button>
+      <button class="btn sm gold" onclick="dupProject('${p.id}')">⧉ Duplicate</button>
       <button class="btn sm red" onclick="delProject('${p.id}')">Padam</button></div></div>`;
   }
   $('#view').innerHTML = h;
@@ -210,7 +210,39 @@ window.saveProject = id => {
   else { const p = { id: uid(), createdAt: Date.now(), tasks: [], ai: {}, ...data }; S.projects.unshift(p); S.currentId = p.id; }
   save(); closeModal(); render();
 };
-window.dupProject = id => { const o = JSON.parse(JSON.stringify(S.projects.find(x => x.id === id))); o.id = uid(); o.name += ' (salinan)'; S.projects.unshift(o); S.currentId = o.id; save(); render(); toast('Projek disalin'); };
+const baseName = n => String(n || '').replace(/(\s*\((salinan|copy)\))+\s*$/i, '').replace(/\s*-\s*Salinan( \d+)?$/i, '').trim();
+window.dupProject = id => {
+  const p = S.projects.find(x => x.id === id), sp = projectSpan(p), b = baseName(p.name);
+  let n = 2; while (S.projects.some(x => x.name === `${b} - Salinan ${n}`)) n++;
+  const ck = (id, lbl, on) => `<label style="display:flex;gap:8px;color:var(--tx);margin:8px 0"><input type="checkbox" id="${id}" style="width:auto" ${on ? 'checked' : ''}>${lbl}</label>`;
+  openModal(`<h2>⧉ Duplicate projek</h2><div class="mut">Daripada: ${esc(p.name)}</div>
+    <label>Nama projek baharu *</label><input id="d_name" value="${esc(`${b} - Salinan ${n}`)}">
+    <label>Tarikh mula baharu (semua tarikh tugasan dianjak sama rata)</label><input type="date" id="d_start" value="${sp.start || ''}">
+    ${ck('d_tasks', `Salin tugasan (${p.tasks.length})`, true)}
+    ${ck('d_reset', 'Set semula kemajuan & status tugasan (0%, Belum)', true)}
+    ${ck('d_docs', 'Salin dokumen rujukan', true)}
+    ${ck('d_ai', 'Salin laporan AI', false)}
+    <button class="btn pri full" onclick="doDupProject('${id}')">Duplicate</button>`);
+};
+window.doDupProject = async id => {
+  const src = S.projects.find(x => x.id === id), name = $('#d_name').value.trim(); if (!name) return toast('Nama projek diperlukan');
+  const o = JSON.parse(JSON.stringify(src)), sp = projectSpan(src), ns = $('#d_start').value;
+  // anjak ikut hari kerja: kekalkan kedudukan & durasi hari kerja, elak hari cuti
+  const isWork = d => d && !S.settings.weekend.includes(pd(d).getDay()) && !holidaySet().has(d);
+  const nextWork = d => { let x = pd(d); for (let i = 0; i < 30 && !isWork(fd(x)); i++) x = addDays(x, 1); return fd(x); };
+  const doShift = !!(ns && sp.start && ns !== sp.start), base = doShift ? nextWork(ns) : null;
+  const mvStart = d => { if (!doShift || !d) return d; const k = Math.max(0, workDays(sp.start, d) - (isWork(d) ? 1 : 0)); return k ? endFromWorkDays(base, k + 1) : base; };
+  const mvEnd = (s0, e0, newS) => (!doShift || !e0) ? e0 : endFromWorkDays(newS, Math.max(1, workDays(s0, e0)));
+  const shift = doShift ? diffDays(sp.start, base) : 0;
+  Object.assign(o, { id: uid(), name, createdAt: Date.now(), updatedAt: Date.now(), start: o.start ? mvStart(o.start) : o.start, end: o.end && sp.start && doShift ? endFromWorkDays(base, Math.max(1, workDays(sp.start, o.end))) : o.end });
+  if (!$('#d_tasks').checked) o.tasks = [];
+  const map = {}; o.tasks.forEach(t => map[t.id] = uid());
+  o.tasks.forEach(t => { t.id = map[t.id]; t.deps = (t.deps || []).map(d => map[d]).filter(Boolean); const ns0 = mvStart(t.start); t.end = mvEnd(t.start, t.end, ns0); t.start = ns0; if ($('#d_reset').checked) { t.progress = 0; t.status = 'Belum'; } });
+  if (!$('#d_ai').checked) o.ai = {};
+  if ($('#d_docs').checked) for (const d of await docsOf(src.id)) await putDoc({ ...d, id: uid(), projectId: o.id });
+  const i = S.projects.findIndex(x => x.id === id); S.projects.splice(i + 1, 0, o); S.currentId = o.id;
+  save(); closeModal(); render(); toast(`Projek diduplicate${doShift ? ` · bermula ${fmtD(base)} (ikut hari kerja)` : ''}`);
+};
 window.delProject = async id => {
   if (!confirm('Padam projek ini beserta semua tugasan & dokumen?')) return;
   (await docsOf(id)).forEach(d => delDoc(d.id));
@@ -238,7 +270,7 @@ function vTugasan() {
         ${(t.deps || []).length ? `<span>🔗 ${t.deps.map(d => esc(p.tasks.find(x => x.id === d)?.title || '?')).join(', ')}</span>` : ''}</div>
         <div class="bar"><div style="width:${prog}%"></div></div>
         <div class="row" style="margin-top:6px" onclick="event.stopPropagation()"><span class="mut sp">${prog}%</span>
-          <button class="btn sm" onclick="moveTask('${t.id}',-1)">▲</button><button class="btn sm" onclick="moveTask('${t.id}',1)">▼</button></div></div>`;
+          <button class="btn sm" onclick="dupTask('${t.id}')" title="Duplicate">⧉</button><button class="btn sm" onclick="moveTask('${t.id}',-1)">▲</button><button class="btn sm" onclick="moveTask('${t.id}',1)">▼</button></div></div>`;
     });
   });
   if (p.tasks.length) h += `<button class="btn full" onclick="sortTasks()">Susun ikut tarikh mula</button>`;
@@ -266,7 +298,7 @@ window.editTask = id => {
     <label>Bergantung pada (mesti siap dahulu)</label>
     <div class="card" style="max-height:150px;overflow:auto;margin:0">${others.length ? others.map(o => `<label style="display:flex;gap:8px;color:var(--tx);margin:4px 0"><input type="checkbox" style="width:auto" value="${o.id}" class="t_dep" ${(t.deps || []).includes(o.id) ? 'checked' : ''}>${esc(o.title)}</label>`).join('') : '<span class="mut">Tiada tugasan lain</span>'}</div>
     <button class="btn pri full" onclick="saveTask('${id || ''}')">Simpan</button>
-    ${id ? `<button class="btn red full" onclick="delTask('${id}')">Padam tugasan</button>` : ''}`);
+    ${id ? `<div class="grid2"><button class="btn gold full" onclick="dupTask('${id}', true)">⧉ Duplicate tugasan</button><button class="btn red full" onclick="delTask('${id}')">Padam tugasan</button></div>` : ''}`);
   const upd = () => { const s = $('#t_s').value, e = $('#t_e').value; $('#t_dur').textContent = s && e ? `Durasi: ${calDays(s, e)} hari kalendar · ${workDays(s, e)} hari kerja · ${workDays(s, e) * S.settings.hoursPerDay} jam (pada ${S.settings.hoursPerDay} jam/hari)` : ''; };
   $('#t_s').onchange = () => { const n = Number($('#t_wd').value); if (n) $('#t_e').value = endFromWorkDays($('#t_s').value, n); upd(); };
   $('#t_e').onchange = upd;
@@ -282,6 +314,12 @@ window.saveTask = id => {
   if (d.progress > 0 && d.progress < 100 && d.status === 'Belum') d.status = 'Berjalan';
   if (id) Object.assign(p.tasks.find(x => x.id === id), d); else p.tasks.push({ id: uid(), ...d });
   save(); closeModal(); render();
+};
+window.dupTask = (id, openEdit) => {
+  const p = P(), i = p.tasks.findIndex(t => t.id === id); if (i < 0) return;
+  const c = { ...JSON.parse(JSON.stringify(p.tasks[i])), id: uid(), title: baseName(p.tasks[i].title) + ' (salinan)', progress: 0, status: 'Belum' };
+  p.tasks.splice(i + 1, 0, c); save(); closeModal(); render(); toast('Tugasan diduplicate');
+  if (openEdit) setTimeout(() => editTask(c.id), 150);
 };
 window.delTask = id => { if (!confirm('Padam tugasan ini?')) return; const p = P(); p.tasks = p.tasks.filter(t => t.id !== id); p.tasks.forEach(t => t.deps = (t.deps || []).filter(d => d !== id)); save(); closeModal(); render(); };
 
@@ -892,16 +930,48 @@ window.boxTest = async () => {
 /* ================= KEMAS KINI AUTOMATIK (GitHub Releases) ================= */
 const REPO = 'anuarjohari1977/claude', TAG = 'anuarplan-build-';
 const myVer = () => isAndroid && Android.versionCode ? Number(Android.versionCode()) : 0;
+let upd = { rel: null, stage: 'idle', pct: 0, err: '' }, lastCheck = 0;
+async function latestRelease() {
+  const r = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=40`, { headers: { Accept: 'application/vnd.github+json' } });
+  if (!r.ok) throw new Error('GitHub HTTP ' + r.status);
+  return (await r.json()).filter(x => x.tag_name.startsWith(TAG) && !x.draft)
+    .map(x => ({ n: +x.tag_name.slice(TAG.length), at: x.published_at, notes: x.body || '', url: x.assets.find(a => a.name.endsWith('.apk'))?.browser_download_url, size: x.assets.find(a => a.name.endsWith('.apk'))?.size || 0 }))
+    .filter(x => x.url).sort((a, b) => b.n - a.n)[0] || null;
+}
 window.checkUpdate = async manual => {
+  if (upd.stage === 'downloading') { showUpd(); return; }
+  lastCheck = Date.now();
   try {
-    const r = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=40`, { headers: { Accept: 'application/vnd.github+json' } });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const rel = (await r.json()).filter(x => x.tag_name.startsWith(TAG)).map(x => ({ n: +x.tag_name.slice(TAG.length), url: x.assets.find(a => a.name.endsWith('.apk'))?.browser_download_url })).filter(x => x.url).sort((a, b) => b.n - a.n)[0];
-    if (!rel) { if (manual) toast('Tiada release ditemui'); return; }
-    if (rel.n > myVer()) {
-      if (confirm(`Versi baharu ANUAR PLAN tersedia (build ${rel.n}).\nVersi anda: build ${myVer() || '-'}\n\nMuat turun sekarang?`)) isAndroid ? Android.openUrl(rel.url) : window.open(rel.url);
-    } else if (manual) toast(`Sudah versi terkini (build ${myVer()})`);
+    const rel = await latestRelease();
+    if (rel && rel.n > myVer()) { upd = { rel, stage: 'available', pct: 0, err: '' }; showUpd(); }
+    else if (manual) toast(rel ? `Sudah versi terkini (build ${myVer()})` : 'Tiada release ditemui');
   } catch (e) { if (manual) toast('Semakan gagal: ' + e.message); }
+};
+function showUpd() {
+  const r = upd.rel; if (!r) return;
+  const mb = r.size ? ` · ${(r.size / 1048576).toFixed(1)} MB` : '';
+  let body = '';
+  if (upd.stage === 'available') body = `<button class="btn pri full" onclick="startUpd()">⬇ Muat turun & pasang</button><button class="btn full" onclick="closeModal()">Nanti</button>`;
+  else if (upd.stage === 'downloading') body = `<div class="bar" style="height:12px"><div id="updBar" style="width:${upd.pct}%"></div></div><div class="mut" id="updPct" style="margin-top:6px">Memuat turun… ${upd.pct}%</div>`;
+  else if (upd.stage === 'perm') body = `<div class="issue md">Benarkan <b>"Pasang apps tidak diketahui"</b> untuk ANUAR PLAN dalam tetapan yang dibuka, kemudian kembali ke sini dan tekan PASANG.</div><button class="btn pri full" onclick="Android.updInstall()">Pasang</button>`;
+  else if (upd.stage === 'ready' || upd.stage === 'installing') body = `<div class="issue ok">Muat turun siap. Ikut arahan pemasang Android — data projek anda kekal.</div><button class="btn pri full" onclick="Android.updInstall()">Pasang</button>`;
+  else if (upd.stage === 'error') body = `<div class="issue hi">${esc(upd.err)}</div><button class="btn pri full" onclick="startUpd()">Cuba semula</button><button class="btn full" onclick="Android.openUrl('${r.url}')">Muat turun melalui pelayar</button>`;
+  openModal(`<h2>⟳ Kemas kini ANUAR PLAN</h2>
+    <div class="card"><div class="row"><div class="sp"><b>Build ${r.n}</b> tersedia<div class="mut">Versi anda: build ${myVer() || '-'}${mb}${r.at ? ' · ' + new Date(r.at).toLocaleDateString('ms-MY') : ''}</div></div><span class="chip Berjalan">BAHARU</span></div></div>${body}`);
+}
+window.startUpd = () => {
+  if (!isAndroid || !Android.updDownload) { window.open(upd.rel.url); return; }
+  upd.stage = 'downloading'; upd.pct = 0; showUpd(); Android.updDownload(upd.rel.url, upd.rel.n);
+};
+window.__upd = (stage, v) => {
+  if (stage === 'progress') { upd.pct = +v; const b = $('#updBar'), t = $('#updPct'); if (b) b.style.width = v + '%'; if (t) t.textContent = `Memuat turun… ${v}%`; return; }
+  upd.stage = stage; if (stage === 'error') upd.err = v;
+  if (!$('#modal').classList.contains('hidden') || stage !== 'installing') showUpd();
+};
+// semak semula bila kembali ke app (selepas beri kebenaran pasang, atau setiap 6 jam)
+window.onAppResume = () => {
+  if (upd.stage === 'perm') { Android.updInstall(); return; }
+  if (Date.now() - lastCheck > 6 * 3600e3 && upd.stage !== 'downloading') checkUpdate(false);
 };
 
 /* ================= MULA ================= */

@@ -173,6 +173,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::web.isInitialized) web.evaluateJavascript("window.onAppResume&&window.onAppResume()", null)
+    }
+
     fun runJs(js: String) = runOnUiThread { web.evaluateJavascript(js, null) }
 
     class Bridge(private val a: MainActivity) {
@@ -224,6 +229,12 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun openBase64(name: String, mime: String, b64: String) =
             a.openBytes(name, mime, Base64.decode(b64, Base64.DEFAULT))
+
+        @JavascriptInterface
+        fun updDownload(url: String, build: Int) = Updater.download(a, url, build)
+
+        @JavascriptInterface
+        fun updInstall() = Updater.install(a)
 
         @JavascriptInterface
         fun versionCode(): Int = BuildConfig.VERSION_CODE
