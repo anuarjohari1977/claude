@@ -157,7 +157,32 @@ class MainActivity : AppCompatActivity() {
         startActivity(Intent.createChooser(i, "Kongsi $name"))
     }
 
+    fun runJs(js: String) = runOnUiThread { web.evaluateJavascript(js, null) }
+
     class Bridge(private val a: MainActivity) {
+        /** Operasi Box (Nextcloud WebDAV) secara async. Hasil dihantar ke window.__box(id, ok, data). */
+        @JavascriptInterface
+        fun box(id: String, op: String, argsJson: String) {
+            Thread {
+                var ok = true
+                val res: String = try {
+                    val j = org.json.JSONObject(argsJson)
+                    val link = j.getString("link"); val pass = j.optString("pass", ""); val path = j.optString("path", "")
+                    when (op) {
+                        "putText" -> Box.upload(link, pass, path, j.getString("text").toByteArray(Charsets.UTF_8), j.optString("mime", "text/csv"))
+                        "putB64" -> Box.upload(link, pass, path, Base64.decode(j.getString("b64"), Base64.DEFAULT), j.optString("mime", "application/octet-stream"))
+                        "getText" -> String(Box.download(link, pass, path), Charsets.UTF_8)
+                        "getB64" -> Base64.encodeToString(Box.download(link, pass, path), Base64.NO_WRAP)
+                        "list" -> org.json.JSONArray(Box.list(link, pass, path).map {
+                            org.json.JSONObject().put("path", it.path).put("name", it.name).put("dir", it.isDir).put("size", it.size)
+                        }).toString()
+                        else -> throw Exception("op tidak dikenali: $op")
+                    }
+                } catch (e: Exception) { ok = false; e.message ?: e.toString() }
+                a.runJs("window.__box(${org.json.JSONObject.quote(id)},$ok,${org.json.JSONObject.quote(res)})")
+            }.start()
+        }
+
         @JavascriptInterface
         fun saveText(name: String, mime: String, text: String): String = try {
             val p = a.saveBytes(name, mime, text.toByteArray(Charsets.UTF_8))

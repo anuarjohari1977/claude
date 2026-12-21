@@ -19,13 +19,15 @@ const isAndroid = typeof window.Android !== 'undefined';
 function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.remove('hidden'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.add('hidden'), 2600); }
 
 /* ================= STATE ================= */
-const DEF_SETTINGS = { apiKey: '', model: 'claude-sonnet-5-5', weekend: [0, 6], hoursPerDay: 8, holidays: '' };
+const DEF_SETTINGS = { apiKey: '', model: 'claude-sonnet-5-5', weekend: [0, 6], hoursPerDay: 8, holidays: '',
+  boxLink: 'https://box.fhsbatwork.com.my/s/Xr7NAnKaCocGwom', boxPass: '', boxFolder: 'ANUAR_PLAN', boxAuto: true };
 let S = load();
 function load() {
   try { const s = JSON.parse(localStorage.getItem('anuarplan') || 'null'); if (s) { s.settings = Object.assign({}, DEF_SETTINGS, s.settings); return s; } } catch (e) {}
   return { projects: [], currentId: null, settings: { ...DEF_SETTINGS } };
 }
-function save() { localStorage.setItem('anuarplan', JSON.stringify(S)); }
+function persist() { localStorage.setItem('anuarplan', JSON.stringify(S)); }
+function save(touch = true) { const p = P(); if (touch && p) p.updatedAt = Date.now(); persist(); if (touch) schedulePush(); }
 const P = () => S.projects.find(p => p.id === S.currentId) || null;
 
 /* ================= INDEXEDDB (dokumen rujukan) ================= */
@@ -153,6 +155,7 @@ window.goBack = () => {
 function render() {
   const p = P();
   $('#projName').textContent = p ? p.name : 'Tiada projek';
+  showSync();
   if (view !== 'projek' && !p) { $('#view').innerHTML = `<div class="empty">Cipta atau pilih projek dahulu.<br><br><button class="btn pri" onclick="go('projek')">Ke Projek</button></div>`; return; }
   ({ projek: vProjek, tugasan: vTugasan, timeplan: vTimeplan, analisis: vAnalisis, ai: vAI })[view]();
 }
@@ -184,7 +187,7 @@ function vProjek() {
   }
   $('#view').innerHTML = h;
 }
-window.pickProject = id => { S.currentId = id; save(); render(); };
+window.pickProject = id => { S.currentId = id; persist(); render(); };
 window.editProject = id => {
   const p = id ? S.projects.find(x => x.id === id) : { name: '', objective: '', desc: '', owner: 'KHAIRUL ANUAR JOHARI', start: fd(today()), end: '' };
   openModal(`<h2>${id ? 'Edit' : 'Projek Baru'}</h2>
@@ -199,17 +202,15 @@ window.editProject = id => {
 window.saveProject = id => {
   const name = $('#f_name').value.trim(); if (!name) return toast('Nama projek diperlukan');
   const data = { name, objective: $('#f_obj').value.trim(), desc: $('#f_desc').value.trim(), owner: $('#f_owner').value.trim(), start: $('#f_s').value, end: $('#f_e').value };
-  if (id) Object.assign(S.projects.find(x => x.id === id), data);
+  if (id) Object.assign(S.projects.find(x => x.id === id), data, { updatedAt: Date.now() });
   else { const p = { id: uid(), createdAt: Date.now(), tasks: [], ai: {}, ...data }; S.projects.unshift(p); S.currentId = p.id; }
   save(); closeModal(); render();
-if (isAndroid) setTimeout(() => checkUpdate(false), 2500);
 };
 window.dupProject = id => { const o = JSON.parse(JSON.stringify(S.projects.find(x => x.id === id))); o.id = uid(); o.name += ' (salinan)'; S.projects.unshift(o); S.currentId = o.id; save(); render(); toast('Projek disalin'); };
 window.delProject = async id => {
   if (!confirm('Padam projek ini beserta semua tugasan & dokumen?')) return;
   (await docsOf(id)).forEach(d => delDoc(d.id));
-  S.projects = S.projects.filter(x => x.id !== id); if (S.currentId === id) S.currentId = S.projects[0]?.id || null; save(); render();
-if (isAndroid) setTimeout(() => checkUpdate(false), 2500);
+  S.projects = S.projects.filter(x => x.id !== id); (S.deleted = S.deleted || {})[id] = Date.now(); if (S.currentId === id) S.currentId = S.projects[0]?.id || null; save(); render();
 };
 
 /* ================= VIEW: TUGASAN ================= */
@@ -277,7 +278,6 @@ window.saveTask = id => {
   if (d.progress > 0 && d.progress < 100 && d.status === 'Belum') d.status = 'Berjalan';
   if (id) Object.assign(p.tasks.find(x => x.id === id), d); else p.tasks.push({ id: uid(), ...d });
   save(); closeModal(); render();
-if (isAndroid) setTimeout(() => checkUpdate(false), 2500);
 };
 window.delTask = id => { if (!confirm('Padam tugasan ini?')) return; const p = P(); p.tasks = p.tasks.filter(t => t.id !== id); p.tasks.forEach(t => t.deps = (t.deps || []).filter(d => d !== id)); save(); closeModal(); render(); };
 
@@ -434,11 +434,15 @@ function outputsHtml(p) {
 $('#fileInput').onchange = async e => {
   const p = P(), files = [...e.target.files]; e.target.value = '';
   for (const f of files) {
-    try { toast('Memproses ' + f.name + '…'); await putDoc(await readDoc(f, p.id)); }
+    try {
+      toast('Memproses ' + f.name + '…');
+      const d = await readDoc(f, p.id);
+      if (boxOn()) { try { d.boxPath = await boxPutDoc(d, f); } catch (er) { toast('Box: ' + er.message); } }
+      await putDoc(d); schedulePush();
+    }
     catch (err) { alert('Gagal baca ' + f.name + ': ' + err.message); }
   }
   render();
-if (isAndroid) setTimeout(() => checkUpdate(false), 2500);
 };
 const b64 = buf => { let s = '', b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
 async function readDoc(f, pid) {
@@ -485,7 +489,7 @@ async function xlsxText(buf) {
   }
   return out;
 }
-window.removeDoc = async id => { if (confirm('Buang dokumen ini?')) { await delDoc(id); render(); } };
+window.removeDoc = async id => { if (confirm('Buang dokumen ini?')) { await delDoc(id); P().updatedAt = Date.now(); save(false); schedulePush(); render(); } };
 
 /* ---- panggilan Claude API (streaming) ---- */
 function projectContext(p) {
@@ -553,7 +557,6 @@ window.runAI = async kind => {
   content.push({ type: 'text', text: `DATA PROJEK SEMASA (JSON):\n${projectContext(p)}\n\n${p.aiNote ? 'ARAHAN TAMBAHAN PENGGUNA: ' + p.aiNote + '\n\n' : ''}TUGASAN:\n${PROMPTS[kind]}` });
 
   busy = true; p.ai = p.ai || {}; p.ai[kind] = { text: '', at: Date.now() }; render();
-if (isAndroid) setTimeout(() => checkUpdate(false), 2500);
   const setOut = (txt, live) => { const el = document.getElementById('out_' + kind); if (el) el.innerHTML = md(txt) + (live ? ' <span class="spin"></span>' : ''); };
   setTimeout(() => { setOut('', true); document.getElementById('out_' + kind)?.scrollIntoView({ behavior: 'smooth' }); }, 60);
   let text = '';
@@ -665,6 +668,13 @@ window.openSettings = function () {
     <label>Hari cuti mingguan</label><div class="row wrap">${HARI.map((h, i) => `<label style="display:flex;gap:4px;margin:0;color:var(--tx)"><input type="checkbox" class="s_we" value="${i}" style="width:auto" ${s.weekend.includes(i) ? 'checked' : ''}>${h}</label>`).join('')}</div>
     <label>Jam kerja sehari</label><input id="s_hpd" type="number" min="1" max="24" value="${s.hoursPerDay}">
     <label>Cuti umum (YYYY-MM-DD, asing dengan koma)</label><textarea id="s_hol" style="min-height:60px" placeholder="2027-01-01, 2027-02-17">${esc(s.holidays)}</textarea>
+    <h3>Storan Box (CSV)</h3>
+    <label>Pautan kongsi Box</label><input id="s_box" value="${esc(s.boxLink)}" placeholder="https://box.fhsbatwork.com.my/s/...">
+    <div class="grid2"><div><label>Kata laluan pautan (jika ada)</label><input id="s_boxp" type="password" value="${esc(s.boxPass)}"></div>
+    <div><label>Folder dalam Box</label><input id="s_boxf" value="${esc(s.boxFolder)}"></div></div>
+    <label style="display:flex;gap:8px;color:var(--tx)"><input type="checkbox" id="s_boxa" style="width:auto" ${s.boxAuto ? 'checked' : ''}>Simpan ke Box secara automatik setiap perubahan</label>
+    <div class="mut" id="s_boxst">${esc(syncMsg())}</div>
+    <div class="grid2" style="margin-top:6px"><button class="btn" onclick="saveSettings(true);syncNow(true)">⟳ Sync sekarang</button><button class="btn" onclick="saveSettings(true);boxTest()">Uji sambungan</button></div>
     <button class="btn pri full" onclick="saveSettings()">Simpan tetapan</button>
     <h3>Sandaran data</h3>
     <div class="grid2"><button class="btn" onclick="backup()">Eksport sandaran</button><button class="btn" onclick="restorePick()">Pulih sandaran</button></div>
@@ -672,9 +682,11 @@ window.openSettings = function () {
     <h3>Kemas kini</h3><button class="btn full" onclick="checkUpdate(true)">Semak kemas kini</button>
     <div class="mut" style="margin-top:14px;text-align:center">ANUAR PLAN ${isAndroid && Android.versionName ? 'v' + Android.versionName() : 'v1'} · KHAIRUL ANUAR JOHARI</div>`);
 };
-window.saveSettings = () => {
-  Object.assign(S.settings, { apiKey: $('#s_key').value.trim(), model: $('#s_model').value, weekend: [...document.querySelectorAll('.s_we:checked')].map(c => +c.value), hoursPerDay: Math.max(1, +$('#s_hpd').value || 8), holidays: $('#s_hol').value.trim() });
-  save(); closeModal(); render(); toast('Tetapan disimpan');
+window.saveSettings = keepOpen => {
+  Object.assign(S.settings, { apiKey: $('#s_key').value.trim(), model: $('#s_model').value, weekend: [...document.querySelectorAll('.s_we:checked')].map(c => +c.value), hoursPerDay: Math.max(1, +$('#s_hpd').value || 8), holidays: $('#s_hol').value.trim(),
+    boxLink: $('#s_box').value.trim(), boxPass: $('#s_boxp').value, boxFolder: ($('#s_boxf').value.trim() || 'ANUAR_PLAN').replace(/^\/+|\/+$/g, ''), boxAuto: $('#s_boxa').checked });
+  S.settingsAt = Date.now(); persist(); schedulePush();
+  if (keepOpen !== true) { closeModal(); render(); toast('Tetapan disimpan'); }
 };
 window.backup = () => { const o = JSON.parse(JSON.stringify(S)); o.settings.apiKey = ''; saveFile(`ANUAR_PLAN_sandaran_${fd(today())}.json`, 'application/json', JSON.stringify(o, null, 1)); };
 window.restorePick = () => {
@@ -687,6 +699,137 @@ window.restorePick = () => {
     } catch (e) { alert('Fail sandaran tidak sah'); }
   };
   inp.click();
+};
+
+/* ================= STORAN BOX (CSV) ================= */
+const boxOn = () => isAndroid && !!S.settings.boxLink;
+const boxCalls = {};
+window.__box = (id, ok, data) => { const c = boxCalls[id]; if (!c) return; delete boxCalls[id]; ok ? c.res(data) : c.rej(new Error(data)); };
+function box(op, args) {
+  return new Promise((res, rej) => {
+    if (!isAndroid) return rej(new Error('Box hanya tersedia dalam app Android'));
+    const id = uid(); boxCalls[id] = { res, rej };
+    Android.box(id, op, JSON.stringify({ link: S.settings.boxLink, pass: S.settings.boxPass || '', ...args }));
+  });
+}
+const bp = f => `${S.settings.boxFolder || 'ANUAR_PLAN'}/${f}`;
+// CSV
+const csvCell = v => { const s = v === null || v === undefined ? '' : String(v); return /[",\r\n]/.test(s) || /^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+const toCSV = (head, rows) => '\ufeff' + [head, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+function parseCSV(t) {
+  t = t.replace(/^\ufeff/, ''); const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(f); f = ''; if (row.length > 1 || row[0] !== '') rows.push(row); row = []; }
+    else f += c;
+  }
+  if (f !== '' || row.length) { row.push(f); rows.push(row); }
+  const h = rows.shift() || [];
+  return rows.map(r => Object.fromEntries(h.map((k, i) => [k.trim(), r[i] ?? ''])));
+}
+const iso = ms => ms ? new Date(+ms).toISOString() : '';
+const ms = s => { const n = Date.parse(s); return isNaN(n) ? 0 : n; };
+
+async function buildCSVs() {
+  const P_ = S.projects, out = {};
+  out['projek.csv'] = toCSV(['id', 'nama', 'objektif', 'keterangan', 'pemilik', 'tarikh_mula', 'tarikh_sasaran', 'dicipta', 'dikemaskini', 'arahan_ai'],
+    P_.map(p => [p.id, p.name, p.objective, p.desc, p.owner, p.start, p.end, iso(p.createdAt), iso(p.updatedAt || p.createdAt), p.aiNote]));
+  const tr = [];
+  P_.forEach(p => p.tasks.forEach((t, i) => tr.push([p.id, p.name, t.id, i + 1, t.phase, t.title, t.desc, t.pic, t.start, t.end, calDays(t.start, t.end), workDays(t.start, t.end), t.hours, taskHours(t), t.progress, t.status, t.priority, (t.deps || []).join(';'), (t.deps || []).map(d => p.tasks.find(x => x.id === d)?.title || '').join('; ')])));
+  out['tugasan.csv'] = toCSV(['projek_id', 'projek', 'id', 'susunan', 'fasa', 'tugasan', 'keterangan', 'pic', 'mula', 'tamat', 'hari', 'hari_kerja', 'jam_ditetapkan', 'jam', 'kemajuan', 'status', 'keutamaan', 'bergantung_id', 'bergantung_pada'], tr);
+  const ar = [];
+  P_.forEach(p => Object.entries(p.ai || {}).forEach(([k, o]) => o && o.text && ar.push([p.id, p.name, k, iso(o.at), o.text])));
+  out['analisis_ai.csv'] = toCSV(['projek_id', 'projek', 'jenis', 'masa', 'teks'], ar);
+  const dr = [];
+  for (const p of P_) (await docsOf(p.id)).forEach(d => dr.push([p.id, p.name, d.id, d.name, d.ext, d.kind, d.mime || '', d.size, iso(d.addedAt), d.boxPath || '']));
+  out['dokumen.csv'] = toCSV(['projek_id', 'projek', 'id', 'nama', 'jenis', 'kategori', 'mime', 'saiz', 'ditambah', 'laluan_box'], dr);
+  const st = S.settings;
+  out['tetapan.csv'] = toCSV(['kunci', 'nilai'], [['model', st.model], ['cuti_mingguan', st.weekend.join(';')], ['jam_sehari', st.hoursPerDay], ['cuti_umum', st.holidays], ['dikemaskini', iso(S.settingsAt)]]);
+  out['dipadam.csv'] = toCSV(['projek_id', 'dipadam'], Object.entries(S.deleted || {}).map(([k, v]) => [k, iso(v)]));
+  return out;
+}
+let pushT = null, syncing = false, syncState = { st: 'idle', at: S.lastSync || 0, err: '' };
+function syncMsg() {
+  if (!S.settings.boxLink) return 'Box belum ditetapkan.';
+  if (!isAndroid) return 'Box hanya berfungsi dalam app Android.';
+  if (syncState.st === 'busy') return 'Sedang sync dengan Box…';
+  if (syncState.st === 'err') return 'Ralat Box: ' + syncState.err;
+  return syncState.at ? 'Disimpan ke Box: ' + new Date(syncState.at).toLocaleString('ms-MY') : 'Belum sync.';
+}
+function showSync() {
+  let el = $('#syncSt'); if (!el) { el = document.createElement('span'); el.id = 'syncSt'; el.style.cssText = 'font-size:11px;margin-left:6px'; $('#projName').after(el); }
+  const st = !boxOn() ? '' : syncState.st === 'busy' ? '⟳ Box' : syncState.st === 'err' ? '⚠ Box' : '☁ Box';
+  el.textContent = st; el.style.color = syncState.st === 'err' ? 'var(--red)' : 'var(--acc)'; el.style.display = 'block'; el.onclick = () => openSettings();
+  const m = $('#s_boxst'); if (m) m.textContent = syncMsg();
+}
+function setSync(st, err) { syncState.st = st; if (err !== undefined) syncState.err = err; if (st === 'ok') { syncState.at = Date.now(); S.lastSync = syncState.at; persist(); } showSync(); }
+function schedulePush() { if (!boxOn() || !S.settings.boxAuto) return; clearTimeout(pushT); pushT = setTimeout(() => pushAll().catch(() => {}), 3000); }
+async function pushAll() {
+  if (!boxOn()) return; if (syncing) { schedulePush(); return; }
+  syncing = true; setSync('busy');
+  try { const files = await buildCSVs(); for (const [n, t] of Object.entries(files)) await box('putText', { path: bp(n), text: t, mime: 'text/csv' }); setSync('ok'); }
+  catch (e) { setSync('err', e.message); throw e; } finally { syncing = false; }
+}
+async function boxPutDoc(d, file) {
+  const path = bp(`dokumen/${d.projectId}/${d.id}_${(d.name || 'fail').replace(/[\\/:*?"<>|#%]+/g, '_')}`);
+  return await box('putB64', { path, b64: b64(await file.arrayBuffer()), mime: file.type || d.mime || 'application/octet-stream' });
+}
+async function getCSV(n) { try { return parseCSV(await box('getText', { path: bp(n) })); } catch (e) { return null; } }
+async function pullMerge() {
+  const pr = await getCSV('projek.csv'); if (!pr) return { found: false };
+  const tr = await getCSV('tugasan.csv') || [], ar = await getCSV('analisis_ai.csv') || [], dr = await getCSV('dokumen.csv') || [], st = await getCSV('tetapan.csv') || [], dl = await getCSV('dipadam.csv') || [];
+  S.deleted = S.deleted || {};
+  dl.forEach(r => { const t = ms(r.dipadam); if (t > (S.deleted[r.projek_id] || 0)) S.deleted[r.projek_id] = t; });
+  let changed = 0;
+  pr.forEach(r => {
+    const rUpd = ms(r.dikemaskini), del = S.deleted[r.id] || 0;
+    if (del && del >= rUpd) return;
+    const loc = S.projects.find(p => p.id === r.id);
+    if (loc && (loc.updatedAt || loc.createdAt || 0) >= rUpd) return;
+    const tasks = tr.filter(t => t.projek_id === r.id).sort((a, b) => (+a.susunan) - (+b.susunan)).map(t => ({ id: t.id, phase: t.fasa, title: t.tugasan, desc: t.keterangan, pic: t.pic, start: t.mula, end: t.tamat,
+      hours: t.jam_ditetapkan === '' ? '' : Number(t.jam_ditetapkan), progress: Number(t.kemajuan) || 0, status: t.status || 'Belum', priority: t.keutamaan || 'Sederhana', deps: (t.bergantung_id || '').split(';').filter(Boolean) }));
+    const ai = {}; ar.filter(a => a.projek_id === r.id).forEach(a => { ai[a.jenis] = { text: a.teks, at: ms(a.masa) }; if (a.jenis === 'struktur') { const pl = parsePlan(a.teks); if (pl) ai[a.jenis].plan = pl; } });
+    const np = { id: r.id, name: r.nama, objective: r.objektif, desc: r.keterangan, owner: r.pemilik, start: r.tarikh_mula, end: r.tarikh_sasaran, createdAt: ms(r.dicipta), updatedAt: rUpd, aiNote: r.arahan_ai, tasks, ai };
+    if (loc) Object.assign(loc, np); else S.projects.push(np);
+    changed++;
+  });
+  S.projects = S.projects.filter(p => !(S.deleted[p.id] && S.deleted[p.id] >= (p.updatedAt || p.createdAt || 0)));
+  const sRow = Object.fromEntries(st.map(r => [r.kunci, r.nilai]));
+  if (ms(sRow.dikemaskini) > (S.settingsAt || 0)) {
+    Object.assign(S.settings, { model: sRow.model || S.settings.model, weekend: (sRow.cuti_mingguan || '').split(';').filter(x => x !== '').map(Number), hoursPerDay: +sRow.jam_sehari || 8, holidays: sRow.cuti_umum || '' });
+    S.settingsAt = ms(sRow.dikemaskini);
+  }
+  // muat turun dokumen rujukan yang belum ada dalam telefon
+  let docs = 0;
+  for (const r of dr) {
+    if (!r.laluan_box || !S.projects.some(p => p.id === r.projek_id)) continue;
+    if ((await docsOf(r.projek_id)).some(d => d.id === r.id)) continue;
+    try {
+      const b = await box('getB64', { path: r.laluan_box }), bin = atob(b), u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      const d = await readDoc(new File([u8], r.nama, { type: r.mime || '' }), r.projek_id);
+      d.id = r.id; d.boxPath = r.laluan_box; d.addedAt = ms(r.ditambah) || Date.now(); await putDoc(d); docs++;
+    } catch (e) { /* abaikan fail yang gagal */ }
+  }
+  if (!S.projects.some(p => p.id === S.currentId)) S.currentId = S.projects[0]?.id || null;
+  persist();
+  return { found: true, changed, docs };
+}
+window.syncNow = async manual => {
+  if (!boxOn()) { if (manual) toast(isAndroid ? 'Tetapkan pautan Box dahulu' : 'Box hanya dalam app Android'); return; }
+  if (syncing) return; syncing = true; setSync('busy');
+  try {
+    const r = await pullMerge(); syncing = false;
+    await pushAll(); render();
+    if (manual) toast(r.found ? `Sync siap · ${r.changed} projek dikemas kini dari Box${r.docs ? ', ' + r.docs + ' dokumen dimuat turun' : ''}` : 'Folder Box baharu — data disimpan ke Box');
+  } catch (e) { syncing = false; setSync('err', e.message); if (manual) alert('Sync Box gagal:\n' + e.message); }
+};
+window.boxTest = async () => {
+  try { const l = await box('list', { path: '' }); toast(`Box OK · ${l.length} item dalam folder kongsi`); }
+  catch (e) { alert('Sambungan Box gagal:\n' + e.message); }
 };
 
 /* ================= KEMAS KINI AUTOMATIK (GitHub Releases) ================= */
@@ -708,3 +851,4 @@ window.checkUpdate = async manual => {
 if (!S.currentId && S.projects.length) S.currentId = S.projects[0].id;
 render();
 if (isAndroid) setTimeout(() => checkUpdate(false), 2500);
+if (boxOn()) setTimeout(() => syncNow(false), 800);
