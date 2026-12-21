@@ -71,6 +71,7 @@ body.glass .btn{background:#e0352b;box-shadow:0 8px 22px rgba(224,53,43,.45)}bod
 </div>
 <script>
 let TH='glass';
+const B=(location.pathname.replace(/\/login(\.html)?$/,'').replace(/\/$/,''));
 function api(p,b){return fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})}).then(r=>r.json()).catch(e=>({err:'Tiada sambungan ke pelayan'}))}
 function thm(t){TH=t;document.body.classList.toggle('light',t=='light');document.body.classList.toggle('glass',t=='glass');
  document.getElementById('thm').textContent={glass:'🌙 Tema gelap',dark:'☀️ Tema krim',light:'◆ Tema kaca merah'}[t]}
@@ -80,11 +81,15 @@ function tab(t){['L','R'].forEach(x=>document.getElementById(x).className=(x==t?
  document.getElementById('tL').className=t=='L'?'on':''; document.getElementById('tR').className=t=='R'?'on':''; msg('',true);}
 function msg(s,ok){const m=document.getElementById('msg');m.textContent=s;m.className=ok?'ok':'err'}
 function busy(b){['bL','bR'].forEach(i=>document.getElementById(i).classList.toggle('dis',b))}
-async function doLogin(){busy(true);msg('Menyemak…',true);const r=await api('/api/login',{phone:v('lp'),pin:v('lpin')}); busy(false);
- if(r.ok){msg('Berjaya',true);location.href='/'} else msg(r.err||'Gagal',false)}
+async function doLogin(){ const ph=v('lp'), pin=v('lpin');
+ if(!ph||!pin){msg('Isi no. telefon dan PIN',false);return}
+ busy(true);msg('Menyemak…',true);const r=await api(B+'/api/login',{phone:ph,pin:pin}); busy(false);
+ if(!r.ok){msg(r.err||'Gagal',false);return}
+ try{localStorage.setItem('isd_t',r.token||'')}catch(e){}
+ msg('Berjaya — membuka paparan…',true); location.replace(B+'/') }
 async function doReg(){ if(!v('rw')){msg('Pilih zon / Admin',false);return} if(v('r1')!=v('r2')){msg('PIN tidak sama',false);return}
  const sel=document.getElementById('rw'); const lbl=sel.options[sel.selectedIndex].text;
- busy(true);msg('Menghantar…',true); const r=await api('/api/register',{name:v('rn'),phone:v('rp'),agency:lbl,want:v('rw'),pin:v('r1')}); busy(false);
+ busy(true);msg('Menghantar…',true); const r=await api(B+'/api/register',{name:v('rn'),phone:v('rp'),agency:lbl,want:v('rw'),pin:v('r1')}); busy(false);
  if(r.ok){tab('L');msg('Permohonan dihantar. Tunggu kelulusan Root.',true)} else msg(r.err||'Gagal',false)}
 document.getElementById('lpin').addEventListener('keydown',e=>{if(e.key=='Enter')doLogin()});
 let t0='glass'; try{t0=localStorage.getItem('theme')||'glass'}catch(e){} thm(t0);

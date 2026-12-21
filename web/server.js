@@ -146,16 +146,26 @@ function unsign(t) {
 }
 function cookies(req) { const o = {}; (req.headers.cookie || '').split(';').forEach(c => { const i = c.indexOf('='); if (i > 0) o[c.slice(0, i).trim()] = decodeURIComponent(c.slice(i + 1).trim()); }); return o; }
 /** Pengguna semasa (disegarkan dari Box; akaun tidak aktif → null). */
+function tokenOf(req) {
+  // kuki (utama) → pengepala X-ISD-Session → ?t= (sandaran jika pelayar menyekat kuki, cth. http tanpa https)
+  const c = cookies(req).isd_sess; if (c && unsign(c)) return c;
+  const h = req.headers['x-isd-session']; if (h && unsign(h)) return h;
+  try { const t = new URL(req.url, 'http://x').searchParams.get('t'); if (t && unsign(t)) return t; } catch {}
+  return null;
+}
 async function currentUser(req) {
-  const p = unsign(cookies(req).isd_sess); if (!p) return null;
+  const p = unsign(tokenOf(req)); if (!p) return null;
   const us = ((await getJson(F.USERS, 20000)).obj || {}).users || {};
   const u = us[p.phone];
   if (!u || !u.active) return null;
   return { ...publicUser(u), _master: masterPhone(us) === p.phone };
 }
-function setSession(res, phone) {
+function setSession(req, res, phone) {
   const t = sign({ phone, exp: Date.now() + SESSION_HOURS * 3600e3 });
-  res.setHeader('Set-Cookie', `isd_sess=${t}; Path=${BASE || '/'}; HttpOnly; SameSite=Lax; Max-Age=${SESSION_HOURS * 3600}` + (process.env.COOKIE_SECURE === '1' ? '; Secure' : ''));
+  // "Secure" hanya bila sambungan memang https — jika tidak, pelayar akan buang kuki dan log masuk tidak kekal
+  const https = req.socket.encrypted || String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https';
+  res.setHeader('Set-Cookie', `isd_sess=${t}; Path=${BASE || '/'}; HttpOnly; SameSite=Lax; Max-Age=${SESSION_HOURS * 3600}` + (process.env.COOKIE_SECURE === '1' && https ? '; Secure' : ''));
+  return t;
 }
 
 /* ------------------------------------------------------------------ Data tiket (port dari ResultActivity.buildData) */
@@ -322,13 +332,14 @@ const routes = {
   /* ---- tanpa sesi ---- */
   'POST /api/login': async (req, res) => {
     const b = await readBody(req); const p = norm(b.phone), pin = String(b.pin || '');
+    console.log(new Date().toISOString(), 'login', p ? p.slice(0, 3) + '****' + p.slice(-2) : '(kosong)');
     if (!p || !pin) return J(res, { err: 'Isi no. telefon dan PIN' });
     const us = ((await getJson(F.USERS)).obj || {}).users || {};
     const u = us[p];
     if (!u) return J(res, { err: 'No. telefon belum didaftarkan' });
     if (sha((u.salt || '') + ':' + pin) !== u.hash) return J(res, { err: 'PIN salah' });
     if (!u.active) return J(res, { err: 'Akaun belum diaktifkan oleh root' });
-    setSession(res, p); J(res, { ok: true });
+    const token = setSession(req, res, p); J(res, { ok: true, token });
   },
   'POST /api/register': async (req, res) => {
     const b = await readBody(req); const p = norm(b.phone), pin = String(b.pin || ''), name = String(b.name || '').trim();
@@ -343,6 +354,7 @@ const routes = {
     });
     J(res, exists ? { err: 'No. telefon sudah didaftarkan' } : { ok: true });
   },
+  'POST /api/whoami': async (req, res) => { const s = await currentUser(req); J(res, s ? { ok: true, name: s.name } : { ok: false }); },
   'POST /api/logout': async (req, res) => { res.setHeader('Set-Cookie', `isd_sess=; Path=${BASE || '/'}; Max-Age=0`); J(res, { ok: true }); },
 };
 /* ---- perlu sesi ---- */
@@ -564,7 +576,6 @@ async function handle(req, res) {
       catch (e) { return J(res, { err: e.message || 'ralat' }); }
     }
     if (req.method === 'GET' && (p === '/' || p === '/index.html')) {
-      if (!s) { res.writeHead(302, { Location: `${BASE}/login` }); return res.end(); }
       return send(res, 200, hubHtml(), MIME['.html']);
     }
     if (!s) return send(res, 401, 'Sesi tamat', 'text/plain');

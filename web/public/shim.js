@@ -1,6 +1,8 @@
 /* ANUAR ISD (web): menggantikan antara muka Android (window.Android) dengan panggilan ke pelayan. */
 (function () {
   const B = window.ISD_BASE || '';
+  let TOK = ''; try { TOK = localStorage.getItem('isd_t') || ''; } catch (e) {}
+  const q = () => TOK ? '?t=' + encodeURIComponent(TOK) : '';
   const PICKS = {};          // nama sementara → {data (base64), doc, label}
   let UPD = {};              // id tiket → senarai update (format app)
   let seq = 0;
@@ -15,12 +17,12 @@
     t.textContent = s; t.style.opacity = '1'; clearTimeout(t._h); t._h = setTimeout(() => { t.style.opacity = '0'; }, 3200);
   }
   async function api(p, body) {
-    const r = await fetch(B + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}), credentials: 'same-origin' });
+    const r = await fetch(B + p, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, TOK ? { 'X-ISD-Session': TOK } : {}), body: JSON.stringify(body || {}), credentials: 'same-origin' });
     let j = {}; try { j = await r.json(); } catch (e) { j = { err: 'Respons pelayan tak sah' }; }
-    if (j.relogin) { location.href = B + '/login'; throw new Error('Sesi tamat'); }
+    if (j.relogin) { try { localStorage.removeItem('isd_t'); } catch (e) {} location.href = B + '/login'; throw new Error('Sesi tamat'); }
     return j;
   }
-  const fileUrl = n => B + '/file/' + encodeURIComponent(n);
+  const fileUrl = n => B + '/file/' + encodeURIComponent(n) + q();
   const isImg = n => /\.(jpe?g|png|webp|gif)$/i.test(n || '');
 
   /* ---- pilih gambar / fail ---- */
@@ -93,7 +95,7 @@
     shrinkBox() { toast('Kecilkan gambar Box: guna app Android'); },
     setTheme(t) { try { localStorage.setItem('theme', t); } catch (e) {} },
     reload() { boot(); },
-    async logout() { try { await api('/api/logout'); } catch (e) {} location.href = B + '/login'; },
+    async logout() { try { await api('/api/logout'); } catch (e) {} try { localStorage.removeItem('isd_t'); } catch (e) {} location.href = B + '/login'; },
     async changePin(o, n) { const j = await api('/api/pin', { old: o, new: n }); toast(j.err || j.msg); },
     async rename(n) { const j = await api('/api/rename', { name: n }); toast(j.err || j.msg); if (!j.err) boot(); },
     pick,
@@ -103,12 +105,12 @@
       const m = {}; for (const n of JSON.parse(namesJson || '[]')) if (isImg(n)) m[n] = fileUrl(n);
       setTimeout(() => setThumbs(m), 0);
     },
-    viewImage(n) { window.open(fileUrl(n) + (isImg(n) ? '' : '?dl=1'), '_blank'); },
+    viewImage(n) { window.open(fileUrl(n) + (isImg(n) ? '' : (TOK ? '&' : '?') + 'dl=1'), '_blank'); },
     isdImgs(id) {
       const d = (typeof DATA !== 'undefined' ? DATA : []).find(x => x.id == id) || {};
-      setTimeout(() => setIsdImgs(id, (d.isdImg || []).map(n => ({ n, t: n.split('__').pop(), src: B + '/isdimg/' + encodeURIComponent(n) }))), 0);
+      setTimeout(() => setIsdImgs(id, (d.isdImg || []).map(n => ({ n, t: n.split('__').pop(), src: B + '/isdimg/' + encodeURIComponent(n) + q() }))), 0);
     },
-    isdImgFull(n) { showIsdImg(B + '/isdimg/' + encodeURIComponent(n), n.split('__').pop()); },
+    isdImgFull(n) { showIsdImg(B + '/isdimg/' + encodeURIComponent(n) + q(), n.split('__').pop()); },
     async saveUpdate(id, date, note, status, imagesJson) {
       try {
         const files = JSON.parse(imagesJson || '[]').map(n => PICKS[n]).filter(Boolean).map(p => ({ data: p.data, doc: p.doc, label: p.label }));
@@ -140,7 +142,7 @@
     },
     reportPdf(spec) { printSpec(spec); },
     pdf(spec) { printSpec(spec); },
-    exportCsv() { location.href = B + '/csv'; },
+    exportCsv() { location.href = B + '/csv' + q(); },
     async userAction(json) { const j = await api('/api/user/action', JSON.parse(json)); if (j.err) return toast(j.err); onUsers(j.users, j.msg); },
     async sendNotice(t, m, g) { const j = await api('/api/notice/send', { title: t, msg: m, target: g }); if (j.err) return toast(j.err); onNotices(j.notices, j.msg); },
     async delNotice(id) { const j = await api('/api/notice/delete', { id }); if (j.err) return toast(j.err); onNotices(j.notices, j.msg); },
