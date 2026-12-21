@@ -69,7 +69,7 @@ function Writer(doc, opt = {}) {
   };
   o.heading = (txt, level) => {
     const size = [0, 15, 13, 11.5, 10.5][Math.min(level, 4)], col = level <= 2 ? C.navy : C.teal;
-    o.ensure(size * 0.9 + 6 + (level <= 3 ? 22 : 10)); o.y += level === 1 ? 2 : 3;
+    o.ensure(size * 0.9 + 6 + (level <= 3 ? 13 : 8)); o.y += level === 1 ? 2 : 3;
     o.text(txt.replace(/\*\*/g, ''), { size, color: col, gap: level === 1 ? 1 : 1.2 });
     if (level <= 2) { doc.setDrawColor(...(level === 1 ? C.navy : C.line)); doc.setLineWidth(level === 1 ? 0.6 : 0.25); doc.line(m.l, o.y - 0.5, W - m.r, o.y - 0.5); o.y += 2.5; }
   };
@@ -224,7 +224,7 @@ function drawGantt(o, p, rows, sp) {
     const tx = GX + Math.round((today() - s0) / DAY) * px + px / 2;
     if (tx > GX && tx < L + o.cw) { doc.setDrawColor(229, 62, 62); doc.setLineWidth(0.35); doc.setLineDashPattern([1.2, 0.8], 0); doc.line(tx, y0, tx, yEnd); doc.setLineDashPattern([], 0); }
   };
-  o.ensure(HH + 20); header();
+  o.ensure(HH + Math.min(28, (meas[0]?.h || 7) + (meas[1]?.h || 0)) + 2); header();
   meas.forEach(r => {
     if (o.y + r.h > o.H - o.m.b - 6) { finishPage(); doc.addPage(); o.y = o.m.t; header(); }
     const y = o.y;
@@ -274,7 +274,6 @@ async function timeplanPdf(p) {
   const rows = [];
   phases(p).forEach(f => { const ts = p.tasks.filter(t => (t.phase || 'Umum') === f && t.start && t.end); if (ts.length) { rows.push({ phase: f }); ts.forEach(t => rows.push({ t })); } });
   if (rows.length) {
-    doc.addPage(); o.y = o.m.t;
     o.heading('Carta Gantt', 2);
     drawGantt(o, p, rows, sp);
     o.text('Petunjuk: biru = biasa · kuning = keutamaan tinggi · hijau = selesai · merah = lewat · ungu = kebergantungan · bahagian pekat = kemajuan · lajur kelabu = hari cuti mingguan · garis merah = hari ini', { size: 7, color: C.mut });
