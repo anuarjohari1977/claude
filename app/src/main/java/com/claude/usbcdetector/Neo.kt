@@ -34,6 +34,8 @@ object Neo {
     const val AMBER = 0xFFFFC24D.toInt()
     const val RED = 0xFFFF5D6E.toInt()
     const val OFF = 0xFF3A5C4B.toInt()
+    /** Colour a button turns while it is pressed. */
+    const val PRESS = 0xFF2EE6D6.toInt()
 
     val MONO: Typeface = Typeface.MONOSPACE
     val MONO_BOLD: Typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
@@ -156,15 +158,19 @@ fun Context.neoButton(text: String, primary: Boolean = false, onClick: () -> Uni
     }
 
 fun Context.styleNeoButton(v: TextView, active: Boolean) {
-    if (active) {
-        v.background = ChamferDrawable(Neo.NEON, Neo.NEON, dpf(1f), dpf(8f))
-        v.setTextColor(Neo.BG)
-        v.setShadowLayer(0f, 0f, 0f, 0)
-    } else {
-        v.background = ChamferDrawable(Neo.BG_2, Neo.NEON_DIM, dpf(1f), dpf(8f))
-        v.setTextColor(Neo.NEON)
-        v.setShadowLayer(dpf(4f), 0f, 0f, Neo.NEON_DIM)
+    val normal = if (active) ChamferDrawable(Neo.NEON, Neo.NEON, dpf(1f), dpf(8f))
+        else ChamferDrawable(Neo.BG_2, Neo.NEON_DIM, dpf(1f), dpf(8f))
+    // Every button flashes cyan while pressed (and fades back), so a tap is always visible
+    val pressed = ChamferDrawable(Neo.PRESS, 0xFFFFFFFF.toInt(), dpf(1.5f), dpf(8f))
+    v.background = android.graphics.drawable.StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_pressed), pressed)
+        addState(intArrayOf(), normal)
+        setEnterFadeDuration(40)
+        setExitFadeDuration(350)
     }
+    val textNormal = if (active) Neo.BG else Neo.NEON
+    v.setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_pressed), intArrayOf()), intArrayOf(Neo.BG, textNormal)))
+    if (active) v.setShadowLayer(0f, 0f, 0f, 0) else v.setShadowLayer(dpf(4f), 0f, 0f, Neo.NEON_DIM)
 }
 
 fun Context.neoInput(hint: String) = EditText(this).apply {

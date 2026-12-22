@@ -54,6 +54,12 @@ object IpIntel {
         }
     }
 
+    /** Zone that answered for a name with no records (from the SOA in Authority), or null. */
+    fun zoneOf(name: String): String? = try {
+        val a = JSONObject(get("https://dns.google/resolve?name=" + URLEncoder.encode(name, "UTF-8") + "&type=A", "application/dns-json")).optJSONArray("Authority")
+        a?.optJSONObject(0)?.optString("name")?.trimEnd('.')?.ifBlank { null }
+    } catch (e: Exception) { null }
+
     fun nxdomain(name: String): Boolean = try {
         JSONObject(get("https://dns.google/resolve?name=" + URLEncoder.encode(name, "UTF-8") + "&type=A", "application/dns-json")).optInt("Status") == 3
     } catch (e: Exception) { false }

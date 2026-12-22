@@ -109,7 +109,14 @@ class IpGeoPage(private val act: Activity, private val host: Host) {
                         console.print(String.format(Locale.US, "  %s%-6s%s %s  %sttl %d%s\r\n", colour, r.type, N, r.data.take(300), D, r.ttl, N))
                     }
                 }
-                if (!any) console.print(if (IpIntel.nxdomain(name)) "  ${R}Domain does not exist (NXDOMAIN)$N\r\n" else "  ${Y}No records found$N\r\n")
+                if (!any) {
+                    if (IpIntel.nxdomain(name)) console.print("  ${R}Domain does not exist (NXDOMAIN)$N\r\n")
+                    else {
+                        val zone = IpIntel.zoneOf(name)
+                        console.print("  ${Y}No records found$N" + (zone?.let { " – the zone $C$it$N exists, but this name has no address in public DNS" } ?: "") + "\r\n")
+                        console.print("  ${D}The site may be offline, renamed, or only on an internal/government network DNS.$N\r\n")
+                    }
+                }
                 // what this tablet's own DNS says
                 val sys = try { InetAddress.getAllByName(name).mapNotNull { it.hostAddress } } catch (e: Exception) { emptyList() }
                 console.print("  ${D}Tablet DNS: ${if (sys.isEmpty()) "no answer" else sys.joinToString(", ")}$N\r\n")
