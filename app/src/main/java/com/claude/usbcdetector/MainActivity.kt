@@ -37,9 +37,10 @@ class MainActivity : Activity(), Host {
         private const val TAB_TUNNEL = 2
         private const val TAB_VNC = 3
         private const val TAB_SCAN = 4
-        private const val TAB_PACKETS = 5
-        private const val TAB_BROWSER = 6
-        private val TAB_NAMES = listOf("DETECT", "TERMINAL", "TUNNEL", "VNC", "SCAN", "PACKETS", "BROWSER")
+        private const val TAB_GEO = 5
+        private const val TAB_PACKETS = 6
+        private const val TAB_BROWSER = 7
+        private val TAB_NAMES = listOf("DETECT", "TERMINAL", "TUNNEL", "VNC", "SCAN", "IP-GEO", "PACKETS", "BROWSER")
     }
 
     override lateinit var usbManager: UsbManager
@@ -52,6 +53,7 @@ class MainActivity : Activity(), Host {
     private lateinit var tunnelPage: TunnelPage
     private lateinit var vnc: VncPage
     private lateinit var scan: ScanPage
+    private lateinit var geo: IpGeoPage
     private lateinit var packets: PacketsPage
     private lateinit var maya: MayaPage
     private lateinit var monitor: SystemMonitor
@@ -120,6 +122,7 @@ class MainActivity : Activity(), Host {
         tunnelPage = TunnelPage(this, this)
         vnc = VncPage(this, this)
         scan = ScanPage(this, this)
+        geo = IpGeoPage(this, this)
         packets = PacketsPage(this, this)
         browser = BrowserPage(this, this)
         maya = MayaPage(this, this)
@@ -231,7 +234,7 @@ class MainActivity : Activity(), Host {
         // pages on the left, side panel (Maya + system monitor) always open on the right
         val body = hRow(android.view.Gravity.TOP)
         val content = FrameLayout(this)
-        pages = listOf(detect.view, terminal.view, tunnelPage.view, vnc.view, scan.view, packets.view, browser.view)
+        pages = listOf(detect.view, terminal.view, tunnelPage.view, vnc.view, scan.view, geo.view, packets.view, browser.view)
         pages.forEach { content.addView(it, FrameLayout.LayoutParams(match(), match())) }
         body.addView(content, lp(0, match(), 0.69f))
         val side = vCol().apply { setPadding(0, dp(6), dp(16), dp(10)) }
@@ -357,12 +360,15 @@ class MainActivity : Activity(), Host {
         if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) { done(true); return }
         val code = nextRequest++
         permissionHandlers[code] = done
-        requestPermissions(arrayOf(permission), code)
+        // Android 12+ ignores a fine-location request unless coarse location is asked for together
+        val perms = if (permission == android.Manifest.permission.ACCESS_FINE_LOCATION)
+            arrayOf(permission, android.Manifest.permission.ACCESS_COARSE_LOCATION) else arrayOf(permission)
+        requestPermissions(perms, code)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        permissionHandlers.remove(requestCode)?.invoke(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
+        permissionHandlers.remove(requestCode)?.invoke(grantResults.any { it == PackageManager.PERMISSION_GRANTED })
     }
 
     override fun setTunnelKey(key: String) {
