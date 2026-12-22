@@ -20,6 +20,14 @@ services:
       COOKIE_SECURE: "0"
       # Isi jika dipasang di bawah laluan portal, cth. "/isd"
       BASE_PATH: ""
+      # Jika log masuk keluar "Pelayan web tidak dapat capai Box …" (buka http://<server>:8085/diag):
+      #  - Box di pelayan yang sama: isi BOX_ORIGIN dengan alamat dalaman Box, cth. "http://172.17.0.1:8080"
+      #  - Masalah sijil SSL dalaman: BOX_TLS_INSECURE: "1"
+      BOX_ORIGIN: ""
+      BOX_TLS_INSECURE: "0"
       # Claude AI untuk tab Penilaian AI (Master Root)
       ANTHROPIC_API_KEY: ""
       CLAUDE_MODEL: "claude-sonnet-5-5"
+    # Jika domain Box tidak dapat dicapai dari dalam container (DNS dalaman):
+    # extra_hosts:
+    #   - "box.fhsbatwork.com.my:host-gateway"

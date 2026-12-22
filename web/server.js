@@ -24,10 +24,24 @@ const F = { USERS: 'ISD_DB_users.json', TICKETS: 'ISD_DB_tickets.json', UPDATES:
 const BOX_CSV = 'ISD_Data.csv';
 
 /* ------------------------------------------------------------------ Box WebDAV */
+// BOX_ORIGIN: alamat dalaman Box jika pelayan web tidak dapat capai domain awam Box
+// (cth. Box di pelayan yang sama: http://172.17.0.1:8080 atau http://nama-container-box)
+const BOX_ORIGIN = (process.env.BOX_ORIGIN || '').replace(/\/$/, '');
+if (process.env.BOX_TLS_INSECURE === '1') process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';   // sijil dalaman / rantaian tidak lengkap
 function share(link, pw) {
   const u = new URL(link); const seg = u.pathname.split('/').filter(Boolean);
   const token = seg[seg.indexOf('s') + 1];
-  return { base: u.origin, token, pw };
+  return { base: BOX_ORIGIN || u.origin, host: u.host, token, pw };
+}
+/** Mesej ralat rangkaian yang jelas (Node hanya beri "fetch failed"). */
+function netErr(e, url) {
+  const c = e && e.cause; const code = (c && (c.code || c.errno)) || '';
+  const m = { ENOTFOUND: 'nama domain tidak dijumpai (DNS)', EAI_AGAIN: 'DNS gagal', ECONNREFUSED: 'sambungan ditolak',
+    ETIMEDOUT: 'tamat masa', UND_ERR_CONNECT_TIMEOUT: 'tamat masa sambungan', ECONNRESET: 'sambungan diputuskan',
+    CERT_HAS_EXPIRED: 'sijil SSL tamat tempoh', UNABLE_TO_VERIFY_LEAF_SIGNATURE: 'rantaian sijil SSL tidak lengkap',
+    SELF_SIGNED_CERT_IN_CHAIN: 'sijil SSL self-signed', DEPTH_ZERO_SELF_SIGNED_CERT: 'sijil SSL self-signed', ERR_TLS_CERT_ALTNAME_INVALID: 'nama sijil SSL tidak sepadan' }[code];
+  let host = ''; try { host = new URL(url).host; } catch {}
+  return new Error(`Pelayan web tidak dapat capai Box (${host}): ${m || (c && c.message) || e.message}${code ? ' [' + code + ']' : ''}`);
 }
 const MAIN = share(BOX_LINK, BOX_PW), ATT = share(ATT_LINK, '');
 let davMode = 0;
@@ -51,7 +65,10 @@ async function dav(sh, method, name, body, headers = {}) {
     try {
       const h = { 'X-Requested-With': 'XMLHttpRequest', 'Cache-Control': 'no-cache', 'Accept-Encoding': 'identity', ...headers };
       if (ep.auth) h.Authorization = ep.auth;
-      const r = await fetch(ep.url, { method, headers: h, body, signal: AbortSignal.timeout(60000) });
+      if (BOX_ORIGIN) h.Host = sh.host;   // kekalkan nama hos asal bila guna alamat dalaman
+      let r;
+      try { r = await fetch(ep.url, { method, headers: h, body, signal: AbortSignal.timeout(60000) }); }
+      catch (e1) { await new Promise(z => setTimeout(z, 800)); try { r = await fetch(ep.url, { method, headers: h, body, signal: AbortSignal.timeout(60000) }); } catch (e2) { throw netErr(e2, ep.url); } }
       const buf = Buffer.from(await r.arrayBuffer());
       const res = { code: r.status, body: buf, etag: normEtag(r.headers.get('etag')) };
       if (r.status === 401 || r.status === 405 || (r.status === 404 && method !== 'GET' && i === 0)) { last = res; continue; }
@@ -565,6 +582,12 @@ async function handle(req, res) {
   const key = `${req.method} ${p}`;
   try {
     if (p === '/health') return send(res, 200, 'ok', 'text/plain');
+    if (p === '/diag') {   // semakan sambungan Box (tiada data sensitif)
+      const out = { masa: new Date().toISOString(), box: MAIN.base, boxOrigin: BOX_ORIGIN || '(domain awam)', tlsInsecure: process.env.BOX_TLS_INSECURE === '1' };
+      try { const r = await dav(MAIN, 'GET', F.USERS); out.users = r.code === 200 ? 'OK' : 'HTTP ' + r.code; } catch (e) { out.users = 'GAGAL: ' + e.message; }
+      try { const r = await dav(ATT, 'GET', 'tiada.txt'); out.attachment = 'OK (HTTP ' + r.code + ')'; } catch (e) { out.attachment = 'GAGAL: ' + e.message; }
+      return J(res, out);
+    }
     if (routes[key]) return await routes[key](req, res);
     if (p === '/login' || p === '/login.html') return send(res, 200, fs.readFileSync(path.join(PUB, 'login.html')), MIME['.html']);
     if (p === '/shim.js') return send(res, 200, fs.readFileSync(path.join(PUB, 'shim.js')), MIME['.js']);
