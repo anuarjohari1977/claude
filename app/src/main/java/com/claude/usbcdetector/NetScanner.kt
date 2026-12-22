@@ -113,7 +113,7 @@ class NetScanner(private val out: (String) -> Unit) {
             s.connect(InetSocketAddress(addr, port), timeoutMs)
             if (!banner) "" else grab(s, port)
         } catch (e: java.net.ConnectException) {
-            "closed"
+            if (refused(e)) "closed" else null
         } catch (e: java.net.SocketTimeoutException) {
             null
         } catch (e: Exception) {
@@ -184,7 +184,8 @@ class NetScanner(private val out: (String) -> Unit) {
                 s.connect(InetSocketAddress(a, p), timeoutMs)
                 return "tcp/$p open"
             } catch (e: java.net.ConnectException) {
-                return "replied (tcp/$p closed)"
+                if (refused(e)) return "replied (tcp/$p closed)"
+                if (e.message?.contains("unreachable", true) == true) return null
             } catch (e: Exception) {
                 if (e.message?.contains("refused", true) == true) return "replied (tcp/$p closed)"
                 if (e.message?.contains("unreachable", true) == true) return null
@@ -194,6 +195,149 @@ class NetScanner(private val out: (String) -> Unit) {
             }
         }
         return null
+    }
+
+    // ------------------------------------------------------------ TCP ping (like nping --tcp-connect)
+
+    /** Times TCP connections to host:port – works when ICMP ping is blocked. */
+    fun tcpPing(target: String, port: Int, count: Int = 5, timeoutMs: Int = 2000) {
+        cancelled.set(false)
+        val addr = try { InetAddress.getByName(target.trim()) } catch (e: Exception) {
+            out("${R}Failed to resolve \"$target\" (no DNS name) – type the IP address instead.$N\r\n"); return
+        }
+        out("${G}TCP ping$N ${C}${addr.hostAddress}:$port$N  ${D}(like nping --tcp-connect -p $port, $count tries)$N\r\n")
+        val times = ArrayList<Double>(); var refused = 0; var lost = 0
+        for (i in 1..count) {
+            if (cancelled.get()) break
+            val s = Socket()
+            val t0 = System.nanoTime()
+            try {
+                s.connect(InetSocketAddress(addr, port), timeoutMs)
+                val ms = (System.nanoTime() - t0) / 1e6
+                times += ms
+                out(String.format("  SENT (tcp) %s:%d  RCVD  %sopen%s   rtt=%.1f ms\r\n", addr.hostAddress, port, G, N, ms))
+            } catch (e: java.net.ConnectException) {
+                val ms = (System.nanoTime() - t0) / 1e6
+                if (!refused(e)) { lost++; out("  SENT (tcp) ${addr.hostAddress}:$port  ${R}${e.message ?: "unreachable"}$N\r\n"); if (i < count) Thread.sleep(500); continue }
+                refused++; times += ms
+                out(String.format("  SENT (tcp) %s:%d  RCVD  %sclosed (RST – host is up)%s   rtt=%.1f ms\r\n", addr.hostAddress, port, Y, N, ms))
+            } catch (e: Exception) {
+                lost++
+                out("  SENT (tcp) ${addr.hostAddress}:$port  ${R}no reply (timeout)$N\r\n")
+            } finally { try { s.close() } catch (e: Exception) {} }
+            if (i < count) Thread.sleep(500)
+        }
+        val sent = times.size + lost
+        out("${D}Sent $sent, replies ${times.size} ($refused closed), lost $lost (${if (sent > 0) lost * 100 / sent else 0}%)$N\r\n")
+        if (times.isNotEmpty()) out(String.format("%sRTT min/avg/max = %.1f / %.1f / %.1f ms%s\r\n", D, times.min(), times.average(), times.max(), N))
+        out(if (times.isNotEmpty()) "${G}Host is reachable over TCP.$N\r\n\r\n" else "${Y}No TCP reply on port $port – try another port (22, 80, 443, 21).$N\r\n\r\n")
+    }
+
+    // ------------------------------------------------------------ FTP finder
+
+    data class FtpServer(val ip: String, val port: Int, val banner: String, val anonymous: Boolean?, val tls: Boolean?, val implicitTls: Boolean)
+
+    /**
+     * Finds FTP servers on a host or network using TCP only (no ping, no DNS needed).
+     * For each one: banner, anonymous login allowed?, FTPS (AUTH TLS) supported?
+     */
+    fun ftpFind(target: String, timeoutMs: Int = 700): List<FtpServer> {
+        cancelled.set(false)
+        val ports = intArrayOf(21, 990, 2121, 2221, 8021, 21000)
+        val hosts: List<InetAddress> = if (target.contains('/')) cidrHosts(target) ?: return emptyList()
+            else listOf(try { InetAddress.getByName(target.trim()) } catch (e: Exception) {
+                out("${R}Failed to resolve \"$target\" – type the IP address.$N\r\n"); return emptyList()
+            })
+        out("${G}FTP finder$N on ${C}$target$N – ${hosts.size} host(s) × ports ${ports.joinToString(",")} ${D}(TCP only – works when ping/DNS are blocked)$N\r\n")
+        val found = java.util.concurrent.ConcurrentLinkedQueue<FtpServer>()
+        val pool = Executors.newFixedThreadPool(96)
+        for (h in hosts) for (p in ports) pool.execute {
+            if (cancelled.get()) return@execute
+            val s = Socket()
+            try {
+                s.connect(InetSocketAddress(h, p), timeoutMs)
+                val server = if (p == 990) FtpServer(h.hostAddress ?: "?", p, "(implicit FTPS – TLS from the start)", null, true, true)
+                    else probeFtp(s, h.hostAddress ?: "?", p)
+                if (server != null) {
+                    found += server
+                    out("  ${G}FTP$N  ${C}${server.ip}:${server.port}$N  ${server.banner.take(70)}\r\n")
+                }
+            } catch (e: Exception) {
+            } finally { try { s.close() } catch (e: Exception) {} }
+        }
+        pool.shutdown(); pool.awaitTermination(1, TimeUnit.HOURS)
+        val list = found.sortedWith(compareBy({ it.ip }, { it.port }))
+        out("\r\n${G}FTP servers found: ${list.size}$N${if (cancelled.get()) " (stopped)" else ""}\r\n")
+        if (list.isNotEmpty()) {
+            out("  ${D}ADDRESS               ANONYMOUS   FTPS     BANNER$N\r\n")
+            for (f in list) out(String.format("  %-21s %-11s %-8s %s\r\n", "${f.ip}:${f.port}",
+                when (f.anonymous) { true -> "${Y}YES$N        "; false -> "no"; null -> "?" },
+                when (f.tls) { true -> "yes"; false -> "${Y}no$N      "; null -> "?" }, f.banner.take(50)))
+            if (list.any { it.anonymous == true }) out("  ${Y}⚠ Anonymous login is open – anyone can read (maybe write) files there.$N\r\n")
+            if (list.any { it.tls == false }) out("  ${Y}⚠ No FTPS: passwords travel in plain text.$N\r\n")
+        }
+        out("\r\n")
+        return list
+    }
+
+    /** Talks plain FTP: reads the 220 banner, tries anonymous, checks AUTH TLS. null = not FTP. */
+    private fun probeFtp(s: Socket, ip: String, port: Int): FtpServer? {
+        s.soTimeout = 3000
+        val r = s.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+        val w = s.getOutputStream()
+        fun reply(): String {
+            var line = r.readLine() ?: return ""
+            val code = line.take(3)
+            if (line.length > 3 && line[3] == '-') { // multi-line reply
+                while (true) { val l = r.readLine() ?: break; if (l.startsWith("$code ")) { line = "$line | $l"; break } }
+            }
+            return line
+        }
+        fun cmd(c: String): String { w.write("$c\r\n".toByteArray()); w.flush(); return reply() }
+        val banner = try { reply() } catch (e: Exception) { return null }
+        if (!banner.startsWith("220")) return if (banner.startsWith("421") || banner.startsWith("5")) FtpServer(ip, port, banner, null, null, false) else null
+        val tls = try { cmd("AUTH TLS").startsWith("234") } catch (e: Exception) { null }
+        // after a 234 the server expects a TLS handshake – reconnect for the anonymous test
+        // done with this connection (after a 234 the server is waiting for a TLS handshake)
+        try { if (tls != true) cmd("QUIT") } catch (e: Exception) {}
+        try { s.close() } catch (e: Exception) {}
+        val anon = anonTest(ip, port) ?: anonTest(ip, port)
+        return FtpServer(ip, port, banner.removePrefix("220").trim().removePrefix("-").trim().ifEmpty { "FTP" }, anon, tls, false)
+    }
+
+    /** Fresh connection: does USER anonymous / PASS get a 230? null = couldn't tell. */
+    private fun anonTest(ip: String, port: Int): Boolean? {
+        return try {
+            run {
+                Socket().use { s2 ->
+                    s2.connect(InetSocketAddress(ip, port), 3000); s2.soTimeout = 3000
+                    val r2 = s2.getInputStream().bufferedReader(Charsets.ISO_8859_1); val w2 = s2.getOutputStream()
+                    fun rep2(): String { var l = r2.readLine() ?: return ""; val c = l.take(3); if (l.length > 3 && l[3] == '-') { while (true) { val x = r2.readLine() ?: break; if (x.startsWith("$c ")) { l = x; break } } }; return l }
+                    fun cmd2(c: String): String { w2.write("$c\r\n".toByteArray()); w2.flush(); return rep2() }
+                    rep2(); val u = cmd2("USER anonymous")
+                    val ok = u.startsWith("230") || (u.startsWith("331") && cmd2("PASS anonymous@example.com").startsWith("230"))
+                    try { cmd2("QUIT") } catch (e: Exception) {}
+                    ok
+                }
+            }
+        } catch (e: Exception) { null }
+    }
+
+    /** "Connection refused" = the host answered with RST (it is up). "Network unreachable" etc. = no answer. */
+    private fun refused(e: Exception) = e.message?.contains("refused", true) == true
+
+    private fun cidrHosts(cidr: String): List<InetAddress>? {
+        val base = cidr.substringBefore('/').trim()
+        val prefix = cidr.substringAfter('/', "24").toIntOrNull()?.coerceIn(20, 32) ?: 24
+        val b = try { (InetAddress.getByName(base) as Inet4Address).address } catch (e: Exception) {
+            out("${R}Not an IPv4 network: $cidr$N\r\n"); return null
+        }
+        val ip = ((b[0].toLong() and 255) shl 24) or ((b[1].toLong() and 255) shl 16) or ((b[2].toLong() and 255) shl 8) or (b[3].toLong() and 255)
+        val mask = (0xFFFFFFFFL shl (32 - prefix)) and 0xFFFFFFFFL
+        val net = ip and mask
+        val count = 1L shl (32 - prefix)
+        val range = if (count > 2) 1 until count - 1 else 0 until count
+        return range.map { InetAddress.getByName(toIp(net + it)) }
     }
 
     // ------------------------------------------------------------ traceroute

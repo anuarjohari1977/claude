@@ -34,6 +34,8 @@ class ScanPage(private val act: Activity, private val host: Host) {
         row1.addView(act.neoButton("FIND HOSTS") { run("hosts") }, act.lp(wrap(), wrap(), r = 8))
         row1.addView(act.neoButton("LOOKUP") { run("lookup") }, act.lp(wrap(), wrap(), r = 8))
         row1.addView(act.neoButton("TRACE") { run("trace") }, act.lp(wrap(), wrap(), r = 8))
+        row1.addView(act.neoButton("TCP PING") { run("tcpping") }, act.lp(wrap(), wrap(), r = 8))
+        row1.addView(act.neoButton("FTP FINDER") { run("ftp") }, act.lp(wrap(), wrap(), r = 8))
         row1.addView(state, act.lp(wrap(), wrap()))
         root.addView(android.widget.HorizontalScrollView(act).apply { isHorizontalScrollBarEnabled = false; addView(row1) }, act.lp(match(), wrap(), t = 8))
 
@@ -67,6 +69,21 @@ class ScanPage(private val act: Activity, private val host: Host) {
                     "hosts" -> scanner.discover(if (target.contains('/')) target else "$target/24")
                     "lookup" -> scanner.lookup(target.substringBefore('/'))
                     "trace" -> scanner.traceroute(target.substringBefore('/')) { cmd -> ping(cmd) }
+                    "tcpping" -> {
+                        val p = NetScanner.parsePorts(portsIn.text.toString()).let { if (it.size == 1) it[0] else 21 }
+                        scanner.tcpPing(target.substringBefore('/'), p)
+                    }
+                    "ftp" -> {
+                        val found = scanner.ftpFind(target)
+                        // where are they? (public IPs only)
+                        for (f in found.distinctBy { it.ip }.filter { !IpIntel.isPrivate(it.ip) }.take(5)) {
+                            val name = IpIntel.reverse(f.ip).firstOrNull()
+                            val g = IpIntel.geo(f.ip)
+                            console.print("  ${NetScanner.C}${f.ip}${NetScanner.N}  ${name ?: "(no DNS name)"}  ${g?.place ?: ""}  ${g?.org ?: ""}" +
+                                (g?.lat?.let { String.format(java.util.Locale.US, "  GPS %.4f,%.4f", it, g.lon ?: 0.0) } ?: "") + "\r\n")
+                        }
+                        console.print("\r\n")
+                    }
                 }
             } catch (e: Exception) {
                 console.print("${NetScanner.R}Error: ${e.message}${NetScanner.N}\r\n")
