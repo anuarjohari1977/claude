@@ -40,7 +40,8 @@ class MainActivity : Activity(), Host {
         private const val TAB_GEO = 5
         private const val TAB_PACKETS = 6
         private const val TAB_BROWSER = 7
-        private val TAB_NAMES = listOf("DETECT", "TERMINAL", "TUNNEL", "VNC", "SCAN", "IP-GEO", "PACKETS", "BROWSER")
+        private const val TAB_SERIAL = 8
+        private val TAB_NAMES = listOf("DETECT", "TERMINAL", "TUNNEL", "VNC", "SCAN", "IP-GEO", "PACKETS", "BROWSER", "RS485/232")
     }
 
     override lateinit var usbManager: UsbManager
@@ -54,6 +55,7 @@ class MainActivity : Activity(), Host {
     private lateinit var vnc: VncPage
     private lateinit var scan: ScanPage
     private lateinit var geo: IpGeoPage
+    private lateinit var serialPage: Rs485Page
     private lateinit var packets: PacketsPage
     private lateinit var maya: MayaPage
     private lateinit var monitor: SystemMonitor
@@ -123,6 +125,7 @@ class MainActivity : Activity(), Host {
         vnc = VncPage(this, this)
         scan = ScanPage(this, this)
         geo = IpGeoPage(this, this)
+        serialPage = Rs485Page(this, this)
         packets = PacketsPage(this, this)
         browser = BrowserPage(this, this)
         maya = MayaPage(this, this)
@@ -234,7 +237,7 @@ class MainActivity : Activity(), Host {
         // pages on the left, side panel (Maya + system monitor) always open on the right
         val body = hRow(android.view.Gravity.TOP)
         val content = FrameLayout(this)
-        pages = listOf(detect.view, terminal.view, tunnelPage.view, vnc.view, scan.view, geo.view, packets.view, browser.view)
+        pages = listOf(detect.view, terminal.view, tunnelPage.view, vnc.view, scan.view, geo.view, packets.view, browser.view, serialPage.view)
         pages.forEach { content.addView(it, FrameLayout.LayoutParams(match(), match())) }
         body.addView(content, lp(0, match(), 0.69f))
         val side = vCol().apply { setPadding(0, dp(6), dp(16), dp(10)) }
