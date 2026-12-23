@@ -41,7 +41,7 @@ class Rs485Page(private val act: Activity, private val host: Host) {
     private val fmtBtn = act.neoButton(format) { cycleFormat() }
     private val projectIn = act.neoInput("project").apply { setText(prefs.getString("rs_project", "")) }
     private val siteIn = act.neoInput("site / station").apply { setText(prefs.getString("rs_site", "")) }
-    private val techIn = act.neoInput("technician").apply { setText(prefs.getString("rs_tech", "Anuar Johari")) }
+    private val techIn = act.neoInput("devops engineer").apply { setText(prefs.getString("rs_tech", "Anuar Johari")) }
     private val state = act.neoText("", 10f, Neo.MUTED, bold = true)
 
     // ---- mode
@@ -84,9 +84,9 @@ class Rs485Page(private val act: Activity, private val host: Host) {
         r2.addField(act.field("PORT", portBtn, 2.2f))
         r2.addField(act.field("BAUD", baudIn, 0.9f))
         r2.addField(act.field("FORMAT", fmtBtn, 0.7f))
-        r2.addField(act.field("PROJECT", projectIn, 1.6f))
-        r2.addField(act.field("SITE", siteIn, 1.4f))
-        r2.addField(act.field("TECHNICIAN", techIn, 1.4f, right = 0))
+        r2.addField(act.field("PROJECT", projectIn, 1.5f))
+        r2.addField(act.field("SITE", siteIn, 1.3f))
+        r2.addField(act.field("DEVOPS ENGINEER", techIn, 1.6f, right = 0))
         root.addView(r2, act.lp(match(), wrap(), t = 6))
 
         buildRs485(); buildRs232()
@@ -545,7 +545,7 @@ class Rs485Page(private val act: Activity, private val host: Host) {
     }
 
     private fun baseFields() = listOf("Project" to projectIn.text.toString(), "Site" to siteIn.text.toString(),
-        "Technician" to techIn.text.toString(), "Date" to java.text.SimpleDateFormat("d MMM yyyy HH:mm", Locale.US).format(java.util.Date()))
+        "DevOps Engineer" to techIn.text.toString(), "Date" to java.text.SimpleDateFormat("d MMM yyyy HH:mm", Locale.US).format(java.util.Date()))
 
     private fun savePdf(r: Report, base: String, txt: String?) {
         thread {
