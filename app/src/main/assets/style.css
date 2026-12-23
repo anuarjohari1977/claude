@@ -85,3 +85,39 @@ table.dt th{color:var(--mut);font-weight:600}
 .toast.hidden{display:none}
 .empty{text-align:center;color:var(--mut);padding:30px 10px}
 .score{width:86px;height:86px;border-radius:50%;display:grid;place-items:center;font-size:24px;font-weight:800}
+/* ===== Paparan utama 3 kotak: A (senarai projek) | B (projek semasa) / C (tugasan + Gantt) ===== */
+.home{display:grid;gap:12px;grid-template-columns:1fr}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0}
+.boxhead{display:flex;align-items:center;gap:8px;position:sticky;top:-12px;background:var(--panel);z-index:3;margin:-12px -12px 10px;padding:12px 12px 8px;border-bottom:1px solid var(--line);border-radius:14px 14px 0 0}
+.boxhead h2{margin:0;flex:1;font-size:16px}
+.boxhead .tag{font-size:11px;font-weight:800;color:#04121A;background:var(--gold);border-radius:6px;padding:1px 7px}
+.boxA{max-height:42vh;overflow:auto}
+.pcard{border:1px solid var(--line);background:var(--panel2);border-radius:12px;padding:10px;margin-bottom:8px;position:relative}
+.pcard.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
+.pcard .del{position:absolute;right:8px;bottom:8px;width:34px;height:34px;border-radius:9px;border:1px solid #5a2630;background:#2a1218;color:var(--red);font-size:16px;display:grid;place-items:center}
+.pcard .nm{font-weight:700;padding-right:70px}
+.pcard .cnt{position:absolute;right:8px;top:9px}
+@media (min-width:620px){
+  .home{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);grid-template-areas:"a b" "c c"}
+  .boxA{grid-area:a} .boxB{grid-area:b} .boxC{grid-area:c}
+  .boxA,.boxB{height:min(50vh,480px);max-height:none;overflow:auto}
+}
+.tl-row{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 4px;border-bottom:1px solid var(--line)}
+.tl-row:last-child{border:0}
+.tl-row .n{color:var(--mut);font-size:12px;text-align:right}
+.tl-row .t{font-weight:600;font-size:14px}
+.tl-row .m{font-size:12px;color:var(--mut);margin-top:2px}
+.tl-ph{font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--acc);margin:10px 4px 2px;font-weight:700}
+.chip.ai{color:var(--pur);border-color:var(--pur)}
+/* ===== Popup pengesahan ===== */
+.cfm{position:fixed;inset:0;background:rgba(3,7,15,.78);z-index:60;display:flex;align-items:center;justify-content:center;padding:18px}
+.cfm .cbox{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;max-width:440px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.cfm .cbox.danger{border-color:#7a2a35}
+.cfm .ic{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font-size:24px;margin:0 auto 10px;background:#2a1218;color:var(--red)}
+.cfm h2{text-align:center;margin:0 0 8px}
+.cfm .msg{color:var(--mut);font-size:14px;text-align:center;white-space:pre-wrap}
+.btn.danger{background:var(--red);color:#fff;border-color:var(--red)}
+.thead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.thead h2{flex:1;margin:0}
+.ybox{display:flex;gap:8px;border:2px solid var(--gold);border-radius:12px;padding:6px;background:#2a2410}
+.aibox{border:2px solid var(--gold);background:#1c1a10;border-radius:12px;padding:12px;margin-top:10px}
+.aibox h3{margin:0 0 8px;color:var(--gold)}
