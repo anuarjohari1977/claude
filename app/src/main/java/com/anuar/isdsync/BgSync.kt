@@ -212,6 +212,8 @@ class IsdSyncWorker(c: Context, p: WorkerParameters) : Worker(c, p) {
     override fun doWork(): Result {
         if (App.resumed > 0 && MainActivity.syncingNow) return Result.success()
         val r = BgSync.runBlocking(applicationContext)
+        if (r != "skip") UserLog.add(applicationContext, "SALIN AUTO (15 min)", r.take(150))
+        UserLog.flush(applicationContext)
         Prefs.get(applicationContext).edit().putString("bg_last", "${System.currentTimeMillis()}|$r").apply()
         return Result.success()
     }

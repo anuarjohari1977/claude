@@ -350,12 +350,12 @@ class ResultActivity : AppCompatActivity() {
                 finish()
             }
         }
-        @JavascriptInterface fun logout() { Auth.logout(this@ResultActivity); runOnUiThread { goLogin() } }
+        @JavascriptInterface fun logout() { UserLog.add(this@ResultActivity, "LOG KELUAR"); Auth.logout(this@ResultActivity); runOnUiThread { goLogin() } }
         @JavascriptInterface fun changePin(old: String, new: String) {
-            Thread { val e = Auth.changePin(this@ResultActivity, old, new); toast(e ?: "PIN ditukar") }.start()
+            Thread { val e = Auth.changePin(this@ResultActivity, old, new); UserLog.add(this@ResultActivity, "TUKAR PIN", e ?: "berjaya"); toast(e ?: "PIN ditukar") }.start()
         }
         @JavascriptInterface fun rename(name: String) {
-            Thread { val e = Auth.rename(this@ResultActivity, name); toast(e ?: "Nama dikemas kini"); if (e == null) loadAll() }.start()
+            Thread { val e = Auth.rename(this@ResultActivity, name); UserLog.add(this@ResultActivity, "TUKAR NAMA", (e ?: "→ ") + if (e == null) name else ""); toast(e ?: "Nama dikemas kini"); if (e == null) loadAll() }.start()
         }
         @JavascriptInterface fun pick(kind: String) {
             runOnUiThread {
@@ -405,7 +405,7 @@ class ResultActivity : AppCompatActivity() {
                     val key = p.getString("apikey", "") ?: ""
                     if (key.isBlank()) throw Exception("Claude API key belum ditetapkan (Skrin ISD → Tetapan)")
                     val model = p.getString("model", Prefs.DEFAULT_MODEL)?.ifBlank { Prefs.DEFAULT_MODEL } ?: Prefs.DEFAULT_MODEL
-                    val r = ClaudeClient.ask(key, model, system, prompt)
+                    val r = ClaudeClient.ask(key, model, system, prompt); UserLog.add(this@ResultActivity, "PENILAIAN AI", "${r.length} aksara")
                     js("onAiEval(${JSONObject.quote(r)},'')")
                 } catch (e: Exception) { js("onAiEval('',${JSONObject.quote(e.message ?: "ralat")})") }
             }.start()
@@ -469,6 +469,7 @@ class ResultActivity : AppCompatActivity() {
                         val a = d.optJSONArray(id) ?: JSONArray().also { d.put(id, it) }
                         a.put(entry)
                     }
+                    UserLog.add(this@ResultActivity, "SIMPAN UPDATE", "status ${entry.optString("status")} • ${note.take(120)}" + (if (names.length() > 0) " • ${names.length()} fail" else ""), id)
                     js("onSaved(${JSONObject.quote(id)},${safe(updatesJson(id))},${safe(buildData())})")
                     val r = Dataset.saveAll(this@ResultActivity, tickets, updates)
                     toast("Update disimpan • dataset CSV " + if (r == "OK") "✔" else "✘ $r")
@@ -499,6 +500,7 @@ class ResultActivity : AppCompatActivity() {
                             .put("date", SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())).put("note", "📨 Mohon CLOSE tiket: " + note.trim())
                             .put("status", cur).put("images", JSONArray()).put("saved", now).put("closeReq", true))
                     }
+                    UserLog.add(this@ResultActivity, "MOHON CLOSE", note.take(150), id)
                     js("onCloseReq(${safe(buildData())},${JSONObject.quote("Permohonan CLOSE dihantar kepada Root / Admin-A")})")
                     Dataset.saveAll(this@ResultActivity, tickets, updates)
                 } catch (e: Exception) { js("onCloseReq(${safe(buildData())},${JSONObject.quote("Gagal: " + (e.message ?: "ralat"))})") }
@@ -527,6 +529,7 @@ class ResultActivity : AppCompatActivity() {
                             .put("note", if (ok) "✅ Permohonan CLOSE diluluskan" + (if (reason.isNotBlank()) ": ${reason.trim()}" else "") else "✖ Permohonan CLOSE ditolak: ${reason.trim()}")
                             .put("status", if (ok) "CLOSE" else cur).put("images", JSONArray()).put("saved", now).put("dec", true))
                     }
+                    UserLog.add(this@ResultActivity, if (ok) "LULUS CLOSE" else "TOLAK CLOSE", reason.take(150), id)
                     js("onCloseReq(${safe(buildData())},${JSONObject.quote(if (ok) "Diluluskan — tiket #$id CLOSE" else "Permohonan ditolak")})")
                     Dataset.saveAll(this@ResultActivity, tickets, updates)
                 } catch (e: Exception) { js("onCloseReq(${safe(buildData())},${JSONObject.quote("Gagal: " + (e.message ?: "ralat"))})") }
@@ -554,6 +557,7 @@ class ResultActivity : AppCompatActivity() {
                         if (out.length() == 0) d.remove(id) else d.put(id, out)
                     }
                     if (err != null) throw Exception(err)
+                    UserLog.add(this@ResultActivity, "PADAM UPDATE", "", id)
                     js("onSaved(${JSONObject.quote(id)},${safe(updatesJson(id))},${safe(buildData())},'Update dipadam')")
                     Dataset.saveAll(this@ResultActivity, tickets, updates)
                 } catch (e: Exception) { js("onSaveErr(${JSONObject.quote(e.message ?: "ralat")})") }
@@ -577,6 +581,7 @@ class ResultActivity : AppCompatActivity() {
                         if (Auth.isRootOrA(s)) e.put("status", if (status == "CLOSE") "CLOSE" else "OPEN")
                     }
                     if (err != null) throw Exception(err)
+                    UserLog.add(this@ResultActivity, "EDIT UPDATE", note.take(120), id)
                     js("onSaved(${JSONObject.quote(id)},${safe(updatesJson(id))},${safe(buildData())},'Update dikemas kini')")
                     Dataset.saveAll(this@ResultActivity, tickets, updates)
                 } catch (e: Exception) { js("onSaveErr(${JSONObject.quote(e.message ?: "ralat")})") }
@@ -586,7 +591,7 @@ class ResultActivity : AppCompatActivity() {
         @JavascriptInterface fun reportPdf(spec: String, mode: String) {
             Thread {
                 try {
-                    val f = Pdf.build(this@ResultActivity, JSONObject(spec))
+                    val f = Pdf.build(this@ResultActivity, JSONObject(spec)); UserLog.add(this@ResultActivity, "PDF LAPORAN TIKET", "${f.name} ($mode)")
                     if (mode == "share") runOnUiThread { Pdf.share(this@ResultActivity, f) }
                     else toast(if (Dataset.writePublic(this@ResultActivity, f.name, f.readBytes(), "application/pdf")) "PDF disimpan: Download/ANUAR ISD/${f.name}" else "Gagal simpan PDF")
                 } catch (e: Exception) { toast("PDF: ${e.message}") }
@@ -595,12 +600,13 @@ class ResultActivity : AppCompatActivity() {
         @JavascriptInterface fun userAction(json: String) {
             Thread {
                 val e = Auth.userAction(this@ResultActivity, JSONObject(json))
+                try { val a = JSONObject(json); UserLog.add(this@ResultActivity, "PENGGUNA: " + a.optString("op").uppercase(), "${a.optString("phone")} ${a.optString("role")} ${if (a.has("active")) (if (a.optBoolean("active")) "aktif" else "tidak aktif") else ""} ${e ?: ""}".trim()) } catch (_: Exception) {}
                 js("onUsers(${safe(Auth.listUsers(this@ResultActivity))},${JSONObject.quote(e ?: "Disimpan")})")
             }.start()
         }
         @JavascriptInterface fun delNotice(id: String) {
             Thread {
-                val e = Notices.delete(this@ResultActivity, id)
+                val e = Notices.delete(this@ResultActivity, id); UserLog.add(this@ResultActivity, "PADAM NOTIFIKASI", e ?: id)
                 js("onNotices(${safe(Notices.list(this@ResultActivity))},${JSONObject.quote(e ?: "Notifikasi dipadam")})")
             }.start()
         }
@@ -612,7 +618,7 @@ class ResultActivity : AppCompatActivity() {
         }
         @JavascriptInterface fun sendNotice(title: String, msg: String, target: String) {
             Thread {
-                val e = Notices.send(this@ResultActivity, title, msg, target)
+                val e = Notices.send(this@ResultActivity, title, msg, target); UserLog.add(this@ResultActivity, "HANTAR NOTIFIKASI", "$target • $title" + (e?.let { " • $it" } ?: ""))
                 js("onNotices(${safe(Notices.list(this@ResultActivity))},${JSONObject.quote(e ?: "Notifikasi dihantar")})")
             }.start()
         }
@@ -620,7 +626,7 @@ class ResultActivity : AppCompatActivity() {
             if (!Auth.isRootOrA(sess)) return
             Thread {
                 try {
-                    val f = Pdf.build(this@ResultActivity, JSONObject(spec))
+                    val f = Pdf.build(this@ResultActivity, JSONObject(spec)); UserLog.add(this@ResultActivity, "PDF", "${f.name} ($mode)")
                     if (mode == "share") runOnUiThread { Pdf.share(this@ResultActivity, f) }
                     else {
                         val ok = Dataset.writePublic(this@ResultActivity, f.name, f.readBytes(), "application/pdf")
@@ -629,8 +635,26 @@ class ResultActivity : AppCompatActivity() {
                 } catch (e: Exception) { toast("PDF: ${e.message}") }
             }.start()
         }
+        /** Rekod tindakan dari paparan (cth. buka tiket, buka tab). */
+        @JavascriptInterface fun log(action: String, detail: String, ticket: String) { UserLog.add(this@ResultActivity, action.take(40), detail.take(200), ticket.take(10)) }
+        /** Master Root sahaja: baca log 30 hari terakhir. */
+        @JavascriptInterface fun getLog() {
+            if (!isMaster) { toast("Hanya Master Root"); return }
+            Thread { try { js("onLog(${safe(UserLog.read(this@ResultActivity))},'')") } catch (e: Exception) { js("onLog([],${JSONObject.quote(e.message ?: "ralat")})") } }.start()
+        }
+        /** Master Root: salinan CSV log ke Download/ANUAR ISD. */
+        @JavascriptInterface fun saveLogCsv() {
+            if (!isMaster) return
+            Thread {
+                val a = UserLog.read(this@ResultActivity)
+                val sb = StringBuilder("\uFEFF" + UserLog.HEAD.joinToString(",") + "\n")
+                for (i in 0 until a.length()) { val r = a.getJSONArray(i); sb.append((0 until r.length()).joinToString(",") { k -> val v = r.optString(k); if (v.contains(',') || v.contains('"')) "\"" + v.replace("\"", "\"\"") + "\"" else v }).append("\n") }
+                val n = "ISD_Log_" + SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date()) + ".csv"
+                toast(if (Dataset.writePublic(this@ResultActivity, n, sb.toString().toByteArray(Charsets.UTF_8), "text/csv")) "Log disimpan: Download/ANUAR ISD/$n" else "Gagal simpan log")
+            }.start()
+        }
         @JavascriptInterface fun exportCsv() {
-            Thread { val r = Dataset.saveAll(this@ResultActivity, tickets, updates)
+            Thread { val r = Dataset.saveAll(this@ResultActivity, tickets, updates); UserLog.add(this@ResultActivity, "EKSPORT CSV", r)
                 toast("CSV disimpan di Download/ANUAR ISD • Box " + if (r == "OK") "✔" else "✘ $r") }.start()
         }
     }
@@ -657,7 +681,7 @@ class ResultActivity : AppCompatActivity() {
         }
     }
 
-    override fun onPause() { super.onPause(); pollH.removeCallbacks(poll) }
+    override fun onPause() { super.onPause(); pollH.removeCallbacks(poll); val ac = applicationContext; Thread { UserLog.flush(ac) }.start() }
 
     override fun onResume() {
         super.onResume()
@@ -667,6 +691,7 @@ class ResultActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) UserLog.add(this, "BUKA APP", "v" + BuildConfig.VERSION_NAME)
         CrashLog.install(this)
         sess = Auth.session(this)
         if (sess == null) { goLogin(); return }

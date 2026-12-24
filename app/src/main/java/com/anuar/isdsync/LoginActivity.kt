@@ -44,6 +44,8 @@ class LoginActivity : AppCompatActivity() {
         fun login(phone: String, pin: String) {
             Thread {
                 val err = Auth.login(this@LoginActivity, phone, pin)
+                if (err == null) UserLog.add(this@LoginActivity, "LOG MASUK")
+                else UserLog.add(this@LoginActivity, "LOG MASUK GAGAL", err, who = JSONObject().put("phone", phone.replace(Regex("\\D"), "")))
                 if (err == null) runOnUiThread { route() } else js("done(${JSONObject.quote(err)},false)")
             }.start()
         }

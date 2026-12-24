@@ -149,7 +149,7 @@ object Cloud {
     /** Padam semua fail .csv di Box kecuali [keep]. */
     fun deleteOtherCsv(c: Context, keep: String): Int {
         var n = 0
-        listNames(c).filter { it.endsWith(".csv", true) && !it.equals(keep, true) }.forEach { f ->
+        listNames(c).filter { it.endsWith(".csv", true) && !it.equals(keep, true) && !it.equals(UserLog.FILE, true) }.forEach { f ->
             try { if (req(c, "DELETE", f).code in 200..299) n++ } catch (_: Exception) {}
         }
         return n

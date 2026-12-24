@@ -140,6 +140,9 @@
       try { const j = await api('/api/ai/eval', { system, prompt }); onAiEval(j.text || '', j.err || ''); }
       catch (e) { onAiEval('', e.message); }
     },
+    log() {},
+    getLog() { setTimeout(() => onLog([], 'Log pengguna hanya dalam app Android'), 0); },
+    saveLogCsv() {},
     reportPdf(spec) { printSpec(spec); },
     pdf(spec) { printSpec(spec); },
     exportCsv() { location.href = B + '/csv' + q(); },

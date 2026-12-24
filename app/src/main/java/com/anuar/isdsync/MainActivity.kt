@@ -706,6 +706,7 @@ $PRE
     }
 
     private fun finalizeSync(store: JSONObject) {
+        UserLog.add(this, "SALIN SEMUA", summary.joinToString(" • ").take(200))
         val recs = store.getJSONObject("records")
         val cur = store.getJSONArray("current")
         val pend = store.optJSONArray("cur_pending")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet()
