@@ -787,8 +787,13 @@ function evalData(){
  const topK=byKind.slice(0,8).map(r=>r[0]);
  const matrix=topK.map(k=>[k].concat(ALLST.map(sn=>C.filter(x=>x.s==sn&&kind(x)==k).length)));
  // pekerja: penutup tiket (atau pemohon CLOSE yang diluluskan) + yang mengemas kini
+ // Penilaian pekerja: Admin-B & pengguna negeri sahaja (bukan Root / Admin-A)
+ const WROLE=new Set(['ADMIN_B','PERAK','PUTRAJAYA','MELAKA','NSEMBILAN']), RP={}, RN={};
+ (USERS||[]).forEach(u=>{ if(u.phone) RP[u.phone]=u.role; if(u.name) RN[String(u.name).trim().toLowerCase()]=u.role });
+ const isW=(n,ph)=>{ const r=(ph&&RP[ph])||RN[String(n||'').trim().toLowerCase()]; return WROLE.has(r) };
  const W={};
- C.forEach(x=>{ const names=new Set((x.t.ups||[]).filter(u=>!u.dec).map(u=>u.n||'-')); if(x.m.closer) names.add(x.m.closer);
+ C.forEach(x=>{ const names=new Set((x.t.ups||[]).filter(u=>!u.dec&&isW(u.n,u.u)).map(u=>u.n||'-'));
+  if(x.m.closer&&isW(x.m.closer,x.t.cr&&x.t.cr.st=='APPROVED'?x.t.cr.by:'')) names.add(x.m.closer);
   names.forEach(n=>{ const w=W[n]=W[n]||{n,st:new Set(),tk:0,cl:0,sla:0,late:0,rep:[],act:[],kinds:{}}; w.st.add(x.s); w.tk++;
    const f=(x.t.ups||[]).filter(u=>u.n==n&&!u.dec).sort((a,b)=>a.t-b.t)[0]; if(f&&x.m.start) w.act.push(Math.max(0,(f.t-x.m.start)/36e5));
    if(x.m.closeT&&x.m.closer==n){ w.cl++; if(x.m.sla) w.sla++; else w.late++; w.rep.push(x.m.repD);
@@ -817,7 +822,7 @@ function stackBars(rows){ // rows: [label, counts[6]]
  let lx=0; const leg=RB.map(r=>r[0]).concat(['Masih OPEN']).map((n,i)=>{const s='<rect x="'+lx+'" y="4" width="10" height="10" fill="'+RBC[i]+'"/><text x="'+(lx+14)+'" y="13" fill="#bbb" font-size="11">'+n+'</text>'; lx+=24+n.length*6.2; return s}).join('');
  return '<svg viewBox="0 0 '+W+' '+H+'" class="psvg">'+leg+g+'</svg>'}
 function aiEvalView(){
- const E=evalData(), T=E.tot, key='aieval_'+E.ps;
+ const E=evalData(), T=E.tot, key='aieval2_'+E.ps;   // v2: pekerja = Admin-B & pengguna negeri sahaja
  let saved=''; try{saved=localStorage.getItem(key)||''}catch(e){}
  const rowsS=E.byState.map(([sn,x])=>[sn,x.n,x.cl,pcs(x.pcl),x.sla,x.late,pcs(x.psla),f1(x.med),f1(x.avg),x.open,x.openOver]);
  const rowsK=E.byKind.map(([k,x,sts])=>[k,x.n,pcs(pc0(x.n,T.n)),sts.join(', '),x.cl,x.sla,x.late,pcs(x.psla),f1(x.avg),x.open]);
@@ -829,7 +834,7 @@ function aiEvalView(){
   {title:'3. Jenis kerosakan — peratus & kekerapan',head:['Jenis kerosakan','Kekerapan','%','Negeri','Selesai','Sebelum SLA','Selepas SLA','% SLA','Purata (hari)','OPEN'],rows:rowsK.length?rowsK:[['Tiada data','','','','','','','','','']]},
   {title:'4. Jenis aduan — peratus',head:['Jenis aduan','Kekerapan','%','Selesai','% SLA','Purata (hari)'],rows:rowsA.length?rowsA:[['Tiada data','','','','','']]},
   {title:'5. Kekerapan kerosakan mengikut negeri',head:['Jenis kerosakan'].concat(ALLST),rows:E.matrix.length?E.matrix:[['Tiada data'].concat(ALLST.map(()=> ''))]},
-  {title:'6. Penilaian pekerja — jenis kerosakan diselesaikan sebelum / selepas SLA',head:['Pekerja','Negeri','Tiket ditangani','Selesai','Sebelum SLA','Selepas SLA','% SLA','Purata (hari)','Tindakan pertama (jam)','Jenis kerosakan (sebelum / selepas SLA)'],rows:rowsW.length?rowsW:[['Tiada aktiviti','','','','','','','','','']]}];
+  {title:'6. Penilaian pekerja (Admin-B & pengguna negeri) — jenis kerosakan diselesaikan sebelum / selepas SLA',head:['Pekerja','Negeri','Tiket ditangani','Selesai','Sebelum SLA','Selepas SLA','% SLA','Purata (hari)','Tindakan pertama (jam)','Jenis kerosakan (sebelum / selepas SLA)'],rows:rowsW.length?rowsW:[['Tiada aktiviti','','','','','','','','','']]}];
  // --- paparan
  let h='<div class="bar"><select class="psel" onchange="EIDX=+this.value;aiEvalView()">'+Array.from({length:12},(_,i)=>'<option value="'+i+'"'+(i==EIDX?' selected':'')+'>'+pLabel(i)+(i==0?' (semasa)':'')+'</option>').join('')+'</select>'+
   '<span class="hb rs" onclick="runAiEval()">🤖 Jana Penilaian AI</span><span class="hb" onclick="evalPdf(\'save\')">⬇ PDF</span><span class="hb" onclick="evalPdf(\'share\')">↗ Kongsi</span></div>';
@@ -841,7 +846,7 @@ function aiEvalView(){
   '<div class="sec"><h3>Pekerja: sebelum vs selepas SLA</h3>'+(E.workers.filter(w=>w.cl).length?svgBars(E.workers.filter(w=>w.cl).slice(0,10).map(w=>[w.n,[w.sla,w.late]]),{colors:['#2ecc55','#ff8a3d']}):'<div class="us">Belum ada tiket selesai</div>')+'<div class="us">■ hijau = sebelum SLA • ■ jingga = selepas SLA</div></div></div>';
  secs.forEach(sc=>{h+='<div class="sec"><h3>'+esc(sc.title)+'</h3><div class="ptw"><table><tr>'+sc.head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr>'+
   sc.rows.map(r=>'<tr>'+r.map((v,i)=>{const isP=/% SLA/.test(sc.head[i]||'')&&/%$/.test(String(v)); return '<td'+(isP?' style="color:'+slaCol(parseInt(v))+';font-weight:700"':'')+'>'+esc(v)+'</td>'}).join('')+'</tr>').join('')+'</table></div></div>'});
- h+='<div class="us" style="padding:8px 14px 20px">Kohort: tiket yang dicipta dalam tempoh '+esc(pLabel(EIDX))+'. Tempoh selesai = Responded Date → CLOSE. SLA = selesai dalam 3 hari. Pekerja = penutup tiket (atau pemohon CLOSE yang diluluskan).</div>';
+ h+='<div class="us" style="padding:8px 14px 20px">Kohort: tiket yang dicipta dalam tempoh '+esc(pLabel(EIDX))+'. Tempoh selesai = Responded Date → CLOSE. SLA = selesai dalam 3 hari. Pekerja = Admin-B & pengguna negeri sahaja (Root / Admin-A tidak dinilai) — penutup tiket atau pemohon CLOSE yang diluluskan.</div>';
  el('v_e').innerHTML=back()+h;
  window.__EVAL={E,secs,key} }
 function runAiEval(){ if(AIBUSY) return; const X=window.__EVAL; if(!X) return; const E=X.E;
@@ -855,7 +860,7 @@ function runAiEval(){ if(AIBUSY) return; const X=window.__EVAL; if(!X) return; c
  const prompt='Sediakan LAPORAN PENILAIAN PRESTASI PEKERJA untuk Master Root bagi tempoh '+pLabel(EIDX)+' berdasarkan DATA di bawah. Tujuan: mencari BOTTLENECK masalah.\n'+
   'Struktur:\n## 1. Ringkasan eksekutif (3-5 poin)\n## 2. Pencapaian mengikut negeri (kemasukan tiket baharu, % selesai, % SLA, median hari) — negeri terbaik & perlu perhatian\n'+
   '## 3. Jangka masa penyelesaian (taburan hari, kelewatan)\n## 4. Jenis kerosakan & jenis aduan (peratus, kekerapan, negeri paling kerap)\n'+
-  '## 5. Penilaian setiap pekerja — jadual: Pekerja | Negeri | Selesai | Sebelum SLA | Selepas SLA | % SLA | Purata hari | Penilaian (Cemerlang/Baik/Sederhana/Lemah) | Catatan\n'+
+  '## 5. Penilaian setiap pekerja (Admin-B & pengguna negeri sahaja; Root dan Admin-A tidak dinilai) — jadual: Pekerja | Negeri | Selesai | Sebelum SLA | Selepas SLA | % SLA | Purata hari | Penilaian (Cemerlang/Baik/Sederhana/Lemah) | Catatan\n'+
   '   dan jenis kerosakan yang selesai sebelum vs selepas SLA bagi setiap pekerja\n'+
   '## 6. BOTTLENECK yang dikenal pasti — di peringkat mana kelewatan berlaku (respon ISD, tindakan pertama, pembaikan/alat ganti), jenis kerosakan, negeri atau pekerja; beri bukti angka\n'+
   '## 7. Cadangan tindakan (spesifik, boleh diukur, keutamaan Tinggi/Sederhana/Rendah)\n\nDATA:\n'+JSON.stringify(data);

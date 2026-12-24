@@ -239,7 +239,7 @@ function perfData(tickets, updates, cr) {
     return { id, neg: r.negeri || '', dae: r.daerah || '', sek: r.sekolah || '', sub: col(r.cols, 'SUBJECT'),
       c: r.cMs > 0 ? r.cMs : (d.createdMs || 0), r: r.rMs > 0 ? r.rMs : (d.respMs || 0), due: r.dMs > 0 ? r.dMs : (d.dueMs || 0),
       cat: pv('Subcategory', 'Category'), item: pv('Item'), kat: pv('Category'), skat: pv('Subcategory'), rt: pv('Request Type'),
-      ups: (updates[id] || []).map(u => ({ n: u.n || '', s: u.status || 'OPEN', t: u.saved || 0, dec: !!u.dec, rq: !!u.closeReq })),
+      ups: (updates[id] || []).map(u => ({ n: u.n || '', u: u.u || '', s: u.status || 'OPEN', t: u.saved || 0, dec: !!u.dec, rq: !!u.closeReq })),
       cr: cr[id] || null, cur: cur.has(id) };
   });
 }

@@ -201,7 +201,7 @@ class ResultActivity : AppCompatActivity() {
                 return "" }
             val ups = updates.optJSONArray(id) ?: JSONArray(); val mu = JSONArray()
             for (i in 0 until ups.length()) { val u = ups.getJSONObject(i)
-                mu.put(JSONObject().put("n", u.optString("n")).put("s", u.optString("status").ifBlank { "OPEN" }).put("t", u.optLong("saved"))
+                mu.put(JSONObject().put("n", u.optString("n")).put("u", u.optString("u")).put("s", u.optString("status").ifBlank { "OPEN" }).put("t", u.optLong("saved"))
                     .put("dec", u.optBoolean("dec")).put("rq", u.optBoolean("closeReq"))) }
             out.put(JSONObject().put("id", id).put("neg", r.optString("negeri")).put("dae", r.optString("daerah")).put("sek", r.optString("sekolah"))
                 .put("sub", Dataset.col(r.optJSONObject("cols"), "SUBJECT"))
