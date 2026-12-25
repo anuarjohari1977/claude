@@ -417,6 +417,7 @@ body.light .tg.ack0{background:#ece0ff;color:#5b2d9c}body.light .tg.ack1{backgro
 
 .rcol{display:none}body.repfull .rcol{display:block}
 .upgrid{grid-template-columns:1fr!important}
+@media(min-width:700px){.upgrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important}}
 .sv.rbt{margin-top:12px;background:transparent;border:2px solid #e8d9b8;color:#f3e7cc;letter-spacing:2px}
 body.light .sv.rbt{color:#5a4a2a;border-color:#c9a85c}
 @media(min-width:700px){.rep.full{inset:24px;border-radius:18px;box-shadow:0 0 0 100vmax rgba(0,0,0,.6)}}
@@ -466,6 +467,15 @@ body.light .pline line{stroke:#c9c2b0}
 body.light .aisec h4{color:#b3261e}
 .lga{padding:3px 8px;border-radius:8px;background:rgba(255,255,255,.08);font-size:12px;font-weight:700;white-space:nowrap}.lga.ok{background:rgba(46,204,85,.18);color:#5be37f}.lga.bad{background:rgba(255,59,59,.18);color:#ff6b5d}
 .logt td a{color:#5fb0ff;cursor:pointer;text-decoration:underline}
+.usd{background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:12px;max-height:760px;overflow:auto}
+.ush{font-weight:800;letter-spacing:2px;font-size:13px;color:#ff8a7a;margin:2px 4px 10px}
+.usi{padding:10px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);margin-bottom:10px}
+.ust{display:flex;align-items:center;gap:8px;font-size:13px}.ust .st{margin-left:auto}.usb{font-size:12px;opacity:.75;margin:4px 0}
+.usn{font-size:13.5px;white-space:pre-wrap;margin:6px 0}.usl{font-size:11px;font-weight:800;letter-spacing:1px;opacity:.7;margin:8px 0 4px}
+.usg{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:6px}.usg img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;cursor:pointer;background:#333}
+.usi .act{margin-top:8px;display:flex;gap:6px}.usi .act span{padding:5px 12px;border-radius:9px;background:rgba(255,255,255,.1);font-size:12px;font-weight:700;cursor:pointer}
+.ust .st{padding:2px 9px;border-radius:9px;font-size:11px;font-weight:800}.ust .st.OPEN{background:rgba(255,59,59,.18);color:#ff6b5d}.ust .st.CLOSE{background:rgba(46,204,85,.18);color:#5be37f}
+body.light .usd{background:#fffaf0;border-color:#e3d6b8}body.light .usi{background:#fff;border-color:#eadfc6}
 </style></head><body>
 <div class="scrim" onclick="document.body.classList.remove('drawer')"></div>
 <aside id="side"></aside>
@@ -1036,6 +1046,7 @@ function showModal(id){ try{Android.log('BUKA TIKET','',String(id))}catch(e){}
     '<div class="th" id="uthumbs"></div>'+
     '<div class="sv" id="svb" onclick="saveUp()">SIMPAN UPDATE</div>'+
     '<div class="sv rbt" onclick="repFull(true)">📄 LAPORAN KEMAS KINI TIKET <span id="ucount2"></span></div></div>'+
+    '<div class="upcol uside"><div class="usd"><div class="ush">📋 MAKLUMAT KEMAS KINI <span id="ucount3"></span></div><div id="ulist2"><div class="none">Memuatkan…</div></div></div></div>'+
     '<div class="upcol rcol"><div class="rep" id="rep"><div class="rclose" onclick="repFull(false)">✕ Tutup laporan</div><h5>LAPORAN KEMAS KINI TIKET</h5><h4>#'+esc(d.id)+'</h4>'+
      '<table class="rm"><tr><td>Sekolah / Pejabat</td><td>'+esc(d.sekolah||col(c,'SUBJECT'))+'</td></tr><tr><td>Daerah / Negeri</td><td>'+esc((d.daerah||'-')+', '+s)+'</td></tr>'+
      '<tr><td>Isu</td><td>'+esc(d.isu||t.description||'-')+'</td></tr><tr><td>Due By</td><td>'+esc(col(c,'DUE')||'-')+'</td></tr><tr><td>Status kerja</td><td id="rws">'+(d.ws=='CLOSE'?'CLOSE':'OPEN')+'</td></tr></table>'+
@@ -1060,6 +1071,15 @@ function showUpdates(u){
    '<div class="act"><span onclick="papar('+i+')">👁 Papar</span>'+(x.canDel?'<span onclick="papar('+i+');editUp('+i+')">✏ Edit</span><span class="del" id="del'+i+'" onclick="padam('+i+')">🗑 Padam</span>':'')+'</div>'+
    '</div></div>'}).join('')
   :'<div class="none">Belum ada update untuk tiket ini.</div>';
+ if(el('ulist2')){ el('ucount3').textContent=u.length?'('+u.length+')':'';
+  el('ulist2').innerHTML=u.length?u.map((x,i)=>{const IM=x.images.filter(isImg), FL=x.images.filter(n=>!isImg(n));
+   return '<div class="usi"><div class="ust"><b>#'+(u.length-i)+'</b><span>'+esc(fmt(x.date))+'</span><span class="st '+x.status+'">'+x.status+'</span></div>'+
+    '<div class="usb">Oleh <b>'+esc(x.n)+'</b> • '+esc(x.saved)+(x.edited?' • disunting '+esc(x.edited):'')+'</div>'+
+    (x.note?'<div class="usn">'+esc(x.note)+'</div>':'<div class="usn us"><i>(tiada catatan)</i></div>')+
+    (IM.length?'<div class="usl">🖼 GAMBAR ('+IM.length+')</div><div class="usg">'+IM.map(n=>'<img data-n="'+esc(n)+'" src="'+(THUMBS[n]||'')+'" onclick="Android.viewImage(\''+esc(n)+'\')">').join('')+'</div>':'')+
+    (FL.length?'<div class="usl">📎 DOKUMEN ('+FL.length+')</div><div>'+FL.map(n=>'<span class="fchip" onclick="Android.viewImage(\''+esc(n)+'\')">'+fIco(n)+' '+esc(fLabel(n))+'</span>').join('')+'</div>':'')+
+    '<div class="act"><span onclick="papar('+i+')">👁 Papar</span>'+(x.canDel?'<span onclick="papar('+i+');editUp('+i+')">✏ Edit</span>':'')+'</div></div>'}).join('')
+   :'<div class="none">Belum ada update untuk tiket ini.</div>' }
  const rws=el('rws'); const d=DATA.find(x=>x.id==curId); if(rws&&d) rws.textContent=d.ws=='CLOSE'?'CLOSE':'OPEN';
  const miss=need.filter(n=>!THUMBS[n]); if(miss.length) Android.loadThumbs(JSON.stringify(miss));
 }
