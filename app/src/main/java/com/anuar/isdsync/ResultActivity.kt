@@ -272,7 +272,7 @@ class ResultActivity : AppCompatActivity() {
             out.put(JSONObject().put("date", u.optString("date")).put("note", u.optString("note"))
                 .put("status", u.optString("status").ifBlank { "OPEN" }).put("n", u.optString("n"))
                 .put("saved", SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date(u.optLong("saved"))))
-                .put("images", u.optJSONArray("images") ?: JSONArray())
+                .put("images", u.optJSONArray("images") ?: JSONArray()).put("sn", u.optString("sn"))
                 .put("key", u.optLong("saved"))
                 .put("edited", if (u.has("edited")) SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date(u.optLong("edited"))) else "")
                 .put("canDel", Auth.isRootOrA(sess) || u.optString("u") == sess?.optString("phone")))
@@ -284,6 +284,23 @@ class ResultActivity : AppCompatActivity() {
         @JavascriptInterface fun open(id: String) {
             if (!Auth.isRootOrA(sess)) { toast("Hanya Root / Admin-A boleh buka ISD"); return }
             startActivity(Intent(this@ResultActivity, DetailActivity::class.java).putExtra("id", id))
+        }
+        /** Imbas No. Siri notebook: QR atau Barcode (Google code scanner, tanpa kebenaran kamera). */
+        @JavascriptInterface fun scanCode(kind: String, target: String) {
+            runOnUiThread {
+                val b = com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions.Builder()
+                if (kind == "qr") b.setBarcodeFormats(com.google.mlkit.vision.barcode.common.Barcode.FORMAT_QR_CODE, com.google.mlkit.vision.barcode.common.Barcode.FORMAT_DATA_MATRIX)
+                else b.setBarcodeFormats(com.google.mlkit.vision.barcode.common.Barcode.FORMAT_CODE_128,
+                    com.google.mlkit.vision.barcode.common.Barcode.FORMAT_CODE_39, com.google.mlkit.vision.barcode.common.Barcode.FORMAT_CODE_93,
+                    com.google.mlkit.vision.barcode.common.Barcode.FORMAT_CODABAR, com.google.mlkit.vision.barcode.common.Barcode.FORMAT_EAN_13,
+                    com.google.mlkit.vision.barcode.common.Barcode.FORMAT_EAN_8, com.google.mlkit.vision.barcode.common.Barcode.FORMAT_ITF,
+                    com.google.mlkit.vision.barcode.common.Barcode.FORMAT_UPC_A, com.google.mlkit.vision.barcode.common.Barcode.FORMAT_UPC_E,
+                    com.google.mlkit.vision.barcode.common.Barcode.FORMAT_PDF417)
+                b.enableAutoZoom()
+                com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(this@ResultActivity, b.build()).startScan()
+                    .addOnSuccessListener { bc -> js("onSerial(${JSONObject.quote(target)},${JSONObject.quote(bc.rawValue ?: "")})") }
+                    .addOnFailureListener { e -> toast("Imbasan gagal: ${e.message}") }
+            }
         }
         @JavascriptInterface fun back() { runOnUiThread { finish() } }
         @JavascriptInterface fun msg(s: String) { toast(s) }
@@ -478,7 +495,7 @@ class ResultActivity : AppCompatActivity() {
                 }
             }.start()
         }
-        @JavascriptInterface fun saveUpdate(id: String, date: String, note: String, status: String, imagesJson: String) {
+        @JavascriptInterface fun saveUpdate(id: String, date: String, note: String, status: String, imagesJson: String, sn: String) {
             Thread {
                 try {
                     if (!visible(id)) throw Exception("Tiket di luar skop anda")
@@ -502,6 +519,7 @@ class ResultActivity : AppCompatActivity() {
                     val entry = JSONObject().put("u", s.optString("phone")).put("n", s.optString("name"))
                         .put("date", dt).put("note", note).put("status", finalStatus)
                         .put("images", names).put("saved", System.currentTimeMillis())
+                    if (sn.isNotBlank()) entry.put("sn", sn.trim().take(80))
                     updates = Cloud.mutate(this@ResultActivity, Cloud.UPDATES) { d ->
                         val a = d.optJSONArray(id) ?: JSONArray().also { d.put(id, it) }
                         a.put(entry)
@@ -601,7 +619,7 @@ class ResultActivity : AppCompatActivity() {
             }.start()
         }
         /** Edit update: pemilik update atau Root / Admin-A. Status hanya boleh ditukar oleh Root / Admin-A. */
-        @JavascriptInterface fun editUpdate(id: String, key: String, date: String, note: String, status: String) {
+        @JavascriptInterface fun editUpdate(id: String, key: String, date: String, note: String, status: String, sn: String) {
             Thread {
                 try {
                     val s = sess ?: throw Exception("Sesi tamat")
@@ -614,6 +632,7 @@ class ResultActivity : AppCompatActivity() {
                         val e = u ?: run { err = "Update tiada"; return@mutate }
                         if (!Auth.isRootOrA(s) && e.optString("u") != s.optString("phone")) { err = "Hanya boleh edit update sendiri"; return@mutate }
                         if (Auth.isRootOrA(s)) e.put("date", date)
+                        if (sn.isBlank()) e.remove("sn") else e.put("sn", sn.trim().take(80))
                         e.put("note", note).put("edited", System.currentTimeMillis()).put("editedBy", s.optString("name"))
                         if (Auth.isRootOrA(s)) e.put("status", if (status == "CLOSE") "CLOSE" else "OPEN")
                     }

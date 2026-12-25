@@ -493,6 +493,13 @@ body.repfull .rprev{display:block;flex:1;min-width:0;max-width:52%;border-left:1
 .zvb{position:absolute;top:50%;transform:translateY(-50%);width:34px;height:34px;border-radius:50%;background:rgba(20,18,15,.55);color:#fff;font:700 22px/32px sans-serif;text-align:center;cursor:pointer;user-select:none}
 .zvp{left:6px}.zvn{right:6px}.zv.one .zvb,.zv.one .zvc{display:none}
 @media(max-width:600px){body.repfull .rew{flex-direction:column}body.repfull .rprev{max-width:none;border-left:0;padding-left:0}}
+.snx{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0 0 0;vertical-align:middle}
+.snl{white-space:nowrap}.snl input{background:transparent;border:0;outline:0;color:inherit;font:inherit;width:170px;min-width:0;text-transform:uppercase}
+.snl input.snok{background:rgba(46,204,85,.25);border-radius:6px}
+.snb{display:flex;gap:6px}.snb span{padding:8px 12px;border-radius:14px;border:1.5px solid #1f6f80;color:#38e1ff;font:700 13px sans-serif;cursor:pointer;white-space:nowrap}
+.snb span:active{background:#1f6f80;color:#fff}
+.snv{font:12.5px sans-serif;margin-top:5px;color:#38c3e0}.snv b{letter-spacing:.5px}.re .snv{color:#1f6f80}
+body.light .snb span{color:#1f6f80}
 </style></head><body>
 <div class="scrim" onclick="document.body.classList.remove('drawer')"></div>
 <aside id="side"></aside>
@@ -1054,6 +1061,7 @@ function showModal(id){ try{Android.log('BUKA TIKET','',String(id))}catch(e){}
     '<div class="upgrid"><div class="upcol">'+
     '<div class="lbl">TAMBAH UPDATE</div>'+
     '<label class="dt">Tarikh: <input type="date" id="udate" value="'+META.today+'"'+(META.admin?'':' readonly disabled title="Tarikh ditetapkan kepada hari ini"')+'></label>'+
+    '<div class="snx"><label class="dt snl">🔢 No. Siri: <input id="usn" placeholder="Serial no. notebook" autocapitalize="characters" autocomplete="off"></label><div class="snb"><span onclick="scanSn(\'qr\',\'usn\')">▦ QR</span><span onclick="scanSn(\'bar\',\'usn\')">║▌ Barcode</span><span onclick="snManual(\'usn\')">✎ Manual</span></div></div>'+
     (META.admin?'<div class="stsel"><div class="sb OPEN" id="sO" onclick="setSt(\'OPEN\')">🔴 Ticket OPEN</div><div class="sb CLOSE" id="sC" onclick="setSt(\'CLOSE\')">🟢 Ticket CLOSE</div></div>'
       :'<div class="stro">Status kerja semasa: '+wsb(d.ws)+'<div class="us" style="margin-top:6px">🔒 Status OPEN / CLOSE hanya boleh ditukar oleh Root dan Admin-A. Update anda akan disimpan dengan status semasa.</div></div>')+
     '<textarea id="unote" placeholder="Tulis notes / update tugasan…"></textarea>'+
@@ -1082,6 +1090,7 @@ function showUpdates(u){
   return '<div class="re"><div class="no">'+(u.length-i)+'</div><div class="rew"><div class="bd">'+
    '<div class="t1"><span>'+esc(fmt(x.date))+'</span><span class="st '+x.status+'">'+x.status+'</span></div>'+
    '<div class="t2">Oleh '+esc(x.n)+' • disimpan '+esc(x.saved)+(x.edited?' • disunting '+esc(x.edited):'')+(IM.length?' • '+IM.length+' gambar':'')+(FL.length?' • '+FL.length+' fail':'')+'</div>'+
+   (x.sn?'<div class="snv">🔢 No. Siri: <b>'+esc(x.sn)+'</b></div>':'')+
    (x.note?'<div class="tx">'+esc(x.note.length>180?x.note.slice(0,180)+'…':x.note)+'</div>':'')+
    (IM.length?'<div class="th">'+IM.slice(0,6).map(n=>'<div><img data-n="'+esc(n)+'" src="'+(THUMBS[n]||'')+'" onclick="Android.viewImage(\''+esc(n)+'\')"></div>').join('')+'</div>':'')+
    (FL.length?'<div class="rfl">'+FL.map(n=>'<span class="fchip" onclick="Android.viewImage(\''+esc(n)+'\')">'+fIco(n)+' '+esc(fLabel(n))+'</span>').join('')+'</div>':'')+
@@ -1092,11 +1101,13 @@ function showUpdates(u){
   el('ulist2').innerHTML=u.length?u.map((x,i)=>{const IM=x.images.filter(isImg), FL=x.images.filter(n=>!isImg(n));
    return '<div class="usi"><div class="ust"><b>#'+(u.length-i)+'</b><span>'+esc(fmt(x.date))+'</span><span class="st '+x.status+'">'+x.status+'</span></div>'+
     '<div class="usb">Oleh <b>'+esc(x.n)+'</b> • '+esc(x.saved)+(x.edited?' • disunting '+esc(x.edited):'')+'</div>'+
+    (x.sn?'<div class="snv">🔢 No. Siri: <b>'+esc(x.sn)+'</b></div>':'')+
     (x.note?'<div class="usn">'+esc(x.note)+'</div>':'<div class="usn us"><i>(tiada catatan)</i></div>')+
     (IM.length?'<div class="usl">🖼 GAMBAR ('+IM.length+')</div><div class="usg">'+IM.map(n=>'<img data-n="'+esc(n)+'" src="'+(THUMBS[n]||'')+'" onclick="Android.viewImage(\''+esc(n)+'\')">').join('')+'</div>':'')+
     (FL.length?'<div class="usl">📎 DOKUMEN ('+FL.length+')</div><div>'+FL.map(n=>'<span class="fchip" onclick="Android.viewImage(\''+esc(n)+'\')">'+fIco(n)+' '+esc(fLabel(n))+'</span>').join('')+'</div>':'')+
     '<div class="act"><span onclick="papar('+i+')">👁 Papar</span>'+(x.canDel?'<span onclick="papar('+i+');editUp('+i+')">✏ Edit</span>':'')+'</div></div>'}).join('')
    :'<div class="none">Belum ada update untuk tiket ini.</div>' }
+ const usn=el('usn'), lsn=(u.find(x=>x.sn)||{}).sn; if(usn&&!usn.value&&lsn) usn.value=lsn;
  const rws=el('rws'); const d=DATA.find(x=>x.id==curId); if(rws&&d) rws.textContent=d.ws=='CLOSE'?'CLOSE':'OPEN';
  const miss=need.filter(n=>!THUMBS[n]); if(miss.length) Android.loadThumbs(JSON.stringify(miss));
 }
@@ -1129,7 +1140,7 @@ function setPdfPrev(m){Object.assign(PDFP,m); zvAll();}
 function loadPdfPrev(){const need=[];UPS.forEach(x=>x.images.forEach(n=>{if((isPdf(n)||isImg(n))&&!PDFP[n]&&need.indexOf(n)<0)need.push(n)})); setTimeout(zvAll,60); if(need.length&&Android.pdfPreview) Android.pdfPreview(JSON.stringify(need));}
 function papar(i){const x=UPS[i]; if(!x) return;
  let h='<div class="mtop"><span class="mid">Update #'+(UPS.length-i)+'</span>'+wsb(x.status)+'</div>'+
-  kv('Tiket','#'+curId)+kv('Tarikh',fmt(x.date))+kv('Oleh',x.n)+kv('Disimpan',x.saved)+
+  kv('Tiket','#'+curId)+kv('Tarikh',fmt(x.date))+(x.sn?kv('No. Siri',x.sn):'')+kv('Oleh',x.n)+kv('Disimpan',x.saved)+
   '<div class="lbl">CATATAN</div><div class="un">'+(x.note?esc(x.note):'<i class="us">(tiada catatan)</i>')+'</div>'+
   (x.images.filter(n=>!isImg(n)).length?'<div class="lbl">FAIL ('+x.images.filter(n=>!isImg(n)).length+')</div><div>'+x.images.filter(n=>!isImg(n)).map(n=>'<span class="fchip" onclick="Android.viewImage(\''+esc(n)+'\')">'+fIco(n)+' '+esc(fLabel(n))+'</span>').join('')+'</div>':'')+
   (x.images.filter(isImg).length?'<div class="lbl">GAMBAR ('+x.images.filter(isImg).length+')</div><div class="big">'+x.images.filter(isImg).map(n=>'<img data-n="'+esc(n)+'" src="'+(THUMBS[n]||'')+'" onclick="Android.viewImage(\''+esc(n)+'\')">').join('')+'</div><div class="us">Tekan gambar untuk saiz penuh.</div>':'')+
@@ -1141,6 +1152,7 @@ let edSt='OPEN';
 function editUp(i){const x=UPS[i]; if(!x) return; edSt=x.status;
  let h='<div class="mtop"><span class="mid">Edit update #'+(UPS.length-i)+'</span></div>'+
   '<label class="dt">Tarikh: <input type="date" id="edate" value="'+esc(x.date)+'"'+(META.admin?'':' readonly disabled')+'></label>'+
+  '<div class="snx"><label class="dt snl">🔢 No. Siri: <input id="esn" placeholder="Serial no. notebook" autocapitalize="characters" autocomplete="off" value="'+esc(x.sn||'')+'"></label><div class="snb"><span onclick="scanSn(\'qr\',\'esn\')">▦ QR</span><span onclick="scanSn(\'bar\',\'esn\')">║▌ Barcode</span><span onclick="snManual(\'esn\')">✎ Manual</span></div></div>'+
   (META.admin?'<div class="stsel"><div class="sb OPEN" id="eO" onclick="setEd(\'OPEN\')">🔴 Ticket OPEN</div><div class="sb CLOSE" id="eC" onclick="setEd(\'CLOSE\')">🟢 Ticket CLOSE</div></div>'
    :'<div class="stro">Status: '+wsb(x.status)+'<div class="us" style="margin-top:6px">🔒 Status hanya boleh ditukar oleh Root dan Admin-A.</div></div>')+
   '<textarea id="enote">'+esc(x.note)+'</textarea>'+
@@ -1148,7 +1160,7 @@ function editUp(i){const x=UPS[i]; if(!x) return; edSt=x.status;
  el('upvb').innerHTML=h; openM('upv'); el('upv').scrollTop=0; if(META.admin) setEd(edSt)}
 function setEd(s){edSt=s; el('eO').classList.toggle('on',s=='OPEN'); el('eC').classList.toggle('on',s=='CLOSE')}
 function saveEd(i){const x=UPS[i]; if(!x) return; const b=el('esv'); b.textContent='Menyimpan…';
- Android.editUpdate(curId,String(x.key),el('edate').value,el('enote').value.trim(),edSt); closeM('upv')}
+ Android.editUpdate(curId,String(x.key),el('edate').value,el('enote').value.trim(),edSt,el('esn').value.trim()); closeM('upv')}
 function padam(i,fromView){const x=UPS[i]; if(!x) return; const b=fromView?el('pdel'):el('del'+i);
  if(delKey!==x.key){ delKey=x.key; if(b){b.textContent='Tekan sekali lagi untuk sahkan'; b.classList.add('ok')} setTimeout(()=>{if(delKey===x.key){delKey=null; if(b){b.textContent=fromView?'🗑 Padam update':'🗑 Padam'; b.classList.remove('ok')}}},4000); return }
  delKey=null; if(b) b.textContent='Memadam…'; Android.deleteUpdate(curId,String(x.key)); if(fromView) closeM('upv');
@@ -1173,10 +1185,10 @@ function rmPic(i){ Android.discard(pending[i].name); pending.splice(i,1); drawPe
 let saving=false;
 function saveUp(){
  if(saving) return;
- const note=gv('unote'), date=el('udate').value;
- if(!note && !pending.length){ Android.msg('Tulis nota atau tambah gambar dulu'); return; }
+ const note=gv('unote'), date=el('udate').value, sn=(el('usn')?el('usn').value:'').trim();
+ if(!note && !pending.length && !sn){ Android.msg('Tulis nota, No. Siri atau tambah gambar dulu'); return; }
  saving=true; el('svb').classList.add('dis'); el('svb').textContent='MENYIMPAN…';
- Android.saveUpdate(curId,date,note,newSt,JSON.stringify(pending.map(p=>p.name)));
+ Android.saveUpdate(curId,date,note,newSt,JSON.stringify(pending.map(p=>p.name)),sn);
 }
 function onSaved(id,u,data,msg){
  saving=false; DATA=data; pending=[]; drawPending();
@@ -1184,6 +1196,9 @@ function onSaved(id,u,data,msg){
  const d=DATA.find(x=>x.id==id); if(d&&el('mws')) el('mws').innerHTML=wsb(d.ws);
  if(curId==id) showUpdates(u); ANIM=false; render(); Android.msg(msg||'Update disimpan');
 }
+function scanSn(k,t){ if(Android.scanCode) Android.scanCode(k,t); else Android.msg('Imbasan tidak tersedia'); }
+function snManual(t){const i=el(t); if(!i) return; i.focus(); i.select&&i.select();}
+function onSerial(t,v){const i=el(t); v=String(v||'').trim(); if(!i||!v) return; i.value=v.slice(0,80); i.classList.add('snok'); setTimeout(()=>i.classList.remove('snok'),1600); Android.msg('No. Siri: '+v.slice(0,80));}
 function onSaveErr(m){saving=false; if(el('svb')){el('svb').classList.remove('dis'); el('svb').textContent='SIMPAN UPDATE';} Android.msg('Gagal simpan: '+m)}
 function closeModal(){ closeImg(); document.body.classList.remove('repfull');
  for(const id of ['upv','npM','pinM']) if(el(id).style.display=='block'){closeM(id);return true}

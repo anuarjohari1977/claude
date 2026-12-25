@@ -221,7 +221,7 @@ function buildData(s, tickets, updates, cr = {}) {
 function updatesJson(s, updates, id) {
   return (updates[id] || []).slice().reverse().map(u => ({
     date: u.date || '', note: u.note || '', status: u.status || 'OPEN', n: u.n || '', saved: fmtDT(u.saved || 0),
-    images: u.images || [], key: u.saved || 0, edited: u.edited ? fmtDT(u.edited) : '',
+    images: u.images || [], sn: u.sn || '', key: u.saved || 0, edited: u.edited ? fmtDT(u.edited) : '',
     canDel: isRootOrA(s) || u.u === s.phone,
   }));
 }
@@ -296,14 +296,14 @@ async function listNotices(s) {
 function csv(rows) { return '\uFEFF' + rows.map(r => r.map(v => { v = String(v ?? ''); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',')).join('\r\n'); }
 function ticketsCsv(tickets, updates, s) {
   const recs = tickets.records || {}; const pend = new Set((tickets.cur_pending || []).map(String)); const over = new Set((tickets.cur_overdue || []).map(String));
-  const out = [['ID', 'Senarai', 'Status Kerja', 'Negeri', 'Sekolah', 'Daerah', 'Isu', 'Subjek', 'Pemohon', 'Due By', 'Status ISD', 'Bil Update', 'Tarikh Update Terakhir', 'Nota Terakhir', 'Dikemas kini oleh', 'Kali Pertama Dilihat', 'Kali Terakhir Dilihat']];
+  const out = [['ID', 'Senarai', 'Status Kerja', 'Negeri', 'Sekolah', 'Daerah', 'Isu', 'Subjek', 'Pemohon', 'Due By', 'Status ISD', 'Bil Update', 'Tarikh Update Terakhir', 'Nota Terakhir', 'Dikemas kini oleh', 'Kali Pertama Dilihat', 'Kali Terakhir Dilihat', 'No. Siri Notebook']];
   for (const id of Object.keys(recs).filter(k => /^\d{4,8}$/.test(k)).sort()) {
     if (s && !visible(s, tickets, id)) continue;
     const r = recs[id], c = r.cols; const lists = [pend.has(id) ? 'Pending' : null, over.has(id) ? 'Overdue' : null].filter(Boolean);
     const ups = updates[id] || []; const lu = ups.length ? ups[ups.length - 1] : null;
     out.push([id, lists.length ? lists.join(' + ') : 'Tiada dalam senarai', (lu && lu.status) || 'OPEN', r.negeri, r.sekolah, r.daerah, r.isu,
       col(c, 'SUBJECT'), col(c, 'REQUESTER'), col(c, 'DUE'), col(c, 'STATUS'), ups.length, lu ? lu.date : '', lu ? lu.note : '', lu ? lu.n : '',
-      r.first ? fmtDT(r.first) : '', r.last ? fmtDT(r.last) : '']);
+      r.first ? fmtDT(r.first) : '', r.last ? fmtDT(r.last) : '', (ups.slice().reverse().find(x => x.sn) || {}).sn || '']);
   }
   return csv(out);
 }
@@ -399,6 +399,7 @@ const auth = {
       names.push(nm);
     }
     const entry = { u: s.phone, n: s.name, date: isRootOrA(s) ? String(b.date || '') : today(), note: String(b.note || ''), status, images: names, saved: Date.now(), via: 'web' };
+    if (String(b.sn || '').trim()) entry.sn = String(b.sn).trim().slice(0, 80);
     const updates = await mutate(F.UPDATES, d => { (d[id] = d[id] || []).push(entry); });
     pushCsv();
     return { id, ups: updatesJson(s, updates, id), data: buildData(s, tickets, updates, await crDoc()), updates: scopedUpdates(s, tickets, updates) };
@@ -421,7 +422,8 @@ const auth = {
     const updates = await mutate(F.UPDATES, d => {
       const e = (d[id] || []).find(u => +u.saved === k); if (!e) { err = 'Update tiada'; return false; }
       if (!isRootOrA(s) && e.u !== s.phone) { err = 'Hanya boleh edit update sendiri'; return false; }
-      if (isRootOrA(s)) e.date = String(b.date || ''); e.note = String(b.note || ''); e.edited = Date.now(); e.editedBy = s.name;
+      if (isRootOrA(s)) e.date = String(b.date || ''); e.note = String(b.note || ''); e.edited = Date.now();
+      if (String(b.sn || '').trim()) e.sn = String(b.sn).trim().slice(0, 80); else delete e.sn; e.editedBy = s.name;
       if (isRootOrA(s)) e.status = b.status === 'CLOSE' ? 'CLOSE' : 'OPEN';
     });
     if (err) throw new Error(err);

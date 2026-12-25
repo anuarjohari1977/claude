@@ -29,6 +29,26 @@
     sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = V + 'pdf.worker.min.js'; ok(window.pdfjsLib); };
     sc.onerror = () => { PDFJS = null; no(new Error('pdf.js')); }; document.head.appendChild(sc);
   }));
+  let QRLIB = null;
+  const qrLib = () => QRLIB || (QRLIB = new Promise((ok, no) => {
+    const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js';
+    sc.onload = () => ok(window.Html5Qrcode); sc.onerror = () => { QRLIB = null; no(new Error('Pustaka imbasan gagal dimuat')); }; document.head.appendChild(sc);
+  }));
+  async function scanWeb(kind, target) {
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#fff;font:600 14px sans-serif';
+    ov.innerHTML = '<div>' + (kind === 'qr' ? '▦ Imbas QR' : '║▌ Imbas Barcode') + ' — halakan kamera ke label No. Siri</div><div id="qrv" style="width:min(92vw,520px);background:#000;border-radius:12px;overflow:hidden"></div><div id="qrm" style="opacity:.8"></div><button id="qrx" style="padding:10px 26px;border-radius:12px;border:0;font-weight:700">✕ Batal</button>';
+    document.body.appendChild(ov);
+    let sc = null; const close = async () => { try { if (sc) await sc.stop(); } catch (e) {} ov.remove(); };
+    ov.querySelector('#qrx').onclick = close;
+    try {
+      const L = await qrLib(), F = window.Html5QrcodeSupportedFormats;
+      const fm = kind === 'qr' ? [F.QR_CODE, F.DATA_MATRIX] : [F.CODE_128, F.CODE_39, F.CODE_93, F.CODABAR, F.EAN_13, F.EAN_8, F.ITF, F.UPC_A, F.UPC_E, F.PDF_417];
+      sc = new L('qrv', { formatsToSupport: fm, verbose: false });
+      await sc.start({ facingMode: 'environment' }, { fps: 10, qrbox: kind === 'qr' ? { width: 240, height: 240 } : { width: 320, height: 120 } },
+        txt => { close(); onSerial(target, txt); }, () => {});
+    } catch (e) { ov.querySelector('#qrm').textContent = 'Kamera tidak dapat dibuka: ' + (e.message || e) + ' — sila taip manual.'; }
+  }
   const fileUrl = n => B + '/file/' + encodeURIComponent(n) + q();
   const isImg = n => /\.(jpe?g|png|webp|gif)$/i.test(n || '');
 
@@ -131,16 +151,17 @@
         } catch (e) { setPdfPrev({ [n]: { frame: fileUrl(n) } }); }
       }
     },
+    scanCode(kind, target) { scanWeb(kind, target); },
     viewImage(n) { window.open(fileUrl(n) + (isImg(n) ? '' : (TOK ? '&' : '?') + 'dl=1'), '_blank'); },
     isdImgs(id) {
       const d = (typeof DATA !== 'undefined' ? DATA : []).find(x => x.id == id) || {};
       setTimeout(() => setIsdImgs(id, (d.isdImg || []).map(n => ({ n, t: n.split('__').pop(), src: B + '/isdimg/' + encodeURIComponent(n) + q() }))), 0);
     },
     isdImgFull(n) { showIsdImg(B + '/isdimg/' + encodeURIComponent(n) + q(), n.split('__').pop()); },
-    async saveUpdate(id, date, note, status, imagesJson) {
+    async saveUpdate(id, date, note, status, imagesJson, sn) {
       try {
         const files = JSON.parse(imagesJson || '[]').map(n => PICKS[n]).filter(Boolean).map(p => ({ data: p.data, doc: p.doc, label: p.label }));
-        const j = await api('/api/update/save', { id, date, note, status, files });
+        const j = await api('/api/update/save', { id, date, note, status, files, sn });
         if (j.err) return onSaveErr(j.err);
         JSON.parse(imagesJson || '[]').forEach(n => delete PICKS[n]);
         setAll(j); onSaved(id, j.ups, j.data);
@@ -150,8 +171,8 @@
       try { const j = await api('/api/update/delete', { id, key }); if (j.err) return onSaveErr(j.err); setAll(j); onSaved(id, j.ups, j.data, j.msg); }
       catch (e) { onSaveErr(e.message); }
     },
-    async editUpdate(id, key, date, note, status) {
-      try { const j = await api('/api/update/edit', { id, key, date, note, status }); if (j.err) return onSaveErr(j.err); setAll(j); onSaved(id, j.ups, j.data, j.msg); }
+    async editUpdate(id, key, date, note, status, sn) {
+      try { const j = await api('/api/update/edit', { id, key, date, note, status, sn }); if (j.err) return onSaveErr(j.err); setAll(j); onSaved(id, j.ups, j.data, j.msg); }
       catch (e) { onSaveErr(e.message); }
     },
     async requestClose(id, note) {

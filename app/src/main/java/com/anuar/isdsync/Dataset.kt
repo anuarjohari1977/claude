@@ -56,7 +56,7 @@ object Dataset {
         val pend = arr(tickets, "cur_pending"); val over = arr(tickets, "cur_overdue")
         val df = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US)
         val out = mutableListOf(listOf("ID", "Senarai", "Status Kerja", "Negeri", "Sekolah", "Daerah", "Isu", "Subjek", "Pemohon",
-            "Due By", "Status ISD", "Bil Update", "Tarikh Update Terakhir", "Nota Terakhir", "Dikemas kini oleh", "Kali Pertama Dilihat", "Kali Terakhir Dilihat"))
+            "Due By", "Status ISD", "Bil Update", "Tarikh Update Terakhir", "Nota Terakhir", "Dikemas kini oleh", "Kali Pertama Dilihat", "Kali Terakhir Dilihat", "No. Siri Notebook"))
         val keys = recs.keys().asSequence().filter { idRx.matches(it) }.sorted().toList()
         for (id in keys) {
             val r = recs.getJSONObject(id); val c = r.optJSONObject("cols")
@@ -69,7 +69,8 @@ object Dataset {
                 col(c, "SUBJECT"), col(c, "REQUESTER"), col(c, "DUE"), col(c, "STATUS"),
                 ups.length().toString(), lastUp?.optString("date") ?: "", lastUp?.optString("note") ?: "", lastUp?.optString("n") ?: "",
                 if (r.has("first")) df.format(Date(r.optLong("first"))) else "",
-                if (r.has("last")) df.format(Date(r.optLong("last"))) else "")
+                if (r.has("last")) df.format(Date(r.optLong("last"))) else "",
+                (ups.length() - 1 downTo 0).map { ups.getJSONObject(it).optString("sn") }.firstOrNull { it.isNotBlank() } ?: "")
         }
         return csv(out)
     }
@@ -87,11 +88,11 @@ object Dataset {
                 rows += u.optLong("saved") to listOf(u.optString("date"), df.format(Date(u.optLong("saved"))), id,
                     u.optString("status").ifBlank { "OPEN" }, u.optString("n"), u.optString("u"),
                     r.optString("negeri"), r.optString("sekolah"), r.optString("daerah"),
-                    col(c, "SUBJECT"), col(c, "STATUS"), u.optString("note"),
+                    col(c, "SUBJECT"), col(c, "STATUS"), u.optString("note"), u.optString("sn"),
                     (0 until imgs.length()).joinToString("; ") { imgs.getString(it) })
             }
         }
-        val head = listOf("Tarikh", "Disimpan", "ID", "Status Kerja", "Oleh", "No. Telefon", "Negeri", "Sekolah", "Daerah", "Subjek", "Status ISD", "Nota", "Gambar")
+        val head = listOf("Tarikh", "Disimpan", "ID", "Status Kerja", "Oleh", "No. Telefon", "Negeri", "Sekolah", "Daerah", "Subjek", "Status ISD", "Nota", "No. Siri Notebook", "Gambar")
         return csv(listOf(head) + rows.sortedBy { it.first }.map { it.second })
     }
 
