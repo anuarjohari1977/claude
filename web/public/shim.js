@@ -22,6 +22,13 @@
     if (j.relogin) { try { localStorage.removeItem('isd_t'); } catch (e) {} location.href = B + '/login'; throw new Error('Sesi tamat'); }
     return j;
   }
+  let PDFJS = null;
+  const pdfLib = () => PDFJS || (PDFJS = new Promise((ok, no) => {
+    const V = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+    const sc = document.createElement('script'); sc.src = V + 'pdf.min.js';
+    sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = V + 'pdf.worker.min.js'; ok(window.pdfjsLib); };
+    sc.onerror = () => { PDFJS = null; no(new Error('pdf.js')); }; document.head.appendChild(sc);
+  }));
   const fileUrl = n => B + '/file/' + encodeURIComponent(n) + q();
   const isImg = n => /\.(jpe?g|png|webp|gif)$/i.test(n || '');
 
@@ -104,6 +111,25 @@
     loadThumbs(namesJson) {
       const m = {}; for (const n of JSON.parse(namesJson || '[]')) if (isImg(n)) m[n] = fileUrl(n);
       setTimeout(() => setThumbs(m), 0);
+    },
+    async pdfPreview(namesJson) {
+      const names = JSON.parse(namesJson || '[]'), m = {};
+      for (const n of names) if (isImg(n)) m[n] = { pages: [fileUrl(n)], total: 1 };
+      setTimeout(() => setPdfPrev(m), 0);
+      for (const n of names.filter(x => /\.pdf$/i.test(x))) {
+        try {
+          const lib = await pdfLib();
+          const buf = await (await fetch(fileUrl(n), { credentials: 'same-origin' })).arrayBuffer();
+          const doc = await lib.getDocument({ data: buf }).promise, pages = [];
+          for (let i = 1; i <= Math.min(20, doc.numPages); i++) {
+            const pg = await doc.getPage(i), v0 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: 1000 / v0.width });
+            const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+            const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+            await pg.render({ canvasContext: cx, viewport: vp }).promise; pages.push(cv.toDataURL('image/jpeg', .75));
+          }
+          setPdfPrev({ [n]: { pages, total: doc.numPages } });
+        } catch (e) { setPdfPrev({ [n]: { frame: fileUrl(n) } }); }
+      }
     },
     viewImage(n) { window.open(fileUrl(n) + (isImg(n) ? '' : (TOK ? '&' : '?') + 'dl=1'), '_blank'); },
     isdImgs(id) {

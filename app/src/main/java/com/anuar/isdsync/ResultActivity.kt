@@ -365,6 +365,43 @@ class ResultActivity : AppCompatActivity() {
         }
         @JavascriptInterface fun discard(name: String) { File(dir, name).takeIf { it.name.startsWith("IMG_") || it.name.startsWith("DOC_") }?.delete() }
         @JavascriptInterface fun getUpdates(id: String): String = updatesJson(id).toString()
+        /** Pratonton lampiran: gambar (1 paparan besar) & PDF (hingga 20 muka surat) sebagai JPEG. */
+        @JavascriptInterface fun pdfPreview(namesJson: String) {
+            Thread {
+                val names = try { JSONArray(namesJson) } catch (_: Exception) { JSONArray() }
+                val out = JSONObject()
+                for (i in 0 until names.length()) {
+                    val n = names.getString(i); val f = imageFile(n) ?: continue
+                    val arr = JSONArray()
+                    if (!n.lowercase(Locale.US).endsWith(".pdf")) {
+                        try {
+                            val b = decodeScaled({ f.inputStream() }, 1100)
+                            if (b != null) { val o = ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.JPEG, 75, o)
+                                out.put(n, JSONObject().put("pages", JSONArray().put("data:image/jpeg;base64," + Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP))).put("total", 1)) }
+                        } catch (_: Exception) {}
+                        continue
+                    }
+                    try {
+                        android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                            android.graphics.pdf.PdfRenderer(pfd).use { r ->
+                                for (pg in 0 until minOf(20, r.pageCount)) {
+                                    r.openPage(pg).use { page ->
+                                        val w = 1000; val h = (w.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
+                                        val bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                                        bm.eraseColor(android.graphics.Color.WHITE)
+                                        page.render(bm, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                        val o = ByteArrayOutputStream(); bm.compress(Bitmap.CompressFormat.JPEG, 70, o); bm.recycle()
+                                        arr.put("data:image/jpeg;base64," + Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP))
+                                    }
+                                }
+                                out.put(n, JSONObject().put("pages", arr).put("total", r.pageCount))
+                            }
+                        }
+                    } catch (e: Exception) { out.put(n, JSONObject().put("err", "Tidak dapat papar PDF")) }
+                }
+                js("setPdfPrev(${safe(out)})")
+            }.start()
+        }
         @JavascriptInterface fun loadThumbs(namesJson: String) {
             Thread {
                 val names = try { JSONArray(namesJson) } catch (_: Exception) { JSONArray() }
