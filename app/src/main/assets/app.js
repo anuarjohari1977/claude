@@ -388,7 +388,7 @@ function vTugasan() {
   const la = p.ai?.susunatur;
   if (la?.text) h += `<details class="card" ${p.tasks.length ? '' : 'open'}><summary style="cursor:pointer"><b>📄 Dokumen susun atur & keterangan</b> <span class="mut">· Claude · ${new Date(la.at).toLocaleString('ms-MY')}</span></summary>
       <div class="out" style="margin-top:8px;max-height:60vh;overflow:auto">${md(la.text.replace(/```json[\s\S]*?(```|$)/g, ''))}</div>
-      <div class="row wrap" style="margin-top:6px">${la.plan ? `<button class="btn sm pri" onclick="layoutPreview()">⤵ Terapkan ke tugasan</button>` : ''}<button class="btn sm" onclick="aiPdfOut('susunatur','open')">PDF</button><button class="btn sm" onclick="aiPdfOut('susunatur','share')">Kongsi PDF</button><button class="btn sm" onclick="openLayoutAI()">⟳ Analisa semula</button></div></details>`;
+      <div class="row wrap" style="margin-top:6px">${la.plan ? `<button class="btn sm pri" onclick="layoutPreview()">⤵ Terapkan ke tugasan</button>` : ''}<button class="btn sm" onclick="aiPdfOut('susunatur','open')">PDF</button><button class="btn sm" onclick="aiPdfOut('susunatur','share')">Kongsi PDF</button><button class="btn sm" onclick="openLayoutAI()">⟳ Analisa semula</button>${p.layUndo ? `<button class="btn sm" onclick="layoutUndo()">↶ Undo penerapan</button>` : ''}<button class="btn sm red" onclick="delAIReport('susunatur')">🗑 Padam</button></div></details>`;
   if (!p.tasks.length) h += `<div class="empty">Tiada tugasan lagi.</div>`;
   phases(p).forEach(f => {
     const list = p.tasks.filter(t => (t.phase || 'Umum') === f);
@@ -403,9 +403,11 @@ function vTugasan() {
         <div class="meta"><span>📅 ${fmtD(t.start)} → ${fmtD(t.end)}</span><span>⏱ ${calDays(t.start, t.end)} hari · ${workDays(t.start, t.end)} hari kerja · ${taskHours(t)} jam</span>
         ${t.pic ? `<span>👤 ${esc(t.pic)}</span>` : ''}<span class="chip ${t.priority}">${t.priority}</span>
         ${(t.deps || []).length ? `<span>🔗 ${t.deps.map(d => esc(p.tasks.find(x => x.id === d)?.title || '?')).join(', ')}</span>` : ''}</div>
+        ${t.ai?.text ? `<details class="jk" onclick="event.stopPropagation()"><summary>✦ Jalan kerja${t.ai.src === 'susunatur' ? ' · daripada analisa dokumen' : ''}</summary><div class="out">${md(t.ai.text.replace(/```json[\s\S]*?(```|$)/g, ''))}</div>
+          <div class="row wrap" style="margin-top:6px"><button class="btn sm" onclick="jkPdf('${t.id}')">PDF jalan kerja</button><button class="btn sm red" onclick="delJK('${t.id}')">🗑 Padam jalan kerja</button></div></details>` : ''}
         <div class="bar"><div style="width:${prog}%"></div></div>
         <div class="row" style="margin-top:6px" onclick="event.stopPropagation()"><span class="mut sp">${prog}%</span>
-          <button class="btn sm" onclick="dupTask('${t.id}')" title="Duplicate">⧉</button><button class="btn sm" onclick="moveTask('${t.id}',-1)">▲</button><button class="btn sm" onclick="moveTask('${t.id}',1)">▼</button></div></div>`;
+          <button class="btn sm red" onclick="delTask('${t.id}')" title="Padam">🗑</button><button class="btn sm" onclick="dupTask('${t.id}')" title="Duplicate">⧉</button><button class="btn sm" onclick="moveTask('${t.id}',-1)">▲</button><button class="btn sm" onclick="moveTask('${t.id}',1)">▼</button></div></div>`;
     });
   });
   if (p.tasks.length) h += `<button class="btn full" onclick="sortTasks()">Susun ikut tarikh mula</button>`;
@@ -597,6 +599,24 @@ window.taskAIPdf = () => {
   deliverPdf(async () => { const doc = await newPdf('portrait'), o = Writer(doc); o.heading(`Jalan Kerja — ${title}`, 1); o.text(`Projek: **${p.name}** · ${projType(p)} · Disediakan oleh: ${p.owner || 'KHAIRUL ANUAR JOHARI'} · ${new Date(a.at).toLocaleDateString('ms-MY')}`, { size: 9, color: C.mut, gap: 4 }); mdToPdf(o, a.text.replace(/```json[\s\S]*?(```|$)/g, '')); o.footer(`${p.name} — Jalan kerja: ${title}`, p.owner); return doc; }, `${safeName(p.name)}_${safeName(title)}_jalan_kerja.pdf`, 'open');
 };
 
+window.delJK = async id => {
+  const p = P(), t = p.tasks.find(x => x.id === id); if (!t?.ai) return;
+  if (!(await confirmBox({ danger: true, title: 'Padam jalan kerja?', ok: 'Ya, padam', msg: `<b style="color:var(--tx)">${esc(t.title)}</b>\n\nJalan kerja Claude bagi tugasan ini dipadam. Tugasan kekal.` }))) return;
+  delete t.ai; save(); render(); toast('Jalan kerja dipadam');
+};
+window.jkPdf = id => {
+  const p = P(), t = p.tasks.find(x => x.id === id); if (!t?.ai) return;
+  deliverPdf(async () => { const doc = await newPdf('portrait'), o = Writer(doc); o.heading(`Jalan Kerja — ${t.title}`, 1);
+    o.text(`Projek: **${p.name}** · Fasa: ${t.phase || '-'} · PIC: ${t.pic || '-'} · ${fmtD(t.start)} → ${fmtD(t.end)} (${workDays(t.start, t.end)} hari kerja) · Disediakan oleh: ${p.owner || 'KHAIRUL ANUAR JOHARI'}`, { size: 9, color: C.mut, gap: 4 });
+    if (t.desc) o.text(t.desc, { size: 9.5, gap: 3 }); mdToPdf(o, t.ai.text.replace(/```json[\s\S]*?(```|$)/g, '')); o.footer(`${p.name} — Jalan kerja: ${t.title}`, p.owner); return doc; }, `${safeName(p.name)}_${safeName(t.title)}_jalan_kerja.pdf`, 'open');
+};
+/* Padam laporan / dokumen Claude dengan pengesahan */
+window.delAIReport = async k => {
+  const p = P(); if (!p?.ai?.[k]) return;
+  if (!(await confirmBox({ danger: true, title: 'Padam laporan?', ok: 'Ya, padam', msg: `<b style="color:var(--tx)">${esc(AI_ACTIONS[k]?.t || k)}</b>\n${esc(p.name)} · ${new Date(p.ai[k].at).toLocaleString('ms-MY')}\n\nLaporan Claude ini dipadam daripada app dan CSV Box. Tugasan tidak terjejas.` }))) return;
+  delete p.ai[k]; save(); render(); toast('Laporan dipadam');
+};
+
 /* ================= ANGGARAN DURASI PLAN (Claude) ================= */
 window.durationAI = async () => {
   const p = P(); if (!p) return;
@@ -612,7 +632,7 @@ function durSummary(p) {
     <div class="kpis" style="margin-top:6px"><div class="kpi"><b>${s.workdays ?? '-'}</b><span>Hari kerja</span></div><div class="kpi"><b>${s.calendar_days ?? '-'}</b><span>Hari kalendar${s.weeks ? ' · ' + s.weeks + ' minggu' : ''}</span></div></div>
     <div style="margin-top:6px;font-size:13px">Siap paling mungkin: <b style="color:${late ? 'var(--red)' : 'var(--grn)'}">${fmtD(okDate(s.end_likely))}</b>${p.end ? ` <span class="mut">(sasaran ${fmtD(p.end)})</span>` : ''}</div>
     <div class="mut" style="font-size:12px">Optimistik ${fmtD(okDate(s.end_optimistic))} · Pesimistik ${fmtD(okDate(s.end_pessimistic))}${s.buffer_days ? ` · buffer ${s.buffer_days} hari` : ''}${s.confidence ? ` · keyakinan ${esc(s.confidence)}` : ''}</div>
-    <div class="row wrap" style="margin-top:8px">${d.plan.tasks?.length ? `<button class="btn sm pri" onclick="durPreview()">⤵ Terapkan durasi</button>` : ''}<button class="btn sm" onclick="go('ai');setTimeout(()=>document.getElementById('out_durasi')?.scrollIntoView(),120)">Lihat laporan</button><button class="btn sm" onclick="aiPdfOut('durasi','open')">PDF</button></div></div>`;
+    <div class="row wrap" style="margin-top:8px">${d.plan.tasks?.length ? `<button class="btn sm pri" onclick="durPreview()">⤵ Terapkan durasi</button>` : ''}<button class="btn sm" onclick="go('ai');setTimeout(()=>document.getElementById('out_durasi')?.scrollIntoView(),120)">Lihat laporan</button><button class="btn sm" onclick="aiPdfOut('durasi','open')">PDF</button><button class="btn sm red" onclick="delAIReport('durasi')">🗑 Padam</button></div></div>`;
 }
 // anjak tugasan supaya mula selepas kebergantungan tamat (kekalkan hari kerja)
 function rescheduleDeps(p) {
@@ -663,7 +683,7 @@ window.openLayoutAI = async () => {
   const p = P(); if (!p) return;
   const docs = (await docsOf(p.id)).filter(d => !d.taskId), sel = new Set(LAY.sel || docs.filter(d => d.layout).map(d => d.id));
   openModal(`<h2>📄 Lengkapkan susun atur dengan Claude</h2>
-    <div class="mut" style="font-size:12px">Upload PDF (SOW, HLD/LLD, BoQ, kontrak, jadual vendor). Claude menganalisa dan melengkapkan butiran <b>Susun atur & keterangan</b>: keterangan & jalan kerja setiap tugasan, fasa, PIC, tarikh, durasi, jam, keutamaan, kebergantungan — serta menambah tugasan yang diperlukan. Bang semak dahulu sebelum diterapkan.</div>
+    <div class="mut" style="font-size:12px">Upload PDF (SOW, HLD/LLD, BoQ, kontrak, jadual vendor). Claude menganalisa dan melengkapkan butiran <b>Susun atur & keterangan</b>: keterangan & jalan kerja setiap tugasan, fasa, PIC, tarikh, durasi, jam, keutamaan, kebergantungan — serta menambah tugasan yang diperlukan. Hasilnya dimasukkan terus sebagai <b>jalan kerja</b> setiap tugasan (boleh Undo).</div>
     <div class="aibox"><h3>Dokumen untuk dianalisa</h3><div id="lay_docs"></div>
       <button class="btn full" onclick="layoutAddDocs()">📎 Upload PDF / dokumen</button></div>
     <label>Arahan tambahan (pilihan)</label><textarea id="lay_note" style="min-height:60px" placeholder="cth: Ikut skop dalam SOW sahaja, PIC vendor ikut BoQ, mula 2 Feb 2027, siap sebelum 20 Feb">${esc(p.layNote || '')}</textarea>
@@ -698,7 +718,9 @@ function layoutOut(text, live) {
   const el = $('#lay_out'); if (!el) return;
   const a = P().ai.susunatur;
   el.innerHTML = `<div class="out" id="lay_text" style="margin-top:10px;max-height:55vh;overflow:auto">${md(String(text).replace(/```json[\s\S]*?(```|$)/g, ''))}${live ? ' <span class="spin"></span>' : ''}</div>`
-    + (!live && a?.plan ? `<button class="btn pri full" onclick="layoutPreview()">⤵ Semak & terapkan ke Susun atur (${a.plan.length} tugasan)</button>` : '');
+    + (!live && a?.plan ? (a.applied ? `<div class="issue ok" style="margin-top:8px">✔ Jalan kerja telah dimasukkan terus ke ${a.plan.length} tugasan dalam Susun atur & keterangan.</div>
+        <div class="grid2"><button class="btn pri" onclick="closeModal();go('tugasan')">Lihat tugasan</button><button class="btn" onclick="layoutUndo().then(()=>closeModal())">↶ Undo</button></div>`
+      : `<button class="btn pri full" onclick="layoutPreview()">⤵ Semak & terapkan ke Susun atur (${a.plan.length} tugasan)</button>`) : '');
 }
 const LAYOUT_PROMPT = (p, note) => `TUGASAN: Analisa SEMUA dokumen yang dilampirkan (terutamanya PDF) dan LENGKAPKAN "SUSUN ATUR & KETERANGAN" projek ${projType(p)} "${p.name}" supaya menjadi dokumen perancangan yang lengkap.
 
@@ -722,7 +744,8 @@ Keluarkan dalam Markdown:
 Rujuk nama dokumen apabila menggunakan maklumatnya.
 
 AKHIRI dengan satu blok \`\`\`json (tiada komen) — senarai PENUH tugasan (sedia ada + baharu) ikut urutan:
-{"tasks":[{"ref":"","phase":"","title":"","desc":"","pic":"","start":"YYYY-MM-DD","end":"YYYY-MM-DD","hours":0,"priority":"Tinggi|Sederhana|Rendah","deps":["ref"]}]}`;
+{"tasks":[{"ref":"","phase":"","title":"","desc":"ringkasan 1-2 ayat","pic":"","start":"YYYY-MM-DD","end":"YYYY-MM-DD","hours":0,"priority":"Tinggi|Sederhana|Rendah","deps":["ref"],"objective":"","steps":["langkah kerja terperinci 1","langkah 2"],"verify":["semakan/ujian"],"deliverable":"","done":"kriteria siap","refs":"nama dokumen rujukan"}]}
+"steps" WAJIB lengkap untuk setiap tugasan — ia akan dimasukkan terus sebagai JALAN KERJA dalam app.`;
 window.layoutAI = async () => {
   const p = P(); if (!p || LAY.busy) return;
   if (!S.settings.apiKey) { closeModal(); openSettings(); return toast('Masukkan Claude API key dahulu'); }
@@ -739,7 +762,10 @@ window.layoutAI = async () => {
     const text = await claudeStream({ system: SYS(p), content, maxTokens: 16000, onText: tx => { const el = $('#lay_text'); if (el) el.innerHTML = md(tx.replace(/```json[\s\S]*?(```|$)/g, '')) + ' <span class="spin"></span>'; } });
     const j = parseJsonBlock(text) || (() => { const a = text.indexOf('{"tasks"'); try { return a >= 0 ? JSON.parse(text.slice(a, text.lastIndexOf('}') + 1)) : null; } catch (e) { return null; } })();
     p.ai.susunatur = { text, at: Date.now(), plan: Array.isArray(j?.tasks) && j.tasks.length ? j.tasks : null };
-    save(); toast(p.ai.susunatur.plan ? 'Analisa siap — semak & terapkan' : 'Analisa siap (tiada JSON tugasan — rujuk dokumen)');
+    if (p.ai.susunatur.plan) {
+      const r = applyLayout(p, p.ai.susunatur.plan);
+      save(); toast(`Jalan kerja dimasukkan terus: ${r.jk} tugasan (${r.upd} dikemas kini, ${r.add} baharu)`);
+    } else { save(); toast('Analisa siap (tiada JSON tugasan — rujuk dokumen)'); }
   } catch (e) { p.ai.susunatur = { text: `**Ralat:** ${e.message}\n\nSemak API key, model dan sambungan internet.`, at: Date.now() }; save(); }
   finally { LAY.busy = false; if (btn) { btn.disabled = false; btn.innerHTML = '✦ Analisa semula'; } layoutOut(p.ai.susunatur.text); render(); }
 };
@@ -767,16 +793,32 @@ window.layoutPreview = () => {
     <label style="display:flex;gap:8px;color:var(--tx)"><input type="checkbox" id="lay_order" style="width:auto" checked>Susun semula tugasan ikut urutan Claude</label>
     <div class="grid2" style="margin-top:12px"><button class="btn" onclick="closeModal()">Batal</button><button class="btn pri" onclick="layoutApply()">Terapkan</button></div>`);
 };
-window.layoutApply = () => {
-  const p = P(), plan = p.ai?.susunatur?.plan; if (!plan) return;
-  const pick = new Set([...document.querySelectorAll('.lay_ck:checked')].map(c => +c.dataset.i));
-  const repDesc = $('#lay_desc').checked, reorder = $('#lay_order').checked;
+function jkFromPlan(x, md) {
+  const L = [], arr = v => Array.isArray(v) ? v.filter(Boolean).map(String) : (v ? String(v).split(/\n+/).filter(Boolean) : []);
+  const steps = arr(x.steps), ver = arr(x.verify);
+  if (x.objective) L.push(`**Objektif:** ${x.objective}`);
+  if (steps.length) L.push('**Langkah kerja:**\n' + steps.map((s, i) => `${i + 1}. ${s.replace(/^\d+[.)]\s*/, '')}`).join('\n'));
+  if (ver.length) L.push('**Pengesahan / ujian:**\n' + ver.map(v => `- ${v.replace(/^[-•]\s*/, '')}`).join('\n'));
+  if (x.deliverable) L.push(`**Deliverable:** ${x.deliverable}`);
+  if (x.done) L.push(`**Kriteria siap:** ${x.done}`);
+  if (x.refs) L.push(`*Rujukan: ${x.refs}*`);
+  if (!steps.length && md) { // sandaran: ambil bahagian ### dari dokumen Markdown
+    const title = String(x.title || '').toLowerCase().slice(0, 25), parts = md.split(/\n(?=###\s)/);
+    const sec = parts.find(sc => /^###\s/.test(sc) && title && sc.split('\n')[0].toLowerCase().includes(title));
+    if (sec) L.push(sec.replace(/^###[^\n]*\n/, '').replace(/\n##\s[\s\S]*$/, '').trim());
+  }
+  if (!L.length && x.desc && String(x.desc).trim().split(/\n/).length > 1) L.push('**Langkah kerja:**\n' + String(x.desc).trim());
+  return L.join('\n\n');
+}
+function applyLayout(p, plan, { pick = null, repDesc = true, reorder = true } = {}) {
+  const md = p.ai?.susunatur?.text?.replace(/```json[\s\S]*?(```|$)/g, '') || '';
+  p.layUndo = { tasks: JSON.parse(JSON.stringify(p.tasks)), at: Date.now() };
   const byId = Object.fromEntries(p.tasks.map(t => [t.id, t])), refMap = {};
   plan.forEach(x => { refMap[x.ref] = byId[x.ref] ? x.ref : null; });
-  let upd = 0, add = 0; const order = [];
+  let upd = 0, add = 0, jk = 0; const order = [];
   plan.forEach((x, i) => {
     let t = byId[x.ref];
-    if (!pick.has(i)) { if (t) order.push(t); return; }
+    if (pick && !pick.has(i)) { if (t) order.push(t); return; }
     const pr = ['Tinggi', 'Sederhana', 'Rendah'].includes(x.priority) ? x.priority : null;
     if (t) {
       if (x.title) t.title = String(x.title); if (x.desc && (repDesc || !t.desc)) t.desc = String(x.desc);
@@ -784,16 +826,30 @@ window.layoutApply = () => {
       if (t.status === 'Belum' || !t.start) { if (okDate(x.start)) t.start = x.start; if (okDate(x.end)) t.end = x.end; }
       else if (!t.end && okDate(x.end)) t.end = x.end;
       if (x.hours) t.hours = Number(x.hours) || t.hours; if (pr) t.priority = pr;
-      t.layRef = x.ref; upd++;
+      upd++;
     } else {
       t = { id: uid(), title: String(x.title || 'Tugasan'), desc: String(x.desc || ''), phase: String(x.phase || ''), pic: String(x.pic || ''), start: okDate(x.start), end: okDate(x.end), hours: Number(x.hours) || '', progress: 0, status: 'Belum', priority: pr || 'Sederhana', deps: [] };
       p.tasks.push(t); refMap[x.ref] = t.id; add++;
     }
-    t._deps = x.deps; order.push(t);
+    const text = jkFromPlan(x, md);
+    if (text) { t.ai = { text, at: Date.now(), src: 'susunatur' }; jk++; if (!t.desc) t.desc = String(x.desc || (Array.isArray(x.steps) ? x.steps.slice(0, 6).map((s, k) => `${k + 1}. ${s}`).join('\n') : '')); }
+    t.layRef = x.ref; t._deps = x.deps; order.push(t);
   });
-  p.tasks.forEach(t => { if (t._deps) { const d = t._deps.map(r => refMap[r] || (byId[r] ? r : null)).filter(id => id && id !== t.id); if (d.length || t._deps.length === 0) t.deps = d; delete t._deps; } });
+  p.tasks.forEach(t => { if (t._deps) { const d = (t._deps || []).map(r => refMap[r] || (byId[r] ? r : null)).filter(id => id && id !== t.id); if (d.length || !t._deps.length) t.deps = d; delete t._deps; } });
   if (reorder) { const rest = p.tasks.filter(t => !order.includes(t)); p.tasks = order.concat(rest); }
-  save(); closeModal(); go('tugasan'); toast(`Susun atur dikemas kini: ${upd} tugasan dikemas kini, ${add} ditambah`);
+  p.ai.susunatur.applied = Date.now();
+  return { upd, add, jk };
+}
+window.layoutApply = () => {
+  const p = P(), plan = p.ai?.susunatur?.plan; if (!plan) return;
+  const pick = new Set([...document.querySelectorAll('.lay_ck:checked')].map(c => +c.dataset.i));
+  const r = applyLayout(p, plan, { pick, repDesc: $('#lay_desc').checked, reorder: $('#lay_order').checked });
+  save(); closeModal(); go('tugasan'); toast(`Susun atur dikemas kini: ${r.upd} dikemas kini, ${r.add} ditambah, ${r.jk} jalan kerja dimasukkan`);
+};
+window.layoutUndo = async () => {
+  const p = P(); if (!p?.layUndo) return;
+  if (!(await confirmBox({ title: 'Batalkan penerapan Claude?', ok: 'Ya, pulihkan', msg: `Tugasan dipulihkan kepada keadaan sebelum jalan kerja Claude dimasukkan (${new Date(p.layUndo.at).toLocaleString('ms-MY')}).` }))) return;
+  p.tasks = p.layUndo.tasks; delete p.layUndo; if (p.ai?.susunatur) delete p.ai.susunatur.applied; save(); render(); toast('Tugasan dipulihkan');
 };
 
 /* ================= VIEW: TIMEPLAN (Gantt + time vs date) ================= */
@@ -955,7 +1011,7 @@ function outputsHtml(p) {
       ${k === 'struktur' && p.ai[k].plan ? `<button class="btn sm pri" onclick="importPlan()">Import ke tugasan</button>` : ''}${k === 'susunatur' && p.ai[k].plan ? `<button class="btn sm pri" onclick="layoutPreview()">⤵ Terapkan ke tugasan</button>` : ''}${k === 'durasi' && p.ai[k].plan?.tasks?.length ? `<button class="btn sm pri" onclick="durPreview()">⤵ Terapkan durasi</button>` : ''}
       <button class="btn sm pri" onclick="aiPdfOut('${k}','open')">PDF</button><button class="btn sm" onclick="aiPdfOut('${k}','share')">Kongsi PDF</button>
       <button class="btn sm" onclick="exportOut('${k}','doc')">Word</button><button class="btn sm" onclick="exportOut('${k}','md')">MD</button>
-      <button class="btn sm" onclick="copyOut('${k}')">Salin</button><button class="btn sm gold" onclick="regenAI('${k}')" ${busy ? 'disabled' : ''}>⟳ Jana semula</button><button class="btn sm red" onclick="if(confirm('Padam laporan ini?')){delete P().ai['${k}'];save();render()}">✕</button></div>`).join('');
+      <button class="btn sm" onclick="copyOut('${k}')">Salin</button><button class="btn sm gold" onclick="regenAI('${k}')" ${busy ? 'disabled' : ''}>⟳ Jana semula</button><button class="btn sm red" onclick="delAIReport('${k}')">🗑 Padam</button></div>`).join('');
 }
 
 /* ---- muat naik dokumen ---- */
@@ -1017,7 +1073,7 @@ async function xlsxText(buf) {
   }
   return out;
 }
-window.removeDoc = async id => { if (confirm('Buang dokumen ini?')) { await delDoc(id); P().updatedAt = Date.now(); save(false); schedulePush(); render(); } };
+window.removeDoc = async id => { const d = (await docsOf(P().id)).find(x => x.id === id); if (await confirmBox({ danger: true, title: 'Padam dokumen?', ok: 'Ya, padam', msg: `<b style="color:var(--tx)">${esc(d?.name || '')}</b>\n\nDokumen dibuang daripada app. Fail asal di Box tidak dipadam.` })) { await delDoc(id); P().updatedAt = Date.now(); save(false); schedulePush(); render(); } };
 
 /* ---- panggilan Claude API (streaming) ---- */
 function projectContext(p) {
@@ -1206,7 +1262,7 @@ window.regenAI = async kind => {
   if (kind === 'susunatur') return openLayoutAI();
   const p = P(); if (!p || busy) return;
   if (!S.settings.apiKey) { openSettings(); return toast('Masukkan Claude API key dahulu'); }
-  if (p.ai?.[kind] && !confirm(`Padam laporan "${AI_ACTIONS[kind].t}" lama dan jana laporan baharu dari mula?`)) return;
+  if (p.ai?.[kind] && !(await confirmBox({ danger: true, icon: '⟳', title: 'Jana semula?', ok: 'Padam & jana semula', msg: `Laporan "${esc(AI_ACTIONS[kind].t)}" lama dipadam dan laporan baharu dijana dari mula.` }))) return;
   delete p.ai[kind]; save(); render();
   await runAI(kind);
 };
@@ -1214,7 +1270,7 @@ window.regenAll = async () => {
   const p = P(); if (!p || busy) return;
   if (!S.settings.apiKey) { openSettings(); return toast('Masukkan Claude API key dahulu'); }
   const list = ['analisis', 'cadangan', 'dokumen'];
-  if (!confirm('Padam SEMUA laporan AI lama (Analisis, Cadangan, Dokumen planning) dan jana semula dari mula?\n\nIni mengambil beberapa minit.')) return;
+  if (!(await confirmBox({ danger: true, icon: '⟳', title: 'Jana semula semua?', ok: 'Padam & jana semula', msg: 'Semua laporan AI lama (Analisis, Cadangan, Dokumen planning) dipadam dan dijana semula dari mula.\n\nIni mengambil beberapa minit.' }))) return;
   list.forEach(k => delete p.ai[k]); save(); render();
   for (const [i, k] of list.entries()) {
     toast(`Menjana ${i + 1}/${list.length}: ${AI_ACTIONS[k].t}…`);

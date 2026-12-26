@@ -121,3 +121,11 @@ table.dt th{color:var(--mut);font-weight:600}
 .ybox{display:flex;gap:8px;border:2px solid var(--gold);border-radius:12px;padding:6px;background:#2a2410}
 .aibox{border:2px solid var(--gold);background:#1c1a10;border-radius:12px;padding:12px;margin-top:10px}
 .aibox h3{margin:0 0 8px;color:var(--gold)}
+
+/* elak menu salin/kongsi bila kad ditekan lama */
+.task,.pcard,.tl-row,.card summary,nav.bottom,.boxhead,.btn{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+
+.jk{margin-top:8px;border:1px solid #3d3566;border-radius:10px;background:#141530}
+.jk summary{padding:8px 10px;color:var(--pur);font-weight:700;font-size:13px;cursor:pointer}
+.jk .out{margin:0 8px 8px;font-size:13px;max-height:50vh;overflow:auto}
+.jk .row{padding:0 8px 8px}
