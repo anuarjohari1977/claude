@@ -129,3 +129,7 @@ table.dt th{color:var(--mut);font-weight:600}
 .jk summary{padding:8px 10px;color:var(--pur);font-weight:700;font-size:13px;cursor:pointer}
 .jk .out{margin:0 8px 8px;font-size:13px;max-height:50vh;overflow:auto}
 .jk .row{padding:0 8px 8px}
+
+.cl{border-color:#6b5a1f;background:linear-gradient(180deg,#1b1a12,#111A2E)}
+.cl-ul{margin:4px 0 4px 18px;padding:0;font-size:13px}
+.cl-ms{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:3px 0;border-bottom:1px dashed var(--line)}

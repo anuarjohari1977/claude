@@ -271,6 +271,9 @@ async function timeplanPdf(p) {
     ['Durasi', `${calDays(sp.start, sp.end)} hari kalendar · ${workDays(sp.start, sp.end)} hari kerja · ${Math.round(a.totH)} jam`, 'Kemajuan', `${a.prog.toFixed(0)}% sebenar / ${a.planned.toFixed(0)}% dirancang · SPI ${a.spi.toFixed(2)} · Skor ${a.score}`],
     ['Objektif', { content: p.objective || '-', colSpan: 3 }]
   ], { columnStyles: { 0: { fontStyle: 'bold', cellWidth: 32, fillColor: C.head }, 2: { fontStyle: 'bold', cellWidth: 32, fillColor: C.head } } });
+  const cl = p.claude?.project, cd = p.claude?.duration;
+  if (cl?.summary) o.text(`**Ringkasan (Claude):** ${cl.summary}`, { size: 9, gap: 2 });
+  if (cd) o.text(`**Anggaran durasi (Claude):** ${cd.workdays ?? '-'} hari kerja · ${cd.calendar_days ?? '-'} hari kalendar · siap paling mungkin ${fmtD(cd.end_likely)} (optimistik ${fmtD(cd.end_optimistic)}, pesimistik ${fmtD(cd.end_pessimistic)})${cd.buffer_days ? ` · buffer ${cd.buffer_days} hari` : ''}${cd.critical_path?.length ? ` · laluan kritikal: ${cd.critical_path.join(' → ')}` : ''}`, { size: 9, gap: 2 });
   const rows = [];
   phases(p).forEach(f => { const ts = p.tasks.filter(t => (t.phase || 'Umum') === f && t.start && t.end); if (ts.length) { rows.push({ phase: f }); ts.forEach(t => rows.push({ t })); } });
   if (rows.length) {
@@ -279,10 +282,11 @@ async function timeplanPdf(p) {
     o.text('Petunjuk: biru = biasa · kuning = keutamaan tinggi · hijau = selesai · merah = lewat · ungu = kebergantungan · bahagian pekat = kemajuan · lajur kelabu = hari cuti mingguan · garis merah = hari ini', { size: 7, color: C.mut });
   }
   o.heading('Jadual Durasi Tugasan', 2);
-  o.table(['No', 'Fasa', 'Tugasan', 'PIC', 'Mula', 'Tamat', 'Hari', 'H.Kerja', 'Jam', 'Kemajuan', 'Status', 'Bergantung pada'],
-    p.tasks.map((t, i) => [i + 1, t.phase || '-', t.title, t.pic || '-', fmtD(t.start), fmtD(t.end), calDays(t.start, t.end), workDays(t.start, t.end), taskHours(t), (t.status === 'Selesai' ? 100 : t.progress || 0) + '%', t.status, (t.deps || []).map(d => p.tasks.findIndex(x => x.id === d) + 1).filter(n => n > 0).join(', ') || '-'])
-      .concat([[{ content: 'Jumlah', colSpan: 4, styles: { fontStyle: 'bold' } }, fmtD(sp.start), fmtD(sp.end), calDays(sp.start, sp.end), workDays(sp.start, sp.end), Math.round(a.totH), a.prog.toFixed(0) + '%', '', '']]),
-    { columnStyles: { 0: { cellWidth: 9 }, 2: { cellWidth: 62 }, 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right' } } });
+  o.table(['No', 'Fasa', 'Tugasan', 'PIC', 'Mula', 'Tamat', 'Hari', 'H.Kerja', 'PERT', 'Jam', 'Kemajuan', 'Status', 'Bergantung pada'],
+    p.tasks.map((t, i) => [i + 1, t.phase || '-', t.title, t.pic || '-', fmtD(t.start), fmtD(t.end), calDays(t.start, t.end), workDays(t.start, t.end), t.pert ? `${Math.round((t.pert.o + 4 * t.pert.m + t.pert.p) / 6)} (${t.pert.o}/${t.pert.m}/${t.pert.p})` : '-', taskHours(t), (t.status === 'Selesai' ? 100 : t.progress || 0) + '%', t.status, (t.deps || []).map(d => p.tasks.findIndex(x => x.id === d) + 1).filter(n => n > 0).join(', ') || '-'])
+      .concat([[{ content: 'Jumlah', colSpan: 4, styles: { fontStyle: 'bold' } }, fmtD(sp.start), fmtD(sp.end), calDays(sp.start, sp.end), workDays(sp.start, sp.end), '', Math.round(a.totH), a.prog.toFixed(0) + '%', '', '']]),
+    { columnStyles: { 0: { cellWidth: 9 }, 2: { cellWidth: 56 }, 6: { halign: 'right' }, 7: { halign: 'right' }, 9: { halign: 'right' } } });
+  if (cl?.milestones?.length) { o.heading('Milestone (Claude)', 2); o.table(['Milestone', 'Tarikh', 'Deliverable'], cl.milestones.map(m => [m.name, fmtD(m.date), m.deliverable || ''])); }
   // jam seminggu
   const wk = {};
   p.tasks.filter(t => t.start && t.end).forEach(t => { const wd = workDays(t.start, t.end) || 1, per = taskHours(t) / wd; for (let d = pd(t.start); d <= pd(t.end); d = addDays(d, 1)) { if (S.settings.weekend.includes(d.getDay())) continue; const k = fd(addDays(d, -((d.getDay() + 6) % 7))); wk[k] = (wk[k] || 0) + per; } });
@@ -292,6 +296,8 @@ async function timeplanPdf(p) {
     o.table(['Minggu bermula', 'Jam dirancang', `Kapasiti 1 orang (${cap} jam)`, 'Status'], Object.keys(wk).sort().map(k => [fmtD(k), Math.round(wk[k]), cap, wk[k] > cap + 0.01 ? 'Melebihi kapasiti' : 'OK']),
       { didParseCell: d => { if (d.section === 'body' && d.column.index === 3 && d.cell.raw !== 'OK') d.cell.styles.textColor = [200, 30, 30]; } });
   }
+  if (cl?.risks?.length) { o.heading('Daftar Risiko (Claude)', 2); o.table(['Risiko', 'Kebarangkalian', 'Impak', 'Mitigasi', 'Pemilik'], cl.risks.map(x => [x.risk, x.prob || '', x.impact || '', x.mitigation || '', x.owner || ''])); }
+  if (cl?.decisions?.length) { o.heading('Keputusan Diperlukan (Claude)', 3); cl.decisions.forEach(d => o.text(d, { size: 9, indent: 6, gap: 0.6, bullet: '•' })); }
   o.heading('Analisis Automatik', 2);
   a.issues.forEach(i => o.text(i.m.replace(/<b>/g, '**').replace(/<\/b>/g, '**').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>'), { size: 9, indent: 6, gap: 0.8, bullet: i.lv === 'hi' ? '!' : '•' }));
   if (a.crit.path.length) o.text(`**Laluan kritikal (${a.crit.len} hari):** ` + a.crit.path.map(t => t.title).join(' → '), { size: 9 });
