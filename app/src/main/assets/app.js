@@ -224,7 +224,7 @@ function vProjek() {
         <div class="kpi"><b>${p.tasks.length}</b><span>Tugasan · ${phases(p).length} fasa</span></div>
         <div class="kpi"><b>${workDays(sp.start, sp.end)}</b><span>Hari kerja</span></div>
         <div class="kpi"><b style="color:${a.overdue.length ? 'var(--red)' : 'var(--grn)'}">${a.overdue.length}</b><span>Lewat</span></div>
-      </div>
+      </div>${durSummary(p) || `<button class="btn gold full" style="margin-top:8px" onclick="durationAI()">⏱ Anggar durasi plan (Claude)</button>`}
       <div class="mut" style="margin-top:10px">Objektif</div><div>${esc(p.objective) || '-'}</div>
       <div class="mut" style="margin-top:8px">Keterangan</div><div style="white-space:pre-wrap">${esc(p.desc) || '-'}</div>
       <div class="grid2" style="margin-top:8px"><div><div class="mut">Sasaran</div>${fmtD(p.start)} → ${fmtD(p.end)}</div><div><div class="mut">Jadual tugasan</div>${fmtD(sp.start)} → ${fmtD(sp.end)}</div></div>
@@ -233,7 +233,7 @@ function vProjek() {
       ${p.dupFrom ? `<div class="mut" style="margin-top:8px">⧉ Diduplicate daripada <b style="color:var(--tx)">${esc(S.projects.find(x => x.id === p.dupFrom.id)?.name || p.dupFrom.name)}</b></div>` : ''}
       <div class="row wrap" style="margin-top:10px"><button class="btn sm" onclick="editProject('${p.id}')">✎ Edit</button>
       <button class="btn sm gold" onclick="dupProject('${p.id}')">⧉ Duplicate</button>
-      <button class="btn sm" onclick="go('analisis')">◔ Analisis</button><button class="btn sm" onclick="go('ai')">✦ AI Cloud</button></div>`;
+      <button class="btn sm" onclick="go('analisis')">◔ Analisis</button><button class="btn sm" onclick="go('ai')">✦ AI Cloud</button><button class="btn sm gold" onclick="durationAI()">⏱ Anggar durasi (Claude)</button></div>`;
   }
   B += `</section>`;
   // ---------- C: senarai tugasan semasa + Gantt ----------
@@ -383,7 +383,8 @@ function phases(p) { const s = []; p.tasks.forEach(t => { const f = t.phase || '
 function vTugasan() {
   const p = P(), ts = fd(today());
   let h = `<div class="row"><h2 class="sp">Susun atur & keterangan</h2><button class="btn pri sm" onclick="editTask()">+ Tugasan</button></div>
-    <div class="ybox" style="margin:10px 0;justify-content:space-between;align-items:center"><div class="sp" style="font-size:13px"><b>📄 Upload PDF → Claude lengkapkan susun atur</b><div class="mut" style="font-size:11px">Keterangan, jalan kerja, tarikh, durasi, PIC & tugasan yang tiada</div></div><button class="btn gold" onclick="openLayoutAI()">📄 Upload & analisa</button></div>`;
+    <div class="ybox" style="margin:10px 0;justify-content:space-between;align-items:center"><div class="sp" style="font-size:13px"><b>📄 Upload PDF → Claude lengkapkan susun atur</b><div class="mut" style="font-size:11px">Keterangan, jalan kerja, tarikh, durasi, PIC & tugasan yang tiada</div></div><button class="btn gold" onclick="openLayoutAI()">📄 Upload & analisa</button></div>
+    <div class="row" style="gap:8px;margin-bottom:8px"><button class="btn gold sp" onclick="durationAI()">⏱ Anggar durasi plan (Claude)</button></div>${durSummary(p)}`;
   const la = p.ai?.susunatur;
   if (la?.text) h += `<details class="card" ${p.tasks.length ? '' : 'open'}><summary style="cursor:pointer"><b>📄 Dokumen susun atur & keterangan</b> <span class="mut">· Claude · ${new Date(la.at).toLocaleString('ms-MY')}</span></summary>
       <div class="out" style="margin-top:8px;max-height:60vh;overflow:auto">${md(la.text.replace(/```json[\s\S]*?(```|$)/g, ''))}</div>
@@ -594,6 +595,66 @@ window.taskAIPdf = () => {
   const p = P(), a = TD?.ai; if (!p || !a) return;
   const title = $('#t_title')?.value.trim() || a.plan?.title || 'Tugasan';
   deliverPdf(async () => { const doc = await newPdf('portrait'), o = Writer(doc); o.heading(`Jalan Kerja — ${title}`, 1); o.text(`Projek: **${p.name}** · ${projType(p)} · Disediakan oleh: ${p.owner || 'KHAIRUL ANUAR JOHARI'} · ${new Date(a.at).toLocaleDateString('ms-MY')}`, { size: 9, color: C.mut, gap: 4 }); mdToPdf(o, a.text.replace(/```json[\s\S]*?(```|$)/g, '')); o.footer(`${p.name} — Jalan kerja: ${title}`, p.owner); return doc; }, `${safeName(p.name)}_${safeName(title)}_jalan_kerja.pdf`, 'open');
+};
+
+/* ================= ANGGARAN DURASI PLAN (Claude) ================= */
+window.durationAI = async () => {
+  const p = P(); if (!p) return;
+  if (!p.tasks.length && !(await docsOf(p.id)).length) return toast('Tambah tugasan atau dokumen dahulu');
+  if (p.ai?.durasi && !(await confirmBox({ title: 'Anggar semula durasi?', msg: 'Anggaran durasi Claude yang lama akan diganti dengan anggaran baharu berdasarkan data plan terkini.', ok: 'Anggar semula' }))) return;
+  if (p.ai?.durasi) { delete p.ai.durasi; save(false); }
+  go('ai'); setTimeout(() => runAI('durasi'), 60);
+};
+function durSummary(p) {
+  const d = p?.ai?.durasi, s = d?.plan?.summary; if (!s) return '';
+  const late = p.end && s.end_likely && s.end_likely > p.end;
+  return `<div class="card" style="margin-top:8px;border-color:var(--gold)"><div class="row"><b class="sp">⏱ Anggaran durasi Claude</b><span class="mut" style="font-size:11px">${new Date(d.at).toLocaleDateString('ms-MY')}</span></div>
+    <div class="kpis" style="margin-top:6px"><div class="kpi"><b>${s.workdays ?? '-'}</b><span>Hari kerja</span></div><div class="kpi"><b>${s.calendar_days ?? '-'}</b><span>Hari kalendar${s.weeks ? ' · ' + s.weeks + ' minggu' : ''}</span></div></div>
+    <div style="margin-top:6px;font-size:13px">Siap paling mungkin: <b style="color:${late ? 'var(--red)' : 'var(--grn)'}">${fmtD(okDate(s.end_likely))}</b>${p.end ? ` <span class="mut">(sasaran ${fmtD(p.end)})</span>` : ''}</div>
+    <div class="mut" style="font-size:12px">Optimistik ${fmtD(okDate(s.end_optimistic))} · Pesimistik ${fmtD(okDate(s.end_pessimistic))}${s.buffer_days ? ` · buffer ${s.buffer_days} hari` : ''}${s.confidence ? ` · keyakinan ${esc(s.confidence)}` : ''}</div>
+    <div class="row wrap" style="margin-top:8px">${d.plan.tasks?.length ? `<button class="btn sm pri" onclick="durPreview()">⤵ Terapkan durasi</button>` : ''}<button class="btn sm" onclick="go('ai');setTimeout(()=>document.getElementById('out_durasi')?.scrollIntoView(),120)">Lihat laporan</button><button class="btn sm" onclick="aiPdfOut('durasi','open')">PDF</button></div></div>`;
+}
+// anjak tugasan supaya mula selepas kebergantungan tamat (kekalkan hari kerja)
+function rescheduleDeps(p) {
+  const isWork = d => !S.settings.weekend.includes(pd(d).getDay()) && !holidaySet().has(d);
+  const nextWork = d => { let x = d; for (let i = 0; i < 30 && !isWork(x); i++) x = fd(addDays(pd(x), 1)); return x; };
+  for (let pass = 0; pass < p.tasks.length + 1; pass++) {
+    let moved = false;
+    p.tasks.forEach(t => {
+      if (!t.start || !t.end || t.status !== 'Belum') return;
+      const lastDep = (t.deps || []).map(id => p.tasks.find(x => x.id === id)?.end).filter(Boolean).sort().pop();
+      if (lastDep && t.start <= lastDep) { const wd = Math.max(1, workDays(t.start, t.end)); t.start = nextWork(fd(addDays(pd(lastDep), 1))); t.end = endFromWorkDays(t.start, wd); moved = true; }
+    });
+    if (!moved) break;
+  }
+}
+window.durPreview = () => {
+  const p = P(), pl = p.ai?.durasi?.plan; if (!pl?.tasks?.length) return;
+  const rows = pl.tasks.map((x, i) => {
+    const t = p.tasks.find(y => y.id === x.ref); if (!t) return '';
+    const cur = workDays(t.start, t.end), est = Math.max(1, Math.round(+x.workdays || +x.m || 0)), diff = cur && est !== cur;
+    return `<tr><td><input type="checkbox" class="dur_ck" data-i="${i}" style="width:auto" ${(diff || !t.end) && t.status === 'Belum' ? 'checked' : ''} ${t.status !== 'Belum' ? 'disabled' : ''}></td>
+      <td>${esc(t.title)}<div class="mut" style="font-size:10px">O ${x.o ?? '-'} · M ${x.m ?? '-'} · P ${x.p ?? '-'}${t.status !== 'Belum' ? ' · ' + t.status : ''}</div></td>
+      <td style="text-align:center">${cur || '-'}</td><td style="text-align:center;color:${est > cur ? 'var(--red)' : est < cur ? 'var(--grn)' : 'var(--tx)'}"><b>${est || '-'}</b></td></tr>`;
+  }).join('');
+  openModal(`<h2>⤵ Terapkan anggaran durasi</h2><div class="mut" style="font-size:12px">Tarikh tamat dikira semula daripada tarikh mula ikut hari kerja anggaran Claude. Hanya tugasan berstatus "Belum" boleh diubah.</div>
+    <div class="card" style="overflow-x:auto;margin-top:8px"><table class="dt"><tr><th></th><th>Tugasan</th><th>Semasa (h.k)</th><th>Anggaran (h.k)</th></tr>${rows}</table></div>
+    <label style="display:flex;gap:8px;color:var(--tx)"><input type="checkbox" id="dur_dates" style="width:auto">Guna tarikh mula cadangan Claude (jika ada)</label>
+    <label style="display:flex;gap:8px;color:var(--tx)"><input type="checkbox" id="dur_dep" style="width:auto" checked>Anjak tugasan berikutnya ikut kebergantungan</label>
+    <div class="grid2" style="margin-top:12px"><button class="btn" onclick="closeModal()">Batal</button><button class="btn pri" onclick="durApply()">Terapkan</button></div>`);
+};
+window.durApply = () => {
+  const p = P(), pl = p.ai?.durasi?.plan; if (!pl) return;
+  const useStart = $('#dur_dates').checked, dep = $('#dur_dep').checked; let n = 0;
+  document.querySelectorAll('.dur_ck:checked').forEach(c => {
+    const x = pl.tasks[+c.dataset.i], t = p.tasks.find(y => y.id === x.ref); if (!t || t.status !== 'Belum') return;
+    const est = Math.max(1, Math.round(+x.workdays || +x.m || 1));
+    if (useStart && okDate(x.start)) t.start = x.start;
+    if (!t.start) t.start = p.start || fd(today());
+    t.end = endFromWorkDays(t.start, est); n++;
+  });
+  if (dep) rescheduleDeps(p);
+  save(); closeModal(); render(); toast(`Durasi diterapkan pada ${n} tugasan`);
 };
 
 /* ================= SUSUN ATUR LENGKAP DARIPADA PDF (Claude) ================= */
@@ -866,6 +927,7 @@ const AI_ACTIONS = {
   analisis: { t: 'Analisis AI', d: 'Risiko, jurang, kebolehlaksanaan', icon: '◉' },
   cadangan: { t: 'Cadangan & usulan', d: 'Penambahbaikan & tindakan', icon: '✧' },
   dokumen: { t: 'Dokumen planning lengkap', d: 'Laporan penuh sedia cetak', icon: '▣' },
+  durasi: { t: 'Anggaran durasi plan', d: 'Berapa lama projek — PERT, fasa, tarikh siap', icon: '⏱' },
   susunatur: { t: 'Susun atur & keterangan lengkap', d: 'Upload PDF — Claude lengkapkan butiran tugasan', icon: '📄' }
 };
 let busy = false;
@@ -890,7 +952,7 @@ function outputsHtml(p) {
   return Object.keys(AI_ACTIONS).filter(k => p.ai[k]).map(k => `<h3>${AI_ACTIONS[k].icon} ${AI_ACTIONS[k].t} <span class="mut">· ${new Date(p.ai[k].at).toLocaleString('ms-MY')}</span></h3>
     <div class="out" id="out_${k}">${md(p.ai[k].text)}</div>
     <div class="row wrap" style="margin-top:6px">
-      ${k === 'struktur' && p.ai[k].plan ? `<button class="btn sm pri" onclick="importPlan()">Import ke tugasan</button>` : ''}${k === 'susunatur' && p.ai[k].plan ? `<button class="btn sm pri" onclick="layoutPreview()">⤵ Terapkan ke tugasan</button>` : ''}
+      ${k === 'struktur' && p.ai[k].plan ? `<button class="btn sm pri" onclick="importPlan()">Import ke tugasan</button>` : ''}${k === 'susunatur' && p.ai[k].plan ? `<button class="btn sm pri" onclick="layoutPreview()">⤵ Terapkan ke tugasan</button>` : ''}${k === 'durasi' && p.ai[k].plan?.tasks?.length ? `<button class="btn sm pri" onclick="durPreview()">⤵ Terapkan durasi</button>` : ''}
       <button class="btn sm pri" onclick="aiPdfOut('${k}','open')">PDF</button><button class="btn sm" onclick="aiPdfOut('${k}','share')">Kongsi PDF</button>
       <button class="btn sm" onclick="exportOut('${k}','doc')">Word</button><button class="btn sm" onclick="exportOut('${k}','md')">MD</button>
       <button class="btn sm" onclick="copyOut('${k}')">Salin</button><button class="btn sm gold" onclick="regenAI('${k}')" ${busy ? 'disabled' : ''}>⟳ Jana semula</button><button class="btn sm red" onclick="if(confirm('Padam laporan ini?')){delete P().ai['${k}'];save();render()}">✕</button></div>`).join('');
@@ -981,6 +1043,22 @@ const PHASES = {
   'Umum': 'Perancangan, Persediaan, Pelaksanaan, Semakan, Penutupan'
 };
 const PROMPTS = {
+  durasi: p => `ANGGARKAN DURASI PLAN projek ${projType(p)} "${p.name}" — berapa lama sebenarnya projek ini akan mengambil masa, berdasarkan tugasan, keterangan/jalan kerja, PIC, kebergantungan, dokumen rujukan, hari cuti & jam kerja dalam tetapan.
+
+TUGASAN (ref = id):
+${JSON.stringify(p.tasks.map(t => ({ ref: t.id, fasa: t.phase, tajuk: t.title, keterangan: (t.desc || '').slice(0, 600), pic: t.pic, mula: t.start, tamat: t.end, hari_kerja_semasa: workDays(t.start, t.end), jam: t.hours, status: t.status, kemajuan: t.progress, bergantung: t.deps })), null, 1)}
+
+Keluarkan dalam Markdown:
+## 1. Jawapan ringkas — berapa lama? (jumlah hari kerja, hari kalendar, minggu; tarikh mula; tarikh siap paling mungkin; berbanding tarikh sasaran${p.end ? ' ' + p.end : ''})
+## 2. Anggaran setiap tugasan — jadual: No | Tugasan | Semasa (h.k) | Optimistik | Paling mungkin | Pesimistik | Anggaran PERT | Justifikasi ringkas
+## 3. Durasi mengikut fasa — jadual
+## 4. Laluan kritikal & tugasan yang boleh diselari
+## 5. Risiko yang memanjangkan jadual & buffer yang disyorkan
+## 6. Cadangan jadual (tarikh mula/tamat setiap tugasan) & tahap keyakinan
+Gunakan formula PERT (O + 4M + P) / 6. Bundarkan ke hari kerja penuh. Tugasan yang tiada tarikh perlu dianggarkan juga.
+
+AKHIRI dengan satu blok \`\`\`json (tiada komen):
+{"summary":{"workdays":0,"calendar_days":0,"weeks":0,"start":"YYYY-MM-DD","end_optimistic":"YYYY-MM-DD","end_likely":"YYYY-MM-DD","end_pessimistic":"YYYY-MM-DD","buffer_days":0,"confidence":"Tinggi|Sederhana|Rendah"},"tasks":[{"ref":"","o":0,"m":0,"p":0,"workdays":0,"start":"YYYY-MM-DD","end":"YYYY-MM-DD"}]}`,
   struktur: p => `Berdasarkan dokumen rujukan dan maklumat projek, hasilkan STRUKTUR PLAN KERJA yang lengkap dan realistik untuk projek ${projType(p)}.
 Mula tarikh pada tarikh mula projek (atau hari ini jika tiada). Patuhi hari cuti mingguan, cuti umum & jam sehari dalam tetapan (tugasan tidak bermula/tamat pada hari cuti kecuali kerja cutover yang dirancang dalam maintenance window). Pecahkan kepada fasa logik (cth: ${PHASES[projType(p)]}). Setiap tugasan mesti boleh diukur dan ada deliverable yang jelas.${projType(p) === 'IT' ? ' Sertakan milestone teknikal (cth: HLD diluluskan, perkakasan diterima, SIT lulus, UAT ditandatangani, go-live) serta tugasan dokumentasi as-built & serah terima.' : ''}
 Keluarkan DUA bahagian:
@@ -1091,7 +1169,7 @@ window.runAI = async kind => {
 
   busy = true; p.ai = p.ai || {}; p.ai[kind] = { text: '', at: Date.now() }; save(); render();
   const setOut = (txt, live) => { const el = document.getElementById('out_' + kind); if (el) el.innerHTML = md(txt) + (live ? ' <span class="spin"></span>' : ''); };
-  setTimeout(() => { setOut('', true); document.getElementById('out_' + kind)?.scrollIntoView({ behavior: 'smooth' }); }, 60);
+  setTimeout(() => { if (busy) setOut('', true); document.getElementById('out_' + kind)?.scrollIntoView({ behavior: 'smooth' }); }, 60);
   let text = '', ok = false;
   try {
     const r = await fetch('https://api.anthropic.com/v1/messages', {
@@ -1114,6 +1192,7 @@ window.runAI = async kind => {
       if (Date.now() - last > 250) { setOut(text, true); last = Date.now(); }
     }
     p.ai[kind] = { text, at: Date.now() };
+    if (kind === 'durasi') { const j = parseJsonBlock(text); if (j?.summary || j?.tasks) p.ai[kind].plan = j; else toast('Anggaran JSON tidak ditemui — rujuk teks'); }
     if (kind === 'struktur') { const plan = parsePlan(text); if (plan) p.ai[kind].plan = plan; else toast('Struktur JSON tidak ditemui — lihat teks'); }
     save(); toast('Siap: ' + AI_ACTIONS[kind].t); ok = true;
   } catch (e) {
@@ -1380,7 +1459,7 @@ async function pullMerge() {
     if (loc && (loc.updatedAt || loc.createdAt || 0) >= rUpd) return;
     const tasks = tr.filter(t => t.projek_id === r.id).sort((a, b) => (+a.susunan) - (+b.susunan)).map(t => ({ id: t.id, phase: t.fasa, title: t.tugasan, desc: t.keterangan, pic: t.pic, start: t.mula, end: t.tamat,
       hours: t.jam_ditetapkan === '' ? '' : Number(t.jam_ditetapkan), progress: Number(t.kemajuan) || 0, status: t.status || 'Belum', priority: t.keutamaan || 'Sederhana', deps: (t.bergantung_id || '').split(';').filter(Boolean) }));
-    const ai = {}; ar.filter(a => a.projek_id === r.id).forEach(a => { ai[a.jenis] = { text: a.teks, at: ms(a.masa) }; if (a.jenis === 'struktur') { const pl = parsePlan(a.teks); if (pl) ai[a.jenis].plan = pl; } if (a.jenis === 'susunatur') { const j = parseJsonBlock(a.teks); if (Array.isArray(j?.tasks)) ai[a.jenis].plan = j.tasks; } });
+    const ai = {}; ar.filter(a => a.projek_id === r.id).forEach(a => { ai[a.jenis] = { text: a.teks, at: ms(a.masa) }; if (a.jenis === 'struktur') { const pl = parsePlan(a.teks); if (pl) ai[a.jenis].plan = pl; } if (a.jenis === 'durasi') { const j = parseJsonBlock(a.teks); if (j) ai[a.jenis].plan = j; } if (a.jenis === 'susunatur') { const j = parseJsonBlock(a.teks); if (Array.isArray(j?.tasks)) ai[a.jenis].plan = j.tasks; } });
     const np = { id: r.id, name: r.nama, objective: r.objektif, desc: r.keterangan, owner: r.pemilik, start: r.tarikh_mula, end: r.tarikh_sasaran, createdAt: ms(r.dicipta), updatedAt: rUpd, aiNote: r.arahan_ai, type: r.jenis || 'IT', dupFrom: r.diduplicate_daripada_id ? { id: r.diduplicate_daripada_id, name: r.diduplicate_daripada, at: ms(r.diduplicate_pada) } : undefined, tasks, ai };
     if (loc) Object.assign(loc, np); else S.projects.push(np);
     changed++;
