@@ -255,7 +255,7 @@ function vProjek() {
   const tl = document.getElementById('todayLine'); if (tl && $('#ganttR')) $('#ganttR').scrollLeft = Math.max(0, Number(tl.getAttribute('x1')) - 100);
 }
 function homeTaskList(p) {
-  if (!p.tasks.length) return `<div class="empty" style="padding:16px">Tiada tugasan. Tekan <b>+ Tugasan</b> — Claude boleh bentuk jalan kerja daripada dokumen.</div>`;
+  if (!p.tasks.length) return `<div class="docgo"><div class="sp"><b>📄 Upload dokumen → Claude cipta senarai tugasan & carta Gantt</b><div class="mut" style="font-size:12px">SOW, HLD/LLD, BoQ, kontrak atau jadual vendor (PDF, Word, Excel, gambar). Claude membaca dokumen, mencipta & mengisi tugasan (fasa, PIC, tarikh, durasi, jalan kerja), kemudian carta Gantt terhasil sendiri.</div></div><button class="btn gold" onclick="docToTasks()">📄 Upload & cipta</button></div>` + `<div class="empty" style="padding:10px">atau tekan <b>+ Tugasan</b> untuk masukkan sendiri.</div>`;
   const ts = fd(today()); let n = 0, h = '';
   phases(p).forEach(f => {
     h += `<div class="tl-ph">${esc(f)}</div>`;
@@ -296,7 +296,16 @@ window.editProject = id => {
     <label>Pemilik / disediakan oleh</label><input id="f_owner" value="${esc(p.owner)}">
     <div class="grid2"><div><label>Tarikh mula</label><input type="date" id="f_s" value="${p.start || ''}"></div>
     <div><label>Tarikh sasaran siap</label><input type="date" id="f_e" value="${p.end || ''}"></div></div>
-    <button class="btn pri full" onclick="saveProject('${id || ''}')">Simpan</button>`);
+    ${id ? '' : `<div class="aibox"><h3>📄 Dokumen projek (pilihan)</h3><div class="mut" style="font-size:12px">Pilih dokumen (SOW, HLD, BoQ…). Selepas Simpan, Claude terus mencipta senarai tugasan & carta Gantt.</div>
+      <div id="f_docs" class="mut" style="font-size:12px;margin:6px 0">Tiada dokumen dipilih.</div><button class="btn full" onclick="pickNewProjDocs()">📎 Pilih dokumen</button></div>`}
+    <button class="btn pri full" onclick="saveProject('${id || ''}')">${id ? 'Simpan' : 'Simpan & cipta projek'}</button>`);
+  NEWDOCS = [];
+};
+let NEWDOCS = [];
+window.pickNewProjDocs = () => {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; inp.accept = '.pdf,application/pdf,.docx,.xlsx,.pptx,.txt,.csv,image/*';
+  inp.onchange = () => { NEWDOCS = NEWDOCS.concat([...inp.files]); const el = $('#f_docs'); if (el) el.innerHTML = NEWDOCS.map(f => `📄 ${esc(f.name)} <span class="mut">(${(f.size / 1024).toFixed(0)} KB)</span>`).join('<br>'); };
+  inp.click();
 };
 window.saveProject = id => {
   const name = $('#f_name').value.trim(); if (!name) return toast('Nama projek diperlukan');
@@ -311,6 +320,29 @@ window.saveProject = id => {
   }
   else { const p = { id: uid(), createdAt: Date.now(), tasks: [], ai: {}, ...data }; S.projects.unshift(p); S.currentId = p.id; }
   save(); closeModal(); render();
+  if (!id && NEWDOCS.length) { const files = NEWDOCS; NEWDOCS = []; docToTasks(files); }
+};
+/* Dokumen -> Claude cipta senarai tugasan -> carta Gantt (satu langkah) */
+window.docToTasks = async files => {
+  const p = P(); if (!p) return;
+  if (!S.settings.apiKey) { openSettings(); return toast('Masukkan Claude API key dahulu'); }
+  const run = async list => {
+    LAY.sel = new Set(); LAY.auto = true;
+    for (const f of list) {
+      try {
+        toast('Memproses ' + f.name + '…');
+        const d = await readDoc(f, p.id); d.layout = true;
+        if (boxOn()) { try { d.boxPath = await boxPutDoc(d, f); } catch (er) { toast('Box: ' + er.message); } }
+        await putDoc(d); LAY.sel.add(d.id);
+      } catch (e) { alert('Gagal baca ' + f.name + ': ' + e.message); }
+    }
+    if (!LAY.sel.size) return;
+    await openLayoutAI(true); await layoutAI(true);
+  };
+  if (files?.length) return run(files);
+  const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; inp.accept = '.pdf,application/pdf,.docx,.xlsx,.pptx,.txt,.csv,image/*';
+  inp.onchange = () => inp.files.length && run([...inp.files]);
+  inp.click();
 };
 const baseName = n => String(n || '').replace(/(\s*\((salinan|copy)\))+\s*$/i, '').replace(/\s*-\s*Salinan( \d+)?$/i, '').trim();
 window.dupProject = async id => {
@@ -389,7 +421,7 @@ function vTugasan() {
   if (la?.text) h += `<details class="card" ${p.tasks.length ? '' : 'open'}><summary style="cursor:pointer"><b>📄 Dokumen susun atur & keterangan</b> <span class="mut">· Claude · ${new Date(la.at).toLocaleString('ms-MY')}</span></summary>
       <div class="out" style="margin-top:8px;max-height:60vh;overflow:auto">${md(la.text.replace(/```json[\s\S]*?(```|$)/g, ''))}</div>
       <div class="row wrap" style="margin-top:6px">${la.plan ? `<button class="btn sm pri" onclick="layoutPreview()">⤵ Terapkan ke tugasan</button>` : ''}<button class="btn sm" onclick="aiPdfOut('susunatur','open')">PDF</button><button class="btn sm" onclick="aiPdfOut('susunatur','share')">Kongsi PDF</button><button class="btn sm" onclick="openLayoutAI()">⟳ Analisa semula</button>${p.layUndo ? `<button class="btn sm" onclick="layoutUndo()">↶ Undo penerapan</button>` : ''}<button class="btn sm red" onclick="delAIReport('susunatur')">🗑 Padam</button></div></details>`;
-  if (!p.tasks.length) h += `<div class="empty">Tiada tugasan lagi.</div>`;
+  if (!p.tasks.length) h += `<div class="docgo"><div class="sp"><b>📄 Upload dokumen → Claude cipta senarai tugasan & carta Gantt</b><div class="mut" style="font-size:12px">SOW, HLD/LLD, BoQ, kontrak atau jadual vendor (PDF, Word, Excel, gambar). Claude membaca dokumen, mencipta & mengisi tugasan (fasa, PIC, tarikh, durasi, jalan kerja), kemudian carta Gantt terhasil sendiri.</div></div><button class="btn gold" onclick="docToTasks()">📄 Upload & cipta</button></div>`;
   phases(p).forEach(f => {
     const list = p.tasks.filter(t => (t.phase || 'Umum') === f);
     const fs = list.map(t => t.start).filter(Boolean).sort()[0], fe = list.map(t => t.end).filter(Boolean).sort().pop();
@@ -722,9 +754,9 @@ window.durApply = () => {
 
 /* ================= SUSUN ATUR LENGKAP DARIPADA PDF (Claude) ================= */
 let LAY = { busy: false };
-window.openLayoutAI = async () => {
+window.openLayoutAI = async keepSel => {
   const p = P(); if (!p) return;
-  const docs = (await docsOf(p.id)).filter(d => !d.taskId), sel = new Set(LAY.sel || docs.filter(d => d.layout).map(d => d.id));
+  const docs = (await docsOf(p.id)).filter(d => !d.taskId), sel = keepSel && LAY.sel ? LAY.sel : new Set(docs.filter(d => d.layout).map(d => d.id));
   openModal(`<h2>✦ Claude: lengkapkan semua bahagian</h2>
     <div class="mut" style="font-size:12px">Upload PDF (SOW, HLD/LLD, BoQ, kontrak, jadual vendor). Claude menganalisa dan melengkapkan butiran <b>Susun atur & keterangan</b>: keterangan & jalan kerja setiap tugasan, fasa, PIC, tarikh, durasi, jam, keutamaan, kebergantungan — serta menambah tugasan yang diperlukan. Hasil dimasukkan terus ke bahagian berkaitan: <b>Projek</b> (ringkasan, skop, milestone, risiko, keputusan), <b>Tugasan</b> (jalan kerja & PERT), <b>Timeplan</b> (durasi & milestone) dan <b>Analisis</b> (daftar risiko, sumber, andaian). Boleh Undo.</div>
     <div class="aibox"><h3>Dokumen untuk dianalisa</h3><div id="lay_docs"></div>
@@ -761,8 +793,8 @@ function layoutOut(text, live) {
   const el = $('#lay_out'); if (!el) return;
   const a = P().ai.susunatur;
   el.innerHTML = `<div class="out" id="lay_text" style="margin-top:10px;max-height:55vh;overflow:auto">${md(String(text).replace(/```json[\s\S]*?(```|$)/g, ''))}${live ? ' <span class="spin"></span>' : ''}</div>`
-    + (!live && a?.plan ? (a.applied ? `<div class="issue ok" style="margin-top:8px">✔ Jalan kerja telah dimasukkan terus ke ${a.plan.length} tugasan dalam Susun atur & keterangan.</div>
-        <div class="grid2"><button class="btn pri" onclick="closeModal();go('tugasan')">Lihat tugasan</button><button class="btn" onclick="layoutUndo().then(()=>closeModal())">↶ Undo</button></div>`
+    + (!live && a?.plan ? (a.applied ? `<div class="issue ok" style="margin-top:8px">✔ Claude telah mencipta & mengisi ${a.plan.length} tugasan (fasa, PIC, tarikh, durasi, jalan kerja). Carta Gantt dijana daripada senarai tugasan ini.</div>
+        <div class="grid3"><button class="btn pri" onclick="closeModal();go('timeplan')">📊 Lihat carta Gantt</button><button class="btn" onclick="closeModal();go('tugasan')">☰ Lihat tugasan</button><button class="btn" onclick="layoutUndo().then(()=>closeModal())">↶ Undo</button></div>`
       : `<button class="btn pri full" onclick="layoutPreview()">⤵ Semak & terapkan ke Susun atur (${a.plan.length} tugasan)</button>`) : '');
 }
 const LAYOUT_PROMPT = (p, note) => `TUGASAN: Analisa SEMUA dokumen yang dilampirkan (terutamanya PDF) dan LENGKAPKAN "SUSUN ATUR & KETERANGAN" projek ${projType(p)} "${p.name}" supaya menjadi dokumen perancangan yang lengkap.
@@ -794,14 +826,14 @@ AKHIRI dengan satu blok \`\`\`json (tiada komen) — senarai PENUH tugasan (sedi
 SELEPAS blok json tugasan, keluarkan SATU LAGI blok \`\`\`json untuk bahagian lain dalam app (tiada komen):
 {"project":{"summary":"ringkasan eksekutif 3-5 ayat","objective":"","scope_in":[""],"scope_out":[""],"milestones":[{"name":"","date":"YYYY-MM-DD","deliverable":""}],"risks":[{"risk":"","prob":"Tinggi|Sederhana|Rendah","impact":"Tinggi|Sederhana|Rendah","mitigation":"","owner":""}],"assumptions":[""],"decisions":[""],"resources":[{"role":"","who":"","tasks":""}]},"duration":{"workdays":0,"calendar_days":0,"weeks":0,"start":"YYYY-MM-DD","end_optimistic":"YYYY-MM-DD","end_likely":"YYYY-MM-DD","end_pessimistic":"YYYY-MM-DD","buffer_days":0,"confidence":"Tinggi|Sederhana|Rendah","critical_path":["tajuk tugasan"]}}
 Isi SEMUA medan berdasarkan dokumen — maklumat ini dipaparkan dalam bahagian Projek, Timeplan dan Analisis.`;
-window.layoutAI = async () => {
+window.layoutAI = async auto => {
   const p = P(); if (!p || LAY.busy) return;
   if (!S.settings.apiKey) { closeModal(); openSettings(); return toast('Masukkan Claude API key dahulu'); }
   const docs = (await docsOf(p.id)).filter(d => LAY.sel.has(d.id));
   if (!docs.length && !p.tasks.length) return toast('Upload PDF atau tambah tugasan dahulu');
   if (!docs.length && !(await confirmBox({ title: 'Tiada dokumen dipilih', ok: 'Teruskan', msg: 'Claude akan melengkapkan semua bahagian berdasarkan data projek & tugasan sahaja. Untuk hasil terbaik, upload PDF (SOW/HLD/BoQ).' }))) return;
   p.layNote = $('#lay_note').value.trim();
-  if (p.ai?.susunatur && !(await confirmBox({ title: 'Analisa semula?', msg: 'Dokumen susun atur Claude yang lama akan diganti dengan analisa baharu.', ok: 'Analisa semula' }))) return;
+  if (p.ai?.susunatur && auto !== true && !(await confirmBox({ title: 'Analisa semula?', msg: 'Dokumen susun atur Claude yang lama akan diganti dengan analisa baharu.', ok: 'Analisa semula' }))) return;
   const content = docBlocks(docs);
   content.push({ type: 'text', text: `DATA PROJEK (JSON):\n${projectContext(p)}\n\n${LAYOUT_PROMPT(p, p.layNote)}` });
   LAY.busy = true; p.ai = p.ai || {}; p.ai.susunatur = { text: '', at: Date.now() };
@@ -813,8 +845,8 @@ window.layoutAI = async () => {
     p.ai.susunatur = { text, at: Date.now(), plan: Array.isArray(j?.tasks) && j.tasks.length ? j.tasks : null };
     const pj = claudeProjectFrom(text); if (pj) p.claude = { ...pj, at: Date.now() };
     if (p.ai.susunatur.plan) {
-      const r = applyLayout(p, p.ai.susunatur.plan);
-      save(); toast(`Jalan kerja dimasukkan terus: ${r.jk} tugasan (${r.upd} dikemas kini, ${r.add} baharu)`);
+      const r = applyLayout(p, p.ai.susunatur.plan); autoSchedule(p);
+      save(); toast(`Claude: ${r.add} tugasan dicipta, ${r.upd} dikemas kini · ${r.jk} jalan kerja · carta Gantt dikemas kini`);
     } else { save(); toast('Analisa siap (tiada JSON tugasan — rujuk dokumen)'); }
   } catch (e) { p.ai.susunatur = { text: `**Ralat:** ${e.message}\n\nSemak API key, model dan sambungan internet.`, at: Date.now() }; save(); }
   finally { LAY.busy = false; if (btn) { btn.disabled = false; btn.innerHTML = '✦ Analisa semula'; } layoutOut(p.ai.susunatur.text); render(); }
@@ -861,6 +893,19 @@ function jkFromPlan(x, md) {
   }
   if (!L.length && x.desc && String(x.desc).trim().split(/\n/).length > 1) L.push('**Langkah kerja:**\n' + String(x.desc).trim());
   return L.join('\n\n');
+}
+// tugasan tanpa tarikh dijadualkan ikut kebergantungan & PERT supaya carta Gantt lengkap
+function autoSchedule(p) {
+  const isWork = d => !S.settings.weekend.includes(pd(d).getDay()) && !holidaySet().has(d);
+  const nextWork = d => { let x = d; for (let i = 0; i < 30 && !isWork(x); i++) x = fd(addDays(pd(x), 1)); return x; };
+  const base = nextWork(p.start || fd(today()));
+  for (let pass = 0; pass < 3; pass++) p.tasks.forEach((t, i) => {
+    if (t.start && t.end) return;
+    const depEnds = (t.deps || []).map(id => p.tasks.find(x => x.id === id)?.end).filter(Boolean).sort();
+    const prevEnd = depEnds.pop() || (t.deps?.length ? null : (i ? p.tasks[i - 1].end : null));
+    if (!t.start) t.start = prevEnd ? nextWork(fd(addDays(pd(prevEnd), 1))) : base;
+    if (!t.end) t.end = endFromWorkDays(t.start, Math.max(1, (pertOf(t) || (+t.hours ? Math.ceil(+t.hours / (S.settings.hoursPerDay || 8)) : 2))));
+  });
 }
 function applyLayout(p, plan, { pick = null, repDesc = true, reorder = true } = {}) {
   const md = p.ai?.susunatur?.text?.replace(/```json[\s\S]*?(```|$)/g, '') || '';
