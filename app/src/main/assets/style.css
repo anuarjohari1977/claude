@@ -54,7 +54,11 @@ textarea{min-height:80px;resize:vertical}
 .issue{border-left:3px solid var(--gold);padding:8px 10px;background:var(--panel2);border-radius:8px;margin-bottom:6px;font-size:13px}
 .issue.hi{border-color:var(--red)} .issue.ok{border-color:var(--grn)} .issue.info{border-color:var(--blu)}
 .gantt-wrap{display:flex;overflow-y:auto;overflow-x:hidden;border:1px solid var(--line);border-radius:12px;background:var(--panel);max-height:62vh}
-.gantt-wrap .gl{flex:none;border-right:1px solid var(--line);background:var(--panel)}
+.gantt-wrap .gl{flex:none;border-right:1px solid var(--line);background:var(--panel);position:relative;overflow:hidden}
+.gantt-wrap .gl svg{display:block}
+.grip{position:absolute;top:0;right:0;bottom:0;width:16px;cursor:col-resize;touch-action:none;background:linear-gradient(90deg,transparent 6px,#4FD1C555 6px,#4FD1C555 8px,transparent 8px)}
+.grip::after{content:'⋮';position:absolute;top:8px;right:2px;color:var(--acc);font-size:16px;font-weight:900}
+.grip.on{background:linear-gradient(90deg,transparent 5px,var(--acc) 5px,var(--acc) 9px,transparent 9px)}
 .gantt-wrap .gr{flex:1;overflow-x:auto;overflow-y:hidden}
 .gantt-wrap svg{display:block}
 .seg{display:flex;background:var(--panel2);border:1px solid var(--line);border-radius:10px;overflow:hidden}

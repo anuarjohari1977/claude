@@ -245,7 +245,7 @@ function vProjek() {
       const sp = projectSpan(p), G = gantt(p, tasks, sp);
       C += `<div class="row" style="margin:14px 0 8px"><h3 class="sp" style="margin:0">▥ Carta Gantt</h3><div class="seg">${['hari', 'minggu', 'bulan'].map(z => `<button class="${z === zoom ? 'on' : ''}" onclick="zoom='${z}';render()">${z[0].toUpperCase() + z.slice(1)}</button>`).join('')}</div></div>
         <div class="mut" style="margin-bottom:6px">${fmtD(sp.start)} → ${fmtD(sp.end)} · ${calDays(sp.start, sp.end)} hari kalendar · ${workDays(sp.start, sp.end)} hari kerja</div>
-        <div class="gantt-wrap"><div class="gl">${G.left}</div><div class="gr" id="ganttR">${G.right}</div></div>
+        ${ganttBox(G)}
         <div class="row wrap mut" style="font-size:11px;margin-top:6px;gap:10px"><span style="color:#63B3ED">■ Biasa</span><span style="color:#F5B93A">■ Keutamaan tinggi</span><span style="color:#48BB78">■ Selesai</span><span style="color:#F56565">■ Lewat</span><span style="color:#B794F4">─ Kebergantungan</span></div>
         <div class="grid3" style="margin-top:10px"><button class="btn" onclick="go('timeplan')">▥ Timeplan penuh</button><button class="btn" onclick="timeplanPdfOut('open')">PDF</button><button class="btn" onclick="timeplanPdfOut('share')">Kongsi PDF</button></div>`;
     }
@@ -1095,7 +1095,7 @@ function vTimeplan() {
   if (!tasks.length) { $('#view').innerHTML = h + `<div class="empty">Tambah tugasan bertarikh untuk lihat carta Gantt.</div>`; return; }
   h += `<div class="mut" style="margin-bottom:8px">${fmtD(sp.start)} → ${fmtD(sp.end)} · ${calDays(sp.start, sp.end)} hari kalendar · ${workDays(sp.start, sp.end)} hari kerja</div>`;
   const G = gantt(p, tasks, sp);
-  h += `<div class="gantt-wrap"><div class="gl">${G.left}</div><div class="gr" id="ganttR">${G.right}</div></div>
+  h += `${ganttBox(G)}
     <div class="row wrap mut" style="font-size:11px;margin-top:6px;gap:10px"><span style="color:#63B3ED">■ Biasa</span><span style="color:#F5B93A">■ Keutamaan tinggi</span><span style="color:#48BB78">■ Selesai</span><span style="color:#F56565">■ Lewat</span><span style="color:#B794F4">─ Kebergantungan</span></div>`;
   h += claudeTimeplan(p);
   h += `<h3>Masa vs tarikh (jam dirancang ${zoom === 'bulan' ? 'sebulan' : 'seminggu'})</h3><div class="card">${hoursChart(p, sp)}</div>`;
@@ -1108,8 +1108,34 @@ function vTimeplan() {
   $('#view').innerHTML = h;
   const tl = document.getElementById('todayLine'); if (tl) $('#ganttR').scrollLeft = Math.max(0, Number(tl.getAttribute('x1')) - 100);
 }
+/* Lajur nama tugasan boleh dilaraskan (seret pemegang atau butang ◀ ▶) */
+const ganttLbl = () => Math.max(130, Math.min(560, +S.settings.ganttLbl || 168));
+function ganttBox(G) {
+  return `<div class="row" style="justify-content:flex-end;gap:6px;margin-bottom:6px"><span class="mut" style="font-size:11px">Lebar lajur tugasan</span>
+      <button class="btn sm" onclick="setGanttLbl(-60)" title="Kecilkan">◀</button><button class="btn sm" onclick="setGanttLbl(60)" title="Lebarkan">▶</button><button class="btn sm" onclick="setGanttLbl(0, true)" title="Penuh">⇔ Penuh</button></div>
+    <div class="gantt-wrap"><div class="gl" style="width:${ganttLbl()}px">${G.left}<div class="grip" title="Seret untuk laraskan lebar"></div></div><div class="gr" id="ganttR">${G.right}</div></div>`;
+}
+window.setGanttLbl = (d, full) => {
+  const p = P(); let w = ganttLbl() + d;
+  if (full) { const longest = Math.max(...p.tasks.map(t => t.title.length), 20); w = ganttLbl() >= Math.min(560, longest * 6.2 / 2 + 30) ? 168 : Math.min(560, Math.round(longest * 6.2 / 2 + 30)); }
+  S.settings.ganttLbl = Math.max(130, Math.min(560, w)); persist(); keepGanttScroll(render);
+};
+function keepGanttScroll(fn) { const r = $('#ganttR'), sl = r?.scrollLeft, y = window.scrollY, b = $('.boxC'), by = b?.scrollTop; fn(); const r2 = $('#ganttR'); if (r2 && sl != null) r2.scrollLeft = sl; window.scrollTo(0, y); const b2 = $('.boxC'); if (b2 && by != null) b2.scrollTop = by; }
+// seret pemegang
+document.addEventListener('pointerdown', e => {
+  const g = e.target.closest?.('.grip'); if (!g) return;
+  e.preventDefault(); const col = g.parentElement, x0 = e.clientX, w0 = col.offsetWidth;
+  g.setPointerCapture?.(e.pointerId); g.classList.add('on');
+  const mv = ev => { const w = Math.max(130, Math.min(560, w0 + ev.clientX - x0)); col.style.width = w + 'px'; S.settings.ganttLbl = w; };
+  const up = () => { g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up); g.classList.remove('on'); persist(); keepGanttScroll(render); };
+  g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+});
 function gantt(p, tasks, sp) {
-  const px = { hari: 26, minggu: 9, bulan: 3.2 }[zoom], LW = 0, LBL = 168, RH = 48, HH = 40;
+  const LBL = ganttLbl(), CPL = Math.max(14, Math.floor((LBL - 16) / 6.1)), PCL = Math.floor((LBL - 26) / 5.2);
+  const wrap = (txt, n, max) => { const ln = ['']; String(txt).split(/\s+/).forEach(w => { const c = ln[ln.length - 1]; if ((c + ' ' + w).trim().length > n && c) ln.push(w); else ln[ln.length - 1] = (c + ' ' + w).trim(); });
+    if (ln.length > max) { ln.length = max; ln[max - 1] = ln[max - 1].slice(0, n - 1) + '…'; } return ln; };
+  const maxL = p.tasks.reduce((a, t) => Math.max(a, wrap(t.title, CPL, 3).length), 1), RH = maxL >= 3 ? 62 : 48;
+  const px = { hari: 26, minggu: 9, bulan: 3.2 }[zoom], LW = 0, HH = 40;
   const s0 = addDays(pd(sp.start), -2), e0 = addDays(pd(sp.end), 3);
   const nd = Math.round((e0 - s0) / DAY) + 1, W = LW + nd * px;
   const rows = [];
@@ -1127,22 +1153,20 @@ function gantt(p, tasks, sp) {
   const pos = {};
   rows.forEach((r, i) => {
     const y = HH + i * RH;
-    if (r.phase) { g += `<rect x="0" y="${y}" width="${W}" height="${RH}" fill="#4FD1C512"/>`; lf += `<rect x="0" y="${y}" width="${LBL}" height="${RH}" fill="#4FD1C512"/><text x="6" y="${y + 29}" fill="#4FD1C5" font-weight="700">Fasa: ${esc(r.phase.slice(0, 20))}</text>`; return; }
+    if (r.phase) { g += `<rect x="0" y="${y}" width="${W}" height="${RH}" fill="#4FD1C512"/>`; lf += `<rect x="0" y="${y}" width="${LBL}" height="${RH}" fill="#4FD1C512"/><text x="6" y="${y + RH / 2 + 4}" fill="#4FD1C5" font-weight="700">Fasa: ${esc(wrap(r.phase, CPL - 6, 1)[0])}</text>`; return; }
     const t = r.t, x1 = X(t.start), x2 = X(t.end) + px, prog = t.status === 'Selesai' ? 100 : (t.progress || 0);
     const late = t.end < fd(today()) && t.status !== 'Selesai';
     const col = t.status === 'Selesai' ? '#48BB78' : late ? '#F56565' : t.priority === 'Tinggi' ? '#F5B93A' : '#63B3ED';
     pos[t.id] = { x1, x2, y: y + RH / 2 };
     { // nama penuh dalam 2 baris + PIC
-      const words = t.title.split(/\s+/), ln = ['']; words.forEach(w => { const c = ln[ln.length - 1]; if ((c + ' ' + w).trim().length > 24 && c) ln.push(w); else ln[ln.length - 1] = (c + ' ' + w).trim(); });
-      if (ln.length > 2) { ln.length = 2; ln[1] = ln[1].slice(0, 22) + '…'; }
-      const ty = ln.length > 1 ? y + 15 : y + 20;
+      const ln = wrap(t.title, CPL, RH > 48 ? 3 : 2), blockH = ln.length * 13 + (t.pic ? 12 : 0), ty = y + (RH - blockH) / 2 + 10;
       lf += `<text x="8" y="${ty}" fill="#E2E8F0" font-size="11">${ln.map((l, k) => `<tspan x="8" dy="${k ? 13 : 0}">${esc(l)}</tspan>`).join('')}</text>`;
-      if (t.pic) lf += `<text x="8" y="${y + (ln.length > 1 ? 42 : 36)}" fill="#8A9BB8" font-size="9">👤 ${esc(t.pic.slice(0, 26))}</text>`;
+      if (t.pic) lf += `<text x="8" y="${ty + ln.length * 13 + 1}" fill="#8A9BB8" font-size="9">👤 ${esc(t.pic.length > PCL ? t.pic.slice(0, PCL - 1) + '…' : t.pic)}</text>`;
       lf += `<line x1="0" x2="${LBL}" y1="${y + RH}" y2="${y + RH}" stroke="#1B2740"/>`;
     }
-    g += `<rect x="${x1}" y="${y + 13}" width="${Math.max(3, x2 - x1)}" height="${RH - 26}" rx="4" fill="${col}" opacity=".35"/>`;
-    g += `<rect x="${x1}" y="${y + 13}" width="${Math.max(0, (x2 - x1) * prog / 100)}" height="${RH - 26}" rx="4" fill="${col}"/>`;
-    if (x2 - x1 > 58) g += `<text x="${x1 + 5}" y="${y + 28}" fill="#04121A" font-weight="700" font-size="11">${workDays(t.start, t.end)} h.k · ${prog}%</text>`; else g += `<text x="${x2 + 4}" y="${y + 28}" fill="#8A9BB8" font-size="10">${workDays(t.start, t.end)} h.k</text>`;
+    g += `<rect x="${x1}" y="${y + RH / 2 - 11}" width="${Math.max(3, x2 - x1)}" height="22" rx="4" fill="${col}" opacity=".35"/>`;
+    g += `<rect x="${x1}" y="${y + RH / 2 - 11}" width="${Math.max(0, (x2 - x1) * prog / 100)}" height="22" rx="4" fill="${col}"/>`;
+    if (x2 - x1 > 58) g += `<text x="${x1 + 5}" y="${y + RH / 2 + 4}" fill="#04121A" font-weight="700" font-size="11">${workDays(t.start, t.end)} h.k · ${prog}%</text>`; else g += `<text x="${x2 + 4}" y="${y + RH / 2 + 4}" fill="#8A9BB8" font-size="10">${workDays(t.start, t.end)} h.k</text>`;
   });
   p.tasks.forEach(t => (t.deps || []).forEach(d => { const a = pos[d], b = pos[t.id]; if (a && b) g += `<path d="M${a.x2} ${a.y} H${a.x2 + 6} V${b.y} H${b.x1}" fill="none" stroke="#B794F4" stroke-width="1.2" opacity=".8"/><circle cx="${b.x1}" cy="${b.y}" r="2.5" fill="#B794F4"/>`; }));
   const tx = LW + Math.round((today() - s0) / DAY) * px + px / 2;
