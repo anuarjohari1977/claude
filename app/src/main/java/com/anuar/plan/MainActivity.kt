@@ -29,6 +29,7 @@ import androidx.core.view.WindowInsetsCompat
 import java.io.File
 
 class MainActivity : AppCompatActivity() {
+    companion object { @Volatile var visible = false }
     private lateinit var web: WebView
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private val PICK = 7001
@@ -45,6 +46,8 @@ class MainActivity : AppCompatActivity() {
         root.addView(web, android.widget.FrameLayout.LayoutParams(
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
         setContentView(root)
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 77)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
@@ -175,8 +178,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        visible = true
         if (::web.isInitialized) web.evaluateJavascript("window.onAppResume&&window.onAppResume()", null)
     }
+
+    override fun onPause() { super.onPause(); visible = false }
 
     fun runJs(js: String) = runOnUiThread { web.evaluateJavascript(js, null) }
 
@@ -235,6 +241,18 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun updInstall() = Updater.install(a)
+
+        @JavascriptInterface
+        fun aiStart(id: String, apiKey: String, body: String) = AiClient.start(a, id, apiKey, body)
+
+        @JavascriptInterface
+        fun aiCancel(id: String) = AiClient.cancel(id)
+
+        @JavascriptInterface
+        fun keepAwake(on: Boolean) = a.runOnUiThread {
+            if (on) a.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else a.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
 
         @JavascriptInterface
         fun versionCode(): Int = BuildConfig.VERSION_CODE

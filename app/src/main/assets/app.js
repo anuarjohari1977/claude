@@ -1330,28 +1330,67 @@ Disediakan oleh, tarikh, versi
 Gunakan data sebenar daripada plan dan dokumen rujukan.`
 };
 /* ---- Automated umum: strim teks ---- */
-async function claudeStream({ system, content, maxTokens = 8000, onText }) {
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-api-key': S.settings.apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-    body: JSON.stringify({ model: S.settings.model, max_tokens: maxTokens, stream: true, system, messages: [{ role: 'user', content }] })
+/* ===== Panggilan Automated yang tahan gangguan: native (Android) + cuba semula + sambung ===== */
+const AI_CB = {};
+window.__ai = (id, kind, data) => { const c = AI_CB[id]; if (!c) return; if (kind === 'delta') c.delta(data); else if (kind === 'done') { delete AI_CB[id]; c.done(data); } else { delete AI_CB[id]; c.fail(data); } };
+function aiAttempt({ system, messages, maxTokens, onDelta }) {
+  const body = JSON.stringify({ model: S.settings.model, max_tokens: maxTokens, stream: true, system, messages });
+  if (isAndroid && Android.aiStart) return new Promise((res, rej) => {
+    const id = uid(); let text = '';
+    AI_CB[id] = { delta: d => { text += d; onDelta(d); }, done: stop => res({ text, stop }), fail: j => { let e; try { e = JSON.parse(j); } catch (x) { e = { message: j, retry: true }; } const er = new Error(e.message); er.retry = e.retry; er.status = e.status; er.partial = text; rej(er); } };
+    Android.aiStart(id, S.settings.apiKey, body);
   });
-  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(`${r.status} ${e.error?.message || r.statusText}`); }
-  const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', text = '', last = 0;
-  while (true) {
-    const { done, value } = await rd.read(); if (done) break;
-    buf += dec.decode(value, { stream: true });
-    let i; while ((i = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-      if (!line.startsWith('data:')) continue;
-      let ev; try { ev = JSON.parse(line.slice(5)); } catch (e) { continue; }
-      if (ev.type === 'content_block_delta' && ev.delta?.text) text += ev.delta.text;
-      if (ev.type === 'error') throw new Error(ev.error?.message || 'Ralat strim');
+  return (async () => {
+    let text = '', stop = '';
+    try {
+      const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': S.settings.apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }, body });
+      if (!r.ok) { const e = await r.json().catch(() => ({})); const er = new Error(`${r.status} ${e.error?.message || r.statusText}`); er.status = r.status; er.retry = r.status === 429 || r.status === 408 || r.status >= 500; throw er; }
+      const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+      while (true) {
+        const { done, value } = await rd.read(); if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i; while ((i = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+          if (!line.startsWith('data:')) continue;
+          let ev; try { ev = JSON.parse(line.slice(5)); } catch (e) { continue; }
+          if (ev.type === 'content_block_delta' && ev.delta?.text) { text += ev.delta.text; onDelta(ev.delta.text); }
+          if (ev.type === 'message_delta' && ev.delta?.stop_reason) stop = ev.delta.stop_reason;
+          if (ev.type === 'error') { const er = new Error(ev.error?.message || 'Ralat strim'); er.retry = true; throw er; }
+        }
+      }
+      return { text, stop };
+    } catch (e) { if (e.retry === undefined) { e.retry = true; e.message = 'Sambungan terputus (' + e.message + ')'; } e.partial = text; throw e; }
+  })();
+}
+let NO_PREFILL = false;
+async function claudeStream({ system, content, maxTokens = 8000, onText, onStatus }) {
+  const MAX_TRY = 4, WAIT = [3000, 8000, 15000, 25000];
+  let acc = '', tries = 0, conts = 0, last = 0;
+  const emit = () => { if (onText && Date.now() - last > 250) { onText(acc); last = Date.now(); } };
+  const status = m => { onStatus ? onStatus(m) : toast(m); };
+  if (isAndroid && Android.keepAwake) Android.keepAwake(true);
+  try {
+    while (true) {
+      const canPrefill = !NO_PREFILL && acc.trim().length > 200;
+      const messages = [{ role: 'user', content }];
+      if (canPrefill) messages.push({ role: 'assistant', content: acc.replace(/\s+$/, '') });
+      else acc = '';
+      const base = acc.replace(/\s+$/, ''); if (canPrefill) acc = base;
+      try {
+        const r = await aiAttempt({ system, messages, maxTokens, onDelta: d => { acc += d; emit(); } });
+        if (r.stop === 'max_tokens' && conts < 2 && !NO_PREFILL) { conts++; status(`Jawapan panjang — menyambung (${conts}/2)…`); continue; }
+        break;
+      } catch (e) {
+        // model tidak menyokong sambungan (prefill) -> mula semula tanpa prefill
+        if (canPrefill && e.status === 400 && /prefill|assistant|final message|continu/i.test(e.message)) { NO_PREFILL = true; acc = ''; continue; }
+        if (!e.retry || ++tries >= MAX_TRY) throw e;
+        status(`${/^\d/.test(e.message) && +e.message.slice(0, 3) === 529 || /overload/i.test(e.message) ? 'Server sibuk' : 'Sambungan terputus'} — mencuba semula ${tries + 1}/${MAX_TRY}${acc.trim().length > 200 && !NO_PREFILL ? ' (sambung dari teks diterima)' : ''}…`);
+        await new Promise(r => setTimeout(r, WAIT[tries - 1]));
+      }
     }
-    if (onText && Date.now() - last > 250) { onText(text); last = Date.now(); }
-  }
-  onText?.(text);
-  return text;
+  } finally { if (isAndroid && Android.keepAwake) Android.keepAwake(false); }
+  onText?.(acc);
+  return acc;
 }
 function docBlocks(docs, budget = 300000) {
   const content = [];
@@ -1391,25 +1430,7 @@ window.runAI = async kind => {
   setTimeout(() => { if (busy) setOut('', true); document.getElementById('out_' + kind)?.scrollIntoView({ behavior: 'smooth' }); }, 60);
   let text = '', ok = false;
   try {
-    const r = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': S.settings.apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: JSON.stringify({ model: S.settings.model, max_tokens: kind === 'dokumen' ? 16000 : 10000, stream: true, system: SYS(p), messages: [{ role: 'user', content }] })
-    });
-    if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(`${r.status} ${e.error?.message || r.statusText}`); }
-    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', last = 0;
-    while (true) {
-      const { done, value } = await rd.read(); if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let i; while ((i = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-        if (!line.startsWith('data:')) continue;
-        let ev; try { ev = JSON.parse(line.slice(5)); } catch (e) { continue; }
-        if (ev.type === 'content_block_delta' && ev.delta?.text) text += ev.delta.text;
-        if (ev.type === 'error') throw new Error(ev.error?.message || 'Ralat strim');
-      }
-      if (Date.now() - last > 250) { setOut(text, true); last = Date.now(); }
-    }
+    text = await claudeStream({ system: SYS(p), content, maxTokens: kind === 'dokumen' ? 16000 : 10000, onText: tx => { text = tx; setOut(tx, true); } });
     p.ai[kind] = { text, at: Date.now() };
     if (kind === 'durasi') { const j = parseJsonBlock(text); if (j?.summary || j?.tasks) p.ai[kind].plan = j; else toast('Anggaran JSON tidak ditemui — rujuk teks'); }
     if (kind === 'struktur') { const plan = parsePlan(text); if (plan) p.ai[kind].plan = plan; else toast('Struktur JSON tidak ditemui — lihat teks'); }
