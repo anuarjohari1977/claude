@@ -28,6 +28,16 @@ services:
       # Claude AI untuk tab Penilaian AI (Master Root)
       ANTHROPIC_API_KEY: ""
       CLAUDE_MODEL: "claude-sonnet-5-5"
+    # Salinan terakhir data Box (log masuk tetap jalan jika Box terputus seketika)
+    volumes:
+      - isd-cache:/app/cache
+    # DNS awam — elak "fetch failed" akibat DNS Docker tidak stabil
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     # Jika domain Box tidak dapat dicapai dari dalam container (DNS dalaman):
     # extra_hosts:
     #   - "box.fhsbatwork.com.my:host-gateway"
+
+volumes:
+  isd-cache:

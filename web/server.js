@@ -9,6 +9,9 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const https = require('https');
+const dns = require('dns');
+try { dns.setDefaultResultOrder('ipv4first'); } catch {}
 
 const PORT = +(process.env.PORT || 8080);
 const BOX_LINK = process.env.BOX_LINK || 'https://box.fhsbatwork.com.my/s/ePDe5kdfxjdkeai';
@@ -28,11 +31,56 @@ const BOX_CSV = 'ISD_Data.csv';
 // (cth. Box di pelayan yang sama: http://172.17.0.1:8080 atau http://nama-container-box)
 const BOX_ORIGIN = (process.env.BOX_ORIGIN || '').replace(/\/$/, '');
 if (process.env.BOX_TLS_INSECURE === '1') process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';   // sijil dalaman / rantaian tidak lengkap
+setInterval(() => { for (const n of [F.USERS, F.TICKETS, F.UPDATES]) getJson(n).catch(() => {}); }, 120000).unref?.();
+setTimeout(() => { for (const n of [F.USERS, F.TICKETS, F.UPDATES, F.NOTICES]) getJson(n).catch(e => console.warn('Mula: Box', e.message)); }, 1500);
 function share(link, pw) {
   const u = new URL(link); const seg = u.pathname.split('/').filter(Boolean);
   const token = seg[seg.indexOf('s') + 1];
   return { base: BOX_ORIGIN || u.origin, host: u.host, token, pw };
 }
+/* Sambungan ke Box guna modul https terus (bukan fetch): IPv4 sahaja, tiada keep-alive (elak soket basi),
+ * cache DNS (guna IP terakhir jika DNS gagal), cuba semula 4 kali dengan selang meningkat. */
+const DNS_CACHE = new Map();
+function lookup4(host, opts, cb) {
+  if (typeof opts === 'function') { cb = opts; opts = {}; }
+  dns.lookup(host, { family: 4 }, (err, addr, fam) => {
+    if (!err) { DNS_CACHE.set(host, addr); return opts && opts.all ? cb(null, [{ address: addr, family: 4 }]) : cb(null, addr, 4); }
+    const c = DNS_CACHE.get(host);
+    if (c) { console.warn('DNS gagal untuk', host, '- guna IP terakhir', c); return opts && opts.all ? cb(null, [{ address: c, family: 4 }]) : cb(null, c, 4); }
+    cb(err);
+  });
+}
+function rawReq(url, { method = 'GET', headers = {}, body = null, timeout = 60000 } = {}) {
+  return new Promise((ok, no) => {
+    const u = new URL(url), mod = u.protocol === 'https:' ? https : http;
+    const b = body == null ? null : (Buffer.isBuffer(body) ? body : Buffer.from(String(body)));
+    const h = { ...headers, Connection: 'close' }; if (b) h['Content-Length'] = b.length;
+    const rq = mod.request({ protocol: u.protocol, hostname: u.hostname, port: u.port || undefined, path: u.pathname + u.search, method, headers: h,
+      family: 4, lookup: lookup4, agent: false, servername: h.Host ? String(h.Host).split(':')[0] : u.hostname,
+      rejectUnauthorized: process.env.BOX_TLS_INSECURE !== '1' }, rs => {
+      const ch = []; rs.on('data', d => ch.push(d)); rs.on('error', e => no(Object.assign(new Error('fetch failed'), { cause: e })));
+      rs.on('end', () => ok({ status: rs.statusCode, headers: rs.headers, body: Buffer.concat(ch) }));
+    });
+    rq.setTimeout(timeout, () => rq.destroy(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })));
+    rq.on('error', e => no(Object.assign(new Error('fetch failed'), { cause: e })));
+    if (b) rq.write(b); rq.end();
+  });
+}
+async function boxReq(url, opt) {
+  const waits = [0, 600, 1500, 3500]; let err;
+  for (const w of waits) {
+    if (w) await new Promise(z => setTimeout(z, w));
+    try { return await rawReq(url, opt); } catch (e) { err = e; console.warn(new Date().toISOString(), 'Box cuba semula:', (e.cause && (e.cause.code || e.cause.message)) || e.message); }
+  }
+  throw err;
+}
+/** Salinan terakhir yang berjaya (memori + cakera) — log masuk & paparan tetap jalan jika Box terputus seketika. */
+const CACHE_DIR = process.env.CACHE_DIR || path.join(__dirname, 'cache');
+try { fs.mkdirSync(CACHE_DIR, { recursive: true }); } catch {}
+const diskPath = n => path.join(CACHE_DIR, n.replace(/[^\w.-]/g, '_') + '.cache');
+function diskSave(n, v) { try { fs.writeFileSync(diskPath(n), JSON.stringify(v)); } catch {} }
+function diskLoad(n) { try { return JSON.parse(fs.readFileSync(diskPath(n), 'utf8')); } catch { return null; } }
+
 /** Mesej ralat rangkaian yang jelas (Node hanya beri "fetch failed"). */
 function netErr(e, url) {
   const c = e && e.cause; const code = (c && (c.code || c.errno)) || '';
@@ -67,10 +115,8 @@ async function dav(sh, method, name, body, headers = {}) {
       if (ep.auth) h.Authorization = ep.auth;
       if (BOX_ORIGIN) h.Host = sh.host;   // kekalkan nama hos asal bila guna alamat dalaman
       let r;
-      try { r = await fetch(ep.url, { method, headers: h, body, signal: AbortSignal.timeout(60000) }); }
-      catch (e1) { await new Promise(z => setTimeout(z, 800)); try { r = await fetch(ep.url, { method, headers: h, body, signal: AbortSignal.timeout(60000) }); } catch (e2) { throw netErr(e2, ep.url); } }
-      const buf = Buffer.from(await r.arrayBuffer());
-      const res = { code: r.status, body: buf, etag: normEtag(r.headers.get('etag')) };
+      try { r = await boxReq(ep.url, { method, headers: h, body, timeout: 60000 }); } catch (e2) { throw netErr(e2, ep.url); }
+      const res = { code: r.status, body: r.body, etag: normEtag(r.headers.etag) };
       if (r.status === 401 || r.status === 405 || (r.status === 404 && method !== 'GET' && i === 0)) { last = res; continue; }
       if (r.status < 400 || r.status === 404 || r.status === 412) { davMode = ep.url.includes('/public.php/webdav/') ? 0 : 1; return res; }
       last = res;
@@ -80,15 +126,27 @@ async function dav(sh, method, name, body, headers = {}) {
   throw lastErr || new Error('Box tak dapat dihubungi');
 }
 const cache = new Map();   // nama → {obj, etag, t}
+let BOX_DOWN_UNTIL = 0; const REFRESHING = new Set();
 async function getJson(name, maxAgeMs = 0) {
   const c = cache.get(name);
   if (c && maxAgeMs && Date.now() - c.t < maxAgeMs) return c;
-  const r = await dav(MAIN, 'GET', name);
+  if (Date.now() < BOX_DOWN_UNTIL) {   // Box baru gagal — terus guna salinan, segarkan di latar
+    const old = (c && c.obj) ? c : diskLoad(name);
+    if (old && old.obj) { if (!REFRESHING.has(name)) { REFRESHING.add(name); dav(MAIN, 'GET', name).then(() => { BOX_DOWN_UNTIL = 0; }).catch(() => {}).finally(() => REFRESHING.delete(name)); } return { ...old, stale: true }; }
+  }
+  let r;
+  try { r = await dav(MAIN, 'GET', name); BOX_DOWN_UNTIL = 0; }
+  catch (e) {
+    BOX_DOWN_UNTIL = Date.now() + 30000;
+    const old = (c && c.obj) ? c : diskLoad(name);
+    if (old && old.obj) { console.warn('Box tidak dapat dicapai, guna salinan terakhir', name, '-', e.message); return { ...old, stale: true }; }
+    throw e;
+  }
   if (r.code === 404) { const v = { obj: null, etag: null, t: Date.now() }; cache.set(name, v); return v; }
   if (r.code >= 200 && r.code < 300) {
     const txt = r.body.toString('utf8');
     const v = { obj: txt.trim() ? JSON.parse(txt) : null, etag: r.etag, t: Date.now() };
-    cache.set(name, v); return v;
+    cache.set(name, v); if (name !== F.GEO) diskSave(name, v); return v;
   }
   throw new Error(r.code === 401 || r.code === 403 ? `Box tolak akses HTTP ${r.code}` : `Box HTTP ${r.code}`);
 }

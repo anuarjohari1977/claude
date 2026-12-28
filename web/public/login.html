@@ -83,7 +83,10 @@ function msg(s,ok){const m=document.getElementById('msg');m.textContent=s;m.clas
 function busy(b){['bL','bR'].forEach(i=>document.getElementById(i).classList.toggle('dis',b))}
 async function doLogin(){ const ph=v('lp'), pin=v('lpin');
  if(!ph||!pin){msg('Isi no. telefon dan PIN',false);return}
- busy(true);msg('Menyemak…',true);const r=await api(B+'/api/login',{phone:ph,pin:pin}); busy(false);
+ busy(true);msg('Menyemak…',true);let r=await api(B+'/api/login',{phone:ph,pin:pin});
+ for(let k=1;k<=2&&!r.ok&&/fetch|Box|sambungan|tamat masa|DNS/i.test(r.err||'');k++){msg('Menyambung semula ke pelayan… ('+k+'/2)',true); await new Promise(z=>setTimeout(z,2500)); r=await api(B+'/api/login',{phone:ph,pin:pin});}
+ busy(false);
+ if(!r.ok&&/fetch failed/i.test(r.err||'')) r.err='Pelayan sementara tidak dapat capai Box. Cuba lagi sebentar. (Jika berterusan, maklumkan admin: buka /diag)';
  if(!r.ok){msg(r.err||'Gagal',false);return}
  try{localStorage.setItem('isd_t',r.token||'')}catch(e){}
  msg('Berjaya — membuka paparan…',true); location.replace(B+'/') }
