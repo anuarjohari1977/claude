@@ -588,7 +588,12 @@ window.taskAI = async () => {
   TD.busy = true; TD.ai = { text: '', at: Date.now() }; const btn = $('#t_aibtn'), b2 = $('#t_aibtn2'); if (b2) b2.disabled = true; if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Automated sedang menganalisa…'; }
   taskAIRender(true); $('#t_aiout')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   try {
-    const text = await claudeStream({ system: SYS(p), content, maxTokens: 12000, onText: tx => { const el = $('#t_aitext'); if (el) el.innerHTML = md(tx.replace(/```json[\s\S]*?(```|$)/g, '')) + ' <span class="spin"></span>'; } });
+    const t0 = Date.now(), x = { status: 'membaca dokumen…' };
+    const prog = tx => { const el = $('#t_aitext'); if (!el) return; if (tx !== undefined) streamState(x, tx); const sec = Math.round((Date.now() - t0) / 1000);
+      el.innerHTML = `<div class="mut" style="font-size:12px;margin-bottom:6px"><span class="spin"></span> ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')} · ${esc(x.status)}${x.titles?.length ? ` · ${x.titles.length} tugasan diterima` : ''}</div>`
+        + (x.titles?.length ? `<ol style="margin:0 0 6px 18px;font-size:12px">${x.titles.map(t => `<li>${esc(t)}</li>`).join('')}</ol>` : '') + md((x.last || '').replace(/```json[\s\S]*?(```|$)/g, '')); };
+    const tick = setInterval(() => prog(), 1000);
+    let text; try { text = await claudeStream({ system: SYS(p), content, maxTokens: 24000, onText: tx => { x.last = tx; prog(tx); }, onStatus: m => { x.status = m; prog(); } }); } finally { clearInterval(tick); }
     let plan = taskPlanFrom(text);
     if (!plan) plan = planFromStepTable(text);
     if (!plan) { if (btn) btn.innerHTML = '<span class="spin"></span> Menyusun tugasan daripada analisa…'; plan = await extractTaskPlan(p, text); }
@@ -825,7 +830,7 @@ window.openLayoutAI = async keepSel => {
     <button class="btn gold full" id="lay_btn" onclick="layoutAI()" ${LAY.busy ? 'disabled' : ''}>✦ Analisa & lengkapkan semua bahagian</button>
     <div id="lay_out"></div>`);
   LAY.sel = sel; layoutDocsRender();
-  if (LAY.busy) layoutOut(P().ai.susunatur?.text || '', true);
+  if (LAY.busy) { const o = $('#lay_out'); if (o) o.innerHTML = '<div id="lay_prog"></div>'; layProgress(); }
 };
 async function layoutDocsRender() {
   const el = $('#lay_docs'); if (!el) return; const p = P();
@@ -886,30 +891,101 @@ PENTING: MULAKAN jawapan dengan blok \`\`\`json di bawah (SEBELUM laporan Markdo
 SERTA-MERTA selepas blok json tugasan (masih sebelum laporan Markdown), keluarkan SATU LAGI blok \`\`\`json untuk bahagian lain dalam app (tiada komen):
 {"project":{"summary":"ringkasan eksekutif 3-5 ayat","objective":"","scope_in":[""],"scope_out":[""],"milestones":[{"name":"","date":"YYYY-MM-DD","deliverable":""}],"risks":[{"risk":"","prob":"Tinggi|Sederhana|Rendah","impact":"Tinggi|Sederhana|Rendah","mitigation":"","owner":""}],"assumptions":[""],"decisions":[""],"resources":[{"role":"","who":"","tasks":""}]},"duration":{"workdays":0,"calendar_days":0,"weeks":0,"start":"YYYY-MM-DD","end_optimistic":"YYYY-MM-DD","end_likely":"YYYY-MM-DD","end_pessimistic":"YYYY-MM-DD","buffer_days":0,"confidence":"Tinggi|Sederhana|Rendah","critical_path":["tajuk tugasan"]}}
 Isi SEMUA medan berdasarkan dokumen — maklumat ini dipaparkan dalam bahagian Projek, Timeplan dan Analisis.`;
+/* ---- prompt padat (JSON sahaja) — dua permintaan selari supaya pantas & tidak terpotong ---- */
+const LAY_TASKS_PROMPT = (p, note) => `Analisa SEMUA dokumen yang dilampirkan dan bina SENARAI TUGASAN LENGKAP projek ${projType(p)} "${p.name}" (untuk senarai tugasan & carta Gantt).
+
+TUGASAN SEDIA ADA (ref = id; kekalkan ref untuk tugasan yang sama, jangan gugurkan):
+${JSON.stringify(p.tasks.map(t => ({ ref: t.id, fasa: t.phase, tajuk: t.title, pic: t.pic, mula: t.start, tamat: t.end, status: t.status })))}
+
+PERATURAN:
+- Susun ikut urutan pelaksanaan; fasa logik; 5–30 tugasan (gabungkan langkah kecil).
+- Tarikh ikut hari kerja & cuti dalam tetapan${p.start ? `; mula seawal ${p.start}` : ''}${p.end ? `; sasaran siap ${p.end}` : ''}. "deps" = ref tugasan yang mesti siap dahulu.
+- o/m/p = anggaran hari kerja optimistik / paling mungkin / pesimistik.
+- PADAT: "desc" maks 2 ayat; "steps" 3–6 langkah, setiap satu maks 20 patah perkataan; "verify" maks 3.
+- Jangan ubah status tugasan yang sudah bermula.
+${note ? '- ARAHAN PENGGUNA: ' + note : ''}
+Keluarkan HANYA satu blok \`\`\`json (tiada teks lain, tiada komen):
+{"tasks":[{"ref":"id sedia ada atau N1,N2..","phase":"","title":"","desc":"","pic":"","start":"YYYY-MM-DD","end":"YYYY-MM-DD","o":1,"m":2,"p":3,"hours":0,"priority":"Tinggi|Sederhana|Rendah","deps":["ref"],"objective":"","steps":[""],"verify":[""],"deliverable":"","done":"","refs":"nama dokumen"}]}`;
+const LAY_PROJ_PROMPT = (p, note) => `Analisa SEMUA dokumen yang dilampirkan untuk projek ${projType(p)} "${p.name}". Ekstrak maklumat projek untuk paparan app.
+PADAT: setiap senarai maks 8 item, setiap item maks 25 patah perkataan.${note ? ' ARAHAN PENGGUNA: ' + note : ''}
+Keluarkan HANYA satu blok \`\`\`json (tiada teks lain, tiada komen):
+{"project":{"summary":"ringkasan eksekutif 3-5 ayat","objective":"","scope_in":[""],"scope_out":[""],"milestones":[{"name":"","date":"YYYY-MM-DD","deliverable":""}],"risks":[{"risk":"","prob":"Tinggi|Sederhana|Rendah","impact":"Tinggi|Sederhana|Rendah","mitigation":"","owner":""}],"assumptions":[""],"decisions":[""],"resources":[{"role":"","who":"","tasks":""}]}}`;
+// anggaran durasi dikira daripada tugasan yang dijadualkan (konsisten dengan carta Gantt)
+function localDuration(p) {
+  const sp = projectSpan(p); if (!sp.start || !sp.end) return null;
+  const sum = k => p.tasks.reduce((a, t) => a + (+t.pert?.[k] || workDays(t.start, t.end) || 0), 0), m = sum('m') || 1;
+  const wd = workDays(sp.start, sp.end), crit = analyse(p).crit.path.map(t => t.title);
+  return { workdays: wd, calendar_days: calDays(sp.start, sp.end), weeks: +(calDays(sp.start, sp.end) / 7).toFixed(1), start: sp.start, end_likely: sp.end,
+    end_optimistic: endFromWorkDays(sp.start, Math.max(1, Math.round(wd * sum('o') / m))), end_pessimistic: endFromWorkDays(sp.start, Math.max(1, Math.round(wd * sum('p') / m))),
+    buffer_days: Math.max(0, Math.round(wd * (sum('p') / m - 1) / 2)), confidence: sum('p') / m > 1.6 ? 'Rendah' : sum('p') / m > 1.3 ? 'Sederhana' : 'Tinggi', critical_path: crit };
+}
+// dokumen susun atur dijana dalam app daripada data (pantas, sentiasa lengkap)
+function buildLayoutMd(p) {
+  const c = p.claude?.project || {}, L = [], li = a => (a || []).filter(Boolean).map(x => `- ${x}`).join('\n'), cell = v => String(v ?? '').replace(/\|/g, '/').replace(/\n+/g, ' ');
+  L.push(`# Susun Atur & Keterangan — ${p.name}`, `Jenis projek: ${projType(p)} · Disediakan oleh: ${p.owner || 'KHAIRUL ANUAR JOHARI'} · ${new Date().toLocaleDateString('ms-MY')}`);
+  L.push('## 1. Ringkasan skop', c.summary || p.objective || '-');
+  if (c.scope_in?.length) L.push('**Dalam skop:**', li(c.scope_in)); if (c.scope_out?.length) L.push('**Luar skop:**', li(c.scope_out));
+  L.push('## 2. Fasa & milestone');
+  phases(p).forEach(f => { const ts = p.tasks.filter(t => (t.phase || 'Umum') === f); const s0 = ts.map(t => t.start).filter(Boolean).sort()[0], e0 = ts.map(t => t.end).filter(Boolean).sort().pop(); L.push(`- **${f}** — ${fmtD(s0)} → ${fmtD(e0)} (${ts.length} tugasan)`); });
+  if (c.milestones?.length) L.push(['| Milestone | Tarikh | Deliverable |', '|---|---|---|', ...c.milestones.map(m => `| ${cell(m.name)} | ${fmtD(okDate(m.date))} | ${cell(m.deliverable)} |`)].join('\n'));
+  L.push('## 3. Jadual susun atur', ['| No | Fasa | Tugasan | PIC | Mula | Tamat | H.Kerja | PERT |', '|---|---|---|---|---|---|---|---|',
+    ...p.tasks.map((t, i) => `| ${i + 1} | ${cell(t.phase)} | ${cell(t.title)} | ${cell(t.pic)} | ${fmtD(t.start)} | ${fmtD(t.end)} | ${workDays(t.start, t.end)} | ${pertOf(t) ?? '-'} |`)].join('\n'));
+  L.push('## 4. Keterangan terperinci tugasan');
+  p.tasks.forEach((t, i) => { L.push(`### ${i + 1}. ${t.title}`, `*${t.phase || '-'} · PIC: ${t.pic || '-'} · ${fmtD(t.start)} → ${fmtD(t.end)} (${workDays(t.start, t.end)} hari kerja)*`); if (t.desc) L.push(t.desc); if (t.ai?.text) L.push(t.ai.text); });
+  if (c.risks?.length) L.push('## 5. Risiko', ['| Risiko | Kebarangkalian | Impak | Mitigasi | Pemilik |', '|---|---|---|---|---|', ...c.risks.map(x => `| ${cell(x.risk)} | ${cell(x.prob)} | ${cell(x.impact)} | ${cell(x.mitigation)} | ${cell(x.owner)} |`)].join('\n'));
+  if (c.assumptions?.length || c.decisions?.length) { L.push('## 6. Andaian & keputusan diperlukan'); if (c.assumptions?.length) L.push('**Andaian:**', li(c.assumptions)); if (c.decisions?.length) L.push('**Keputusan diperlukan:**', li(c.decisions)); }
+  return L.join('\n\n');
+}
+// paparan kemajuan langsung
+const LAYP = { t0: 0, tick: null, a: {}, b: {} };
+function layProgress() {
+  const el = $('#lay_prog'); if (!el) return;
+  const sec = Math.round((Date.now() - LAYP.t0) / 1000), mm = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  const row = (lbl, x) => `<div class="row" style="gap:8px;margin:3px 0"><span>${x.done ? '✔' : x.err ? '⚠' : '<span class="spin"></span>'}</span><span class="sp"><b>${lbl}</b> <span class="mut">${esc(x.status || '')}</span></span></div>`;
+  const titles = LAYP.a.titles || [];
+  el.innerHTML = `<div class="card" style="margin-top:10px;border-color:var(--gold)"><div class="row"><b class="sp">⏳ Automated sedang bekerja</b><span class="mut">${mm}</span></div>
+    ${row('Senarai tugasan & jalan kerja', LAYP.a)}${row('Maklumat projek (ringkasan, risiko, milestone)', LAYP.b)}
+    ${titles.length ? `<div class="mut" style="font-size:12px;margin-top:6px">Tugasan diterima (${titles.length}):</div><ol style="margin:4px 0 0 18px;font-size:12px;max-height:180px;overflow:auto">${titles.map(t => `<li>${esc(t)}</li>`).join('')}</ol>` : ''}
+    <div class="mut" style="font-size:11px;margin-top:6px">Berjalan di latar belakang — boleh tutup skrin. Anda akan dimaklumkan bila siap.</div></div>`;
+}
+function streamState(x, tx) {
+  x.chars = tx.length; x.titles = [...tx.matchAll(/"title"\s*:\s*"((?:[^"\\]|\\.)*)"/g)].map(m => m[1].replace(/\\"/g, '"'));
+  x.status = tx.length ? `menerima data… ${(tx.length / 1000).toFixed(1)}k aksara` : 'membaca dokumen…';
+}
 window.layoutAI = async auto => {
   const p = P(); if (!p || LAY.busy) return;
   if (!S.settings.apiKey) { closeModal(); openSettings(); return toast('Masukkan Automated API key dahulu'); }
   const docs = (await docsOf(p.id)).filter(d => LAY.sel.has(d.id));
   if (!docs.length && !p.tasks.length) return toast('Upload PDF atau tambah tugasan dahulu');
   if (!docs.length && !(await confirmBox({ title: 'Tiada dokumen dipilih', ok: 'Teruskan', msg: 'Automated akan melengkapkan semua bahagian berdasarkan data projek & tugasan sahaja. Untuk hasil terbaik, upload PDF (SOW/HLD/BoQ).' }))) return;
-  p.layNote = $('#lay_note').value.trim();
+  p.layNote = ($('#lay_note')?.value || p.layNote || '').trim();
   if (p.ai?.susunatur && auto !== true && !(await confirmBox({ title: 'Analisa semula?', msg: 'Dokumen susun atur Automated yang lama akan diganti dengan analisa baru.', ok: 'Analisa semula' }))) return;
-  const content = docBlocks(docs);
-  content.push({ type: 'text', text: `DATA PROJEK (JSON):\n${projectContext(p)}\n\n${LAYOUT_PROMPT(p, p.layNote)}` });
-  LAY.busy = true; p.ai = p.ai || {}; p.ai.susunatur = { text: '', at: Date.now() };
+  const base = docBlocks(docs), ctx = `DATA PROJEK (JSON):\n${projectContext(p)}\n\n`;
+  const cA = [...base, { type: 'text', text: ctx + LAY_TASKS_PROMPT(p, p.layNote) }], cB = [...base, { type: 'text', text: ctx + LAY_PROJ_PROMPT(p, p.layNote) }];
+  LAY.busy = true; p.ai = p.ai || {};
   const btn = $('#lay_btn'); if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Automated sedang menganalisa dokumen…'; }
-  layoutOut('', true); $('#lay_out')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const out = $('#lay_out'); if (out) out.innerHTML = '<div id="lay_prog"></div>';
+  Object.assign(LAYP, { t0: Date.now(), a: { status: 'menghantar dokumen…' }, b: { status: 'menghantar dokumen…' } });
+  clearInterval(LAYP.tick); LAYP.tick = setInterval(layProgress, 1000); layProgress();
+  $('#lay_out')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const run = (content, x, maxTokens) => claudeStream({ system: SYS(p), content, maxTokens, onText: tx => { streamState(x, tx); layProgress(); }, onStatus: m => { x.status = m; layProgress(); } })
+    .then(t => { x.done = true; x.status = 'siap'; layProgress(); return t; }, e => { x.err = true; x.status = e.message; layProgress(); throw e; });
   try {
-    const text = await claudeStream({ system: SYS(p), content, maxTokens: 16000, onText: tx => { const el = $('#lay_text'); if (el) el.innerHTML = md(tx.replace(/```json[\s\S]*?(```|$)/g, '')) + ' <span class="spin"></span>'; } });
-    const j = parseJsonBlock(text) || (() => { const a = text.indexOf('{"tasks"'); try { return a >= 0 ? JSON.parse(text.slice(a, text.lastIndexOf('}') + 1)) : null; } catch (e) { return null; } })();
-    p.ai.susunatur = { text, at: Date.now(), plan: Array.isArray(j?.tasks) && j.tasks.length ? j.tasks : null };
-    const pj = claudeProjectFrom(text); if (pj) p.claude = { ...pj, at: Date.now() };
-    if (p.ai.susunatur.plan) {
-      const r = applyLayout(p, p.ai.susunatur.plan); autoSchedule(p);
-      save(); toast(`Automated: ${r.add} tugasan dicipta, ${r.upd} dikemas kini · ${r.jk} jalan kerja · carta Gantt dikemas kini`);
-    } else { save(); toast('Analisa siap (tiada JSON tugasan — rujuk dokumen)'); }
+    const [rA, rB] = await Promise.allSettled([run(cA, LAYP.a, 32000), run(cB, LAYP.b, 8000)]);
+    if (rA.status !== 'fulfilled') throw rA.reason;
+    const textA = rA.value, j = parseJsonBlock(textA) || (() => { const a = textA.indexOf('{"tasks"'); try { return a >= 0 ? JSON.parse(textA.slice(a, textA.lastIndexOf('}') + 1)) : null; } catch (e) { return null; } })();
+    const plan = Array.isArray(j?.tasks) && j.tasks.length ? j.tasks : null;
+    if (!plan) throw new Error('Senarai tugasan tidak dapat dibaca daripada jawapan Automated. Cuba lagi atau pilih model lain di Tetapan.');
+    const pj = rB.status === 'fulfilled' ? allJsonBlocks(rB.value).find(o => o.project) : null;
+    p.claude = { project: pj?.project || p.claude?.project || {}, duration: null, at: Date.now() };
+    p.ai.susunatur = { text: '', at: Date.now(), plan };
+    const r = applyLayout(p, plan); autoSchedule(p);
+    p.claude.duration = localDuration(p);
+    p.ai.susunatur.text = buildLayoutMd(p) + '\n\n```json\n' + JSON.stringify({ tasks: plan }) + '\n```\n\n```json\n' + JSON.stringify({ project: p.claude.project, duration: p.claude.duration }) + '\n```';
+    save();
+    toast(`Automated: ${r.add} tugasan dicipta, ${r.upd} dikemas kini · carta Gantt dikemas kini${rB.status !== 'fulfilled' ? ' (maklumat projek gagal — cuba Analisa semula)' : ''}`);
   } catch (e) { p.ai.susunatur = { text: `**Ralat:** ${e.message}\n\nSemak API key, model dan sambungan internet.`, at: Date.now() }; save(); }
-  finally { LAY.busy = false; if (btn) { btn.disabled = false; btn.innerHTML = '✦ Analisa semula'; } layoutOut(p.ai.susunatur.text); render(); }
+  finally { clearInterval(LAYP.tick); LAY.busy = false; if (btn) { btn.disabled = false; btn.innerHTML = '✦ Analisa semula'; } layoutOut(p.ai.susunatur.text); render(); }
 };
 const okDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '') ? s : '';
 window.layoutPreview = () => {
