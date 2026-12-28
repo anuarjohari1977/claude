@@ -182,14 +182,27 @@ function drawGantt(o, p, rows, sp) {
   const font = (sz, b) => { doc.setFont('DejaVu', b ? 'bold' : 'normal'); doc.setFontSize(sz); };
   const num = {}; p.tasks.forEach((t, i) => num[t.id] = i + 1);
   // ukur tinggi setiap baris
-  const meas = rows.map(r => {
-    if (r.phase) return { ...r, h: 6.5 };
-    font(7.6, true); const tl = doc.splitTextToSize(r.t.title, cols[1].w - 2.5);
-    font(6.4, false); let dl = r.t.desc ? doc.splitTextToSize(r.t.desc.replace(/\\n+/g, ' · '), cols[1].w - 2.5) : [];
-    if (dl.length > 4) { dl = dl.slice(0, 4); dl[3] = dl[3].replace(/.{0,2}$/, '…'); }
-    font(6.8, false); const pl = doc.splitTextToSize(r.t.pic || '-', cols[2].w - 2);
-    return { ...r, tl, dl, pl, h: Math.max(9, 2.2 + tl.length * 3.1 + dl.length * 2.7 + 1.2, 2.2 + pl.length * 2.9 + 1) };
+  // ukur baris: mod biasa (keterangan 4 baris) -> padat (1 baris) -> sangat padat (tanpa keterangan)
+  const measure = maxD => rows.map(r => {
+    if (r.phase) return { ...r, h: maxD < 0 ? 5 : 6.5 };
+    font(7.6, true); let tl = doc.splitTextToSize(r.t.title, cols[1].w - 2.5); if (maxD < 0 && tl.length > 2) { tl = tl.slice(0, 2); tl[1] = tl[1].replace(/.{0,2}$/, '…'); }
+    font(6.4, false); let dl = maxD > 0 && r.t.desc ? doc.splitTextToSize(r.t.desc.replace(/\\n+/g, ' · '), cols[1].w - 2.5) : [];
+    if (dl.length > maxD) { dl = dl.slice(0, maxD); if (dl.length) dl[dl.length - 1] = dl[dl.length - 1].replace(/.{0,2}$/, '…'); }
+    font(6.8, false); let pl = doc.splitTextToSize(r.t.pic || '-', cols[2].w - 2); if (maxD < 0 && pl.length > 2) pl = pl.slice(0, 2);
+    return { ...r, tl, dl, pl, h: Math.max(maxD < 0 ? 7 : 9, 2.2 + tl.length * 3.1 + dl.length * 2.7 + 1.2, 2.2 + pl.length * 2.9 + 1) };
   });
+  const fullPage = o.H - o.m.t - o.m.b - 6 - HH - 9, total = ms => ms.reduce((a, r) => a + r.h, 0);
+  // mod satu halaman: tulisan kecil, tajuk maks 2 baris, tanpa keterangan
+  const measureU = () => rows.map(r => {
+    if (r.phase) return { ...r, h: 4.2, u: true };
+    font(6, true); let tl = doc.splitTextToSize(r.t.title, cols[1].w - 2.5); if (tl.length > 2) { tl = tl.slice(0, 2); tl[1] = tl[1].replace(/.{0,2}$/, '…'); }
+    font(5.6, false); let pl = doc.splitTextToSize(r.t.pic || '-', cols[2].w - 2); if (pl.length > 2) { pl = pl.slice(0, 2); pl[1] = pl[1].replace(/.{0,2}$/, '…'); }
+    return { ...r, tl, dl: [], pl, u: true, h: Math.max(5.2, 1.4 + Math.max(tl.length, pl.length, 2) * 2.2) };
+  });
+  let meas = measure(4);
+  if (total(meas) > fullPage) { const m1 = measure(1), m0 = measure(-1), mu = measureU(); meas = [m1, m0, mu].find(m => total(m) <= fullPage) || m1; }
+  // jika keseluruhan carta muat satu halaman tetapi tidak muat baki halaman semasa -> mula halaman baru
+  if (total(meas) <= fullPage && o.y + HH + total(meas) > o.H - o.m.b - 6) { doc.addPage(); o.y = o.m.t; font(10, true); doc.setTextColor(...C.navy); doc.text('Carta Gantt', L, o.y + 4); o.y += 7; }
   let pageRows = [], y0 = 0;
   const header = () => {
     y0 = o.y; doc.setFillColor(...C.head); doc.rect(L, y0, o.cw, HH, 'F');
@@ -215,7 +228,7 @@ function drawGantt(o, p, rows, sp) {
     // garisan grid lajur kiri & sempadan
     doc.setDrawColor(...C.line); doc.setLineWidth(0.2);
     let x = L; cols.forEach(c => { doc.line(x, y0, x, yEnd); x += c.w; }); doc.line(GX, y0, GX, yEnd); doc.line(L + o.cw, y0, L + o.cw, yEnd); doc.line(L, yEnd, L + o.cw, yEnd);
-    pageRows.filter(r => r.phase).forEach(r => { doc.setFillColor(230, 242, 242); doc.rect(L + 0.1, r.y + 0.1, LW - 0.2, r.h - 0.2, 'F'); font(7.4, true); doc.setTextColor(...C.teal); doc.text(`Fasa: ${r.phase}`, L + 1.5, r.y + 4.5); });
+    pageRows.filter(r => r.phase).forEach(r => { doc.setFillColor(230, 242, 242); doc.rect(L + 0.1, r.y + 0.1, LW - 0.2, r.h - 0.2, 'F'); font(r.u ? 6.4 : 7.4, true); doc.setTextColor(...C.teal); doc.text(`Fasa: ${r.phase}`, L + 1.5, r.y + r.h / 2 + 1.3); });
     // kebergantungan (dalam halaman sama)
     const pos = {}; pageRows.forEach(r => { if (r.t) pos[r.t.id] = r; });
     doc.setDrawColor(128, 90, 213); doc.setLineWidth(0.3);
@@ -226,30 +239,31 @@ function drawGantt(o, p, rows, sp) {
   };
   o.ensure(HH + Math.min(28, (meas[0]?.h || 7) + (meas[1]?.h || 0)) + 2); header();
   meas.forEach(r => {
-    if (o.y + r.h > o.H - o.m.b - 6) { finishPage(); doc.addPage(); o.y = o.m.t; header(); }
+    if (o.y + r.h > o.H - o.m.b - 6) { finishPage(); doc.addPage(); o.y = o.m.t; font(8.5, true); doc.setTextColor(...C.navy); doc.text('Carta Gantt (sambungan)', L, o.y + 3.5); o.y += 6; header(); }
     const y = o.y;
     // cuti mingguan
     if (px >= 0.9) for (let i = 0; i < nd; i++) { const d = addDays(s0, i); if (S.settings.weekend.includes(d.getDay())) { doc.setFillColor(241, 244, 248); doc.rect(GX + i * px, y, px, r.h, 'F'); } }
     if (r.phase) {
-      doc.setFillColor(230, 242, 242); doc.rect(L, y, o.cw, r.h, 'F'); pageRows.push({ phase: r.phase, y, h: r.h });
+      doc.setFillColor(230, 242, 242); doc.rect(L, y, o.cw, r.h, 'F'); pageRows.push({ phase: r.phase, y, h: r.h, u: r.u });
       o.y += r.h; return;
     }
     const t = r.t, prog = t.status === 'Selesai' ? 100 : (t.progress || 0), late = t.end && t.end < ts && t.status !== 'Selesai';
     const col = hex(t.status === 'Selesai' ? '#38A169' : late ? '#E53E3E' : t.priority === 'Tinggi' ? '#D69E2E' : '#3182CE');
-    let x = L, ty = y + 3.6;
-    font(7, false); doc.setTextColor(...C.txt); doc.text(String(num[t.id]), x + 1.2, ty); x += cols[0].w;
-    font(7.6, true); doc.text(r.tl, x + 1.2, ty, { lineHeightFactor: 1.15 });
+    const F = r.u ? { n: 5.6, t: 6, p: 5.6, ty: 2.3, lh: 1.05 } : { n: 7, t: 7.6, p: 6.8, ty: 3.6, lh: 1.15 };
+    let x = L, ty = y + F.ty;
+    font(F.n, false); doc.setTextColor(...C.txt); doc.text(String(num[t.id]), x + 1.2, ty); x += cols[0].w;
+    font(F.t, true); doc.text(r.tl, x + 1.2, ty, { lineHeightFactor: F.lh });
     font(6.4, false); doc.setTextColor(...C.mut); if (r.dl.length) doc.text(r.dl, x + 1.2, ty + r.tl.length * 3.1, { lineHeightFactor: 1.2 });
-    x += cols[1].w; font(6.8, false); doc.setTextColor(...C.txt); doc.text(r.pl, x + 1, ty, { lineHeightFactor: 1.2 });
-    x += cols[2].w; doc.text([fmtD(t.start), fmtD(t.end)], x + 1, ty, { lineHeightFactor: 1.25 });
+    x += cols[1].w; font(F.p, false); doc.setTextColor(...C.txt); doc.text(r.pl, x + 1, ty, { lineHeightFactor: r.u ? 1.1 : 1.2 });
+    x += cols[2].w; doc.text([fmtD(t.start), fmtD(t.end)], x + 1, ty, { lineHeightFactor: r.u ? 1.1 : 1.25 });
     x += cols[3].w; doc.text(String(workDays(t.start, t.end)), x + cols[4].w - 1.5, ty, { align: 'right' });
     // bar
     if (t.start && t.end) {
-      const x1 = X(t.start), x2 = X(t.end) + px, yc = y + r.h / 2, bh = 4;
+      const x1 = X(t.start), x2 = X(t.end) + px, yc = y + r.h / 2, bh = r.u ? 3.2 : 4;
       doc.setFillColor(...col.map(v => Math.round(v + (255 - v) * 0.68))); doc.roundedRect(x1, yc - bh / 2, Math.max(0.8, x2 - x1), bh, 0.8, 0.8, 'F');
       if (prog) { doc.setFillColor(...col); doc.roundedRect(x1, yc - bh / 2, Math.max(0.8, (x2 - x1) * prog / 100), bh, 0.8, 0.8, 'F'); }
       const lab = `${workDays(t.start, t.end)} h.k · ${prog}%${late ? ' · LEWAT' : ''}`;
-      font(5.8, true); const lw = doc.getTextWidth(lab);
+      font(r.u ? 5 : 5.8, true); const lw = doc.getTextWidth(lab);
       if (x2 - x1 > lw + 3) { doc.setTextColor(20, 30, 45); doc.text(lab, x1 + 1.8, yc + 1); }
       else if (x2 + lw + 2 < L + o.cw) { doc.setTextColor(...C.mut); doc.text(lab, x2 + 1, yc + 1); }
       else { doc.setTextColor(...C.mut); doc.text(lab, x1 - 1, yc + 1, { align: 'right' }); }
