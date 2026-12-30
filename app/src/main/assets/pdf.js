@@ -213,8 +213,10 @@ function drawGantt(o, p, rows, sp) {
   });
   let meas = measure(4);
   if (total(meas) > fullPage) { const m1 = measure(1), m0 = measure(-1), mu = measureU(), mu0 = measureU(false); meas = [m1, m0, mu, mu0].find(m => total(m) <= fullPage) || m1; }
-  // jika keseluruhan carta muat satu halaman tetapi tidak muat baki halaman semasa -> mula halaman baru
-  if (total(meas) <= fullPage && o.y + HH + total(meas) > o.H - o.m.b - 6) { doc.addPage(); o.y = o.m.t; font(10, true); doc.setTextColor(...C.navy); doc.text('Carta Gantt', L, o.y + 4); o.y += 7; }
+  // tiada ruang kosong: carta bermula terus di bawah tajuk. Jika muat baki halaman dalam mod terperinci, guna itu;
+  // jika tidak, carta disambung ke halaman seterusnya (dengan pengepala) dan bukan dipindah keseluruhan.
+  const rem = o.H - o.m.b - 6 - o.y - HH;
+  if (total(meas) > rem) { const fit = [measure(4), measure(2)].find(m => total(m) <= rem); if (fit) meas = fit; }
   let pageRows = [], y0 = 0;
   const header = () => {
     y0 = o.y; doc.setFillColor(...C.head); doc.rect(L, y0, o.cw, HH, 'F');
@@ -305,7 +307,7 @@ async function timeplanPdf(p) {
   const rows = [];
   phases(p).forEach(f => { const ts = p.tasks.filter(t => (t.phase || 'Umum') === f && t.start && t.end); if (ts.length) { rows.push({ phase: f }); ts.forEach(t => rows.push({ t })); } });
   if (rows.length) {
-    o.heading('Carta Gantt', 2);
+    o.ensure(58); o.heading('Carta Gantt', 2);
     drawGantt(o, p, rows, sp);
     o.text('Petunjuk: biru = biasa · kuning = keutamaan tinggi · hijau = selesai · merah = lewat · ungu = kebergantungan · bahagian pekat = kemajuan · lajur kelabu = hari cuti mingguan · garis merah = hari ini', { size: 7, color: C.mut });
   }
