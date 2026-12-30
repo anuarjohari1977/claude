@@ -1098,8 +1098,8 @@ function updBlock(t) {
   if (!u.length) return '';
   const chip = x => `<span class="chip" style="color:${stColor(x.status)};border-color:${stColor(x.status)}">${esc(x.status)} · ${x.progress}%</span>`;
   const att = x => (x.docs || []).length ? `<div class="thumbs">${x.docs.map(d => thumbTile(d)).join('')}</div>` : '';
-  const one = (x, last) => `<div class="upd${last ? ' last' : ''}"><div class="updrow"><div class="sp" style="min-width:0"><div class="row" style="gap:6px"><b style="font-size:12px">🕒 ${fmtD(x.date)}</b>${chip(x)}<span class="sp"></span>${last ? '' : `<button class="btn sm red" style="padding:2px 7px" onclick="delUpdate('${t.id}','${x.id}')">🗑</button>`}</div>
-    ${x.remark ? `<div style="font-size:13px;white-space:pre-wrap;margin-top:3px">${esc(x.remark)}</div>` : ''}</div>${att(x)}</div></div>`;
+  const one = (x, last) => `<div class="upd${last ? ' last' : ''}"><div class="updrow"><div class="sp" style="min-width:0"><div class="row" style="gap:6px"><b style="font-size:12px">🕒 ${fmtD(x.date)}</b>${chip(x)}<span class="sp"></span><button class="btn sm" style="padding:2px 8px" title="Edit kemas kini" onclick="openUpdate('${t.id}','${x.id}')">✏️ Edit</button>${last ? '' : `<button class="btn sm red" style="padding:2px 7px" onclick="delUpdate('${t.id}','${x.id}')">🗑</button>`}</div>
+    ${x.remark ? `<div class="updrm" style="font-size:13px;white-space:pre-wrap;margin-top:3px" onclick="openUpdate('${t.id}','${x.id}')">${esc(x.remark)}</div>` : ''}</div>${att(x)}</div></div>`;
   return `<div onclick="event.stopPropagation()" style="margin-top:8px">${one(u[0], true)}
     ${u.length > 1 ? `<details class="updh"><summary>Sejarah kemas kini (${u.length})</summary>${u.map(x => one(x, false)).join('')}</details>` : `<div class="row" style="justify-content:flex-end"><button class="btn sm red" style="padding:2px 7px;margin-top:4px" onclick="delUpdate('${t.id}','${u[0].id}')">🗑 Padam kemas kini</button></div>`}</div>`;
 }
@@ -1134,20 +1134,23 @@ window.viewAtt = async id => {
   const im = lb.querySelector('img'); let z = 1; im.onclick = () => { z = z === 1 ? 2.2 : 1; im.style.transform = `scale(${z})`; im.style.cursor = z > 1 ? 'zoom-out' : 'zoom-in'; };
 };
 let UPD = null;
-window.openUpdate = id => {
+window.openUpdate = (id, eid) => {
   const p = P(), t = p.tasks.find(x => x.id === id); if (!t) return;
-  UPD = { tid: id, files: [] };
-  const st = t.status === 'Belum' && !(t.progress > 0) ? 'Berjalan' : t.status;
-  openModal(`<h2>📝 Kemas kini kemajuan</h2><div class="mut">${esc(t.title)}</div>
-    <div class="grid3"><div><label>Tarikh</label><input type="date" id="u_date" value="${fd(today())}"></div>
+  const e = eid ? (t.updates || []).find(x => x.id === eid) : null;
+  UPD = { tid: id, files: [], eid: e?.id || '', keep: e ? (e.docs || []).slice() : [] };
+  const st = e ? e.status : t.status === 'Belum' && !(t.progress > 0) ? 'Berjalan' : t.status;
+  const pv = e ? e.progress : t.status === 'Selesai' ? 100 : (t.progress || 0);
+  openModal(`<h2>${e ? '✏️ Edit kemas kini' : '📝 Kemas kini kemajuan'}</h2><div class="mut">${esc(t.title)}</div>
+    <div class="grid3"><div><label>Tarikh</label><input type="date" id="u_date" value="${e?.date || fd(today())}"></div>
       <div><label>Status</label><select id="u_st">${['Belum', 'Berjalan', 'Selesai', 'Tertangguh'].map(x => `<option ${x === st ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
-      <div><label>Kemajuan %</label><input type="number" id="u_pr" min="0" max="100" value="${t.status === 'Selesai' ? 100 : (t.progress || 0)}"></div></div>
-    <input type="range" id="u_rng" min="0" max="100" step="5" value="${t.status === 'Selesai' ? 100 : (t.progress || 0)}" style="padding:0;margin-top:8px">
-    <label>Remark / catatan kemajuan</label><textarea id="u_rm" style="min-height:110px" placeholder="cth: Cabling inter-rack siap 80%. Fiber MM 25m ke PDSA menunggu patch panel — dijangka siap Jumaat."></textarea>
+      <div><label>Kemajuan %</label><input type="number" id="u_pr" min="0" max="100" value="${pv}"></div></div>
+    <input type="range" id="u_rng" min="0" max="100" step="5" value="${pv}" style="padding:0;margin-top:8px">
+    <label>Remark / catatan kemajuan</label><textarea id="u_rm" style="min-height:110px" placeholder="cth: Cabling inter-rack siap 80%. Fiber MM 25m ke PDSA menunggu patch panel — dijangka siap Jumaat.">${esc(e?.remark || '')}</textarea>
     <div class="aibox"><h3>📎 Lampiran (pilihan)</h3><div id="u_files" class="mut" style="font-size:12px">Tiada lampiran.</div>
       <div class="grid2" style="margin-top:6px"><button class="btn" onclick="updPick(false)">📎 Dokumen / gambar</button><button class="btn" onclick="updPick(true)">📷 Kamera</button></div>
       <div class="mut" style="font-size:11px;margin-top:4px">Lampiran disimpan dalam app dan ke Box: ANUAR_PLAN/${esc(safeFolder(p.name))}/kemaskini/</div></div>
-    <div class="grid2" style="margin-top:12px"><button class="btn" onclick="closeModal()">Batal</button><button class="btn pri" id="u_save" onclick="saveUpdate()">Simpan kemas kini</button></div>`);
+    <div class="grid2" style="margin-top:12px"><button class="btn" onclick="closeModal()">Batal</button><button class="btn pri" id="u_save" onclick="saveUpdate()">${e ? 'Simpan perubahan' : 'Simpan kemas kini'}</button></div>`);
+  updPick.refresh();
   const pr = $('#u_pr'), rg = $('#u_rng'), sel = $('#u_st');
   rg.oninput = () => { pr.value = rg.value; if (+rg.value === 100) sel.value = 'Selesai'; else if (sel.value === 'Selesai') sel.value = 'Berjalan'; };
   pr.oninput = () => { rg.value = pr.value; };
@@ -1156,16 +1159,23 @@ window.openUpdate = id => {
 window.updPick = cam => {
   const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = !cam;
   inp.accept = cam ? 'image/*' : '.pdf,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,image/*'; if (cam) inp.setAttribute('capture', 'environment');
-  inp.onchange = () => { UPD.files = UPD.files.concat([...inp.files]); const el = $('#u_files'); if (el) el.innerHTML = UPD.files.map((f, i) => `<div class="row" style="gap:6px;margin:3px 0"><span class="sp">📄 ${esc(f.name)} <span class="mut">(${(f.size / 1024).toFixed(0)} KB)</span></span><button class="btn sm red" style="padding:2px 7px" onclick="UPD.files.splice(${i},1);updPick.refresh()">✕</button></div>`).join(''); };
+  inp.onchange = () => { UPD.files = UPD.files.concat([...inp.files]); updPick.refresh(); };
   inp.click();
 };
-updPick.refresh = () => { const el = $('#u_files'); if (el) el.innerHTML = UPD.files.length ? UPD.files.map((f, i) => `<div class="row" style="gap:6px;margin:3px 0"><span class="sp">📄 ${esc(f.name)}</span><button class="btn sm red" style="padding:2px 7px" onclick="UPD.files.splice(${i},1);updPick.refresh()">✕</button></div>`).join('') : 'Tiada lampiran.'; };
+updPick.refresh = () => {
+  const el = $('#u_files'); if (!el || !UPD) return;
+  const row = (ic, nm, extra, rm) => `<div class="row" style="gap:6px;margin:3px 0"><span class="sp">${ic} ${esc(nm)}${extra}</span><button class="btn sm red" style="padding:2px 7px" onclick="${rm};updPick.refresh()">✕</button></div>`;
+  const a = UPD.keep.map((d, i) => row('📎', d.name, ' <span class="mut">(sedia ada)</span>', `UPD.keep.splice(${i},1)`)), b = UPD.files.map((f, i) => row('📄', f.name, ` <span class="mut">(${(f.size / 1024).toFixed(0)} KB · baru)</span>`, `UPD.files.splice(${i},1)`));
+  el.innerHTML = a.length + b.length ? a.concat(b).join('') : 'Tiada lampiran.';
+};
 window.saveUpdate = async () => {
   const p = P(), t = p.tasks.find(x => x.id === UPD?.tid); if (!t) return;
   const status = $('#u_st').value, progress = status === 'Selesai' ? 100 : Math.max(0, Math.min(100, +$('#u_pr').value || 0)), remark = $('#u_rm').value.trim(), date = $('#u_date').value || fd(today());
-  if (!remark && !UPD.files.length && status === t.status && progress === (t.progress || 0)) return toast('Tiada perubahan untuk disimpan');
+  const old = UPD.eid ? (t.updates || []).find(x => x.id === UPD.eid) : null;
+  if (!old && !remark && !UPD.files.length && status === t.status && progress === (t.progress || 0)) return toast('Tiada perubahan untuk disimpan');
   const btn = $('#u_save'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Menyimpan…';
-  const u = { id: uid(), at: Date.now(), date, status, progress, remark, docs: [], by: p.owner || '' };
+  const u = old ? Object.assign(old, { date, status, progress, remark, edited: Date.now() }) : { id: uid(), at: Date.now(), date, status, progress, remark, docs: [], by: p.owner || '' };
+  if (old) { const keepIds = new Set(UPD.keep.map(d => d.id)); for (const d of old.docs || []) if (!keepIds.has(d.id)) { try { await delDoc(d.id); } catch (e) {} delete THUMB[d.id]; } u.docs = UPD.keep.slice(); }
   for (const f of UPD.files) {
     try {
       const raw = await f.arrayBuffer(), d = await readDoc(f, p.id);
@@ -1174,9 +1184,10 @@ window.saveUpdate = async () => {
       await putDoc(d); u.docs.push({ id: d.id, name: d.name, boxPath: d.boxPath || '' });
     } catch (e) { alert('Gagal lampir ' + f.name + ': ' + e.message); }
   }
-  (t.updates = t.updates || []).push(u);
-  t.status = status; t.progress = progress;
-  save(); closeModal(); render(); toast(`Kemas kini disimpan${u.docs.length ? ` · ${u.docs.length} lampiran` : ''}${boxOn() ? ' · Box' : ''}`);
+  if (!old) (t.updates = t.updates || []).push(u);
+  const last = t.updates.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.at - a.at)[0];
+  t.status = last.status; t.progress = last.progress;
+  save(); closeModal(); render(); toast(`${old ? 'Perubahan disimpan' : 'Kemas kini disimpan'}${u.docs.length ? ` · ${u.docs.length} lampiran` : ''}${boxOn() ? ' · Box' : ''}`);
 };
 window.delUpdate = async (tid, uidd) => {
   const p = P(), t = p.tasks.find(x => x.id === tid), u = t?.updates?.find(x => x.id === uidd); if (!u) return;
