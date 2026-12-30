@@ -156,7 +156,14 @@ class ResultActivity : AppCompatActivity() {
         val data = JSONArray()
         for (id in all) {
             if (!idRx.matches(id) || !visible(id)) continue
-            val r = rec(id) ?: continue
+            data.put(tkJson(id, pend, over, false) ?: continue)
+        }
+        return data
+    }
+
+    private fun tkJson(id: String, pend: Set<String>, over: Set<String>, gone: Boolean): JSONObject? {
+        val colRx = Regex("^Col\\d+$", RegexOption.IGNORE_CASE)
+            val r = rec(id) ?: return null
             val cols = r.optJSONObject("cols") ?: JSONObject()
             val clean = JSONObject()
             cols.keys().forEach { k -> if (!colRx.matches(k)) clean.put(k, cols.optString(k)) }
@@ -166,26 +173,35 @@ class ResultActivity : AppCompatActivity() {
                 mini.put(JSONObject().put("n", u.optString("n")).put("s", u.optString("status").ifBlank { "OPEN" })
                     .put("t", u.optLong("saved")).put("d", u.optString("date"))) }
             val last = if (ups.length() > 0) ups.getJSONObject(ups.length() - 1) else null
-            data.put(JSONObject()
+            return JSONObject()
                 .put("id", id).put("negeri", r.optString("negeri"))
                 .put("sekolah", r.optString("sekolah")).put("daerah", r.optString("daerah"))
                 .put("isu", r.optString("isu")).put("cols", clean)
                 .put("detail", (r.optJSONObject("detail") ?: JSONObject()).let { d ->
                     // Conversations (E-mel & Notes ISD) hanya untuk Root & Admin-A
                     if (Auth.isRootOrA(sess)) d else JSONObject(d.toString()).apply { remove("conv") } })
-                .put("p", id in pend || (pend.isEmpty() && over.isEmpty()))
-                .put("o", id in over || (r.optJSONObject("detail")?.optLong("dueMs") ?: 0L).let { it > 0 && it < System.currentTimeMillis() })
+                .put("gone", gone).put("last", r.optLong("last"))
+                .put("p", !gone && (id in pend || (pend.isEmpty() && over.isEmpty())))
+                .put("o", !gone && id in over || !gone && (r.optJSONObject("detail")?.optLong("dueMs") ?: 0L).let { it > 0 && it < System.currentTimeMillis() })
                 .put("ws", last?.optString("status")?.ifBlank { "OPEN" } ?: "OPEN")
                 .put("unread", r.optBoolean("unread")).put("first", r.optLong("first")).put("ackAt", r.optLong("ackAt"))
                 .put("isdImg", r.optJSONArray("isdImg") ?: JSONArray())
                 .put("rMs", r.optLong("rMs").takeIf { it > 0 } ?: (r.optJSONObject("detail")?.optLong("respMs") ?: 0L))
                 .put("cMs", r.optLong("cMs"))
                 .put("cr", closeReq.optJSONObject(id) ?: JSONObject.NULL)
-                .put("ups", mini))
-        }
-        return data
+                .put("ups", mini)
     }
 
+    /** Tiket yang sudah keluar dari senarai Pending/Overdue ISD (selesai di ISD), dalam skop pengguna. */
+    private fun doneJson(): JSONArray {
+        val recs = tickets.optJSONObject("records") ?: return JSONArray()
+        fun ids(k: String) = tickets.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+        val cur = (ids("cur_pending") + ids("cur_overdue")).toSet()
+        if (cur.isEmpty()) return JSONArray()
+        val idRx = Regex("^\\d{4,8}$"); val out = JSONArray()
+        recs.keys().forEach { id -> if (idRx.matches(id) && id !in cur && visible(id)) tkJson(id, emptySet(), emptySet(), true)?.let { out.put(it) } }
+        return out
+    }
     /** Data ringkas semua tiket (termasuk yang sudah keluar dari senarai ISD) untuk Laporan Prestasi — Master Root. */
     private fun perfJson(): JSONArray {
         val recs = tickets.optJSONObject("records") ?: return JSONArray()
@@ -693,6 +709,9 @@ class ResultActivity : AppCompatActivity() {
         }
         /** Rekod tindakan dari paparan (cth. buka tiket, buka tab). */
         @JavascriptInterface fun log(action: String, detail: String, ticket: String) { UserLog.add(this@ResultActivity, action.take(40), detail.take(200), ticket.take(10)) }
+        @JavascriptInterface fun getDone() {
+            Thread { try { js("onDone(${safe(doneJson())},'')") } catch (e: Exception) { js("onDone([],${JSONObject.quote(e.message ?: "ralat")})") } }.start()
+        }
         /** Master Root sahaja: baca log 30 hari terakhir. */
         @JavascriptInterface fun getLog() {
             if (!isMaster) { toast("Hanya Master Root"); return }

@@ -258,23 +258,34 @@ function buildData(s, tickets, updates, cr = {}) {
   const recs = tickets.records || {}; const out = [];
   for (const id of all) {
     if (!/^\d{4,8}$/.test(id) || !visible(s, tickets, id)) continue;
-    const r = recs[id]; if (!r) continue;
+    const e = tkEntry(s, recs, updates, cr, id, pend, over, false); if (e) out.push(e);
+  }
+  return out;
+}
+/** Tiket yang sudah keluar dari senarai Pending/Overdue ISD (selesai di ISD), dalam skop pengguna. */
+function doneData(s, tickets, updates, cr = {}) {
+  const cur = new Set([...(tickets.cur_pending || []), ...(tickets.cur_overdue || [])].map(String));
+  if (!cur.size) return [];
+  const recs = tickets.records || {}, out = [], E = new Set();
+  for (const id of Object.keys(recs)) if (/^\d{4,8}$/.test(id) && !cur.has(id) && visible(s, tickets, id)) { const e = tkEntry(s, recs, updates, cr, id, E, E, true); if (e) out.push(e); }
+  return out;
+}
+function tkEntry(s, recs, updates, cr, id, pend, over, gone) {
+    const r = recs[id]; if (!r) return null;
     const clean = {}; for (const k of Object.keys(r.cols || {})) if (!/^Col\d+$/i.test(k)) clean[k] = String(r.cols[k] ?? '');
     const ups = updates[id] || [];
     const last = ups.length ? ups[ups.length - 1] : null;
     let detail = r.detail || {};
     if (!isRootOrA(s)) { detail = { ...detail }; delete detail.conv; }   // Conversations hanya Root & Admin-A
-    out.push({
-      id, negeri: r.negeri || '', sekolah: r.sekolah || '', daerah: r.daerah || '', isu: r.isu || '', cols: clean, detail,
-      p: pend.has(id) || (!pend.size && !over.size),
-      o: over.has(id) || ((detail.dueMs || 0) > 0 && detail.dueMs < Date.now()),
+    return ({
+      id, gone, last: r.last || 0, negeri: r.negeri || '', sekolah: r.sekolah || '', daerah: r.daerah || '', isu: r.isu || '', cols: clean, detail,
+      p: !gone && (pend.has(id) || (!pend.size && !over.size)),
+      o: !gone && (over.has(id) || ((detail.dueMs || 0) > 0 && detail.dueMs < Date.now())),
       ws: (last && last.status) || 'OPEN',
       unread: !!r.unread, first: r.first || 0, ackAt: r.ackAt || 0,
       cr: cr[id] || null, isdImg: r.isdImg || [], rMs: r.rMs > 0 ? r.rMs : ((r.detail || {}).respMs || 0), cMs: r.cMs || 0,
       ups: ups.map(u => ({ n: u.n || '', s: u.status || 'OPEN', t: u.saved || 0, d: u.date || '' })),
     });
-  }
-  return out;
 }
 function updatesJson(s, updates, id) {
   return (updates[id] || []).slice().reverse().map(u => ({
@@ -440,6 +451,10 @@ const auth = {
     return { data: buildData(s, tickets, updates, cr), meta: m, users: isRootOrA(s) ? await listUsers() : [], notices: await listNotices(s), updates: scopedUpdates(s, tickets, updates) };
   },
   'POST /api/notices': async (s) => ({ notices: await listNotices(s) }),
+  'POST /api/done': async (s) => {
+    const tickets = (await getJson(F.TICKETS, 60000)).obj || {}; const updates = (await getJson(F.UPDATES, 30000)).obj || {};
+    return { done: doneData(s, tickets, updates, await crDoc()) };
+  },
   'POST /api/update/save': async (s, b) => {
     const id = String(b.id || '');
     const tickets = (await getJson(F.TICKETS, 30000)).obj || {};

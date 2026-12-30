@@ -188,6 +188,7 @@
       catch (e) { onAiEval('', e.message); }
     },
     log() {},
+    async getDone() { try { const j = await api('/api/done', {}); onDone(j.done || [], j.err || ''); } catch (e) { onDone([], e.message || 'ralat'); } },
     getLog() { setTimeout(() => onLog([], 'Log pengguna hanya dalam app Android'), 0); },
     saveLogCsv() {},
     reportPdf(spec) { printSpec(spec); },
