@@ -181,10 +181,13 @@ function drawGantt(o, p, rows, sp) {
   const s0 = addDays(pd(sp.start), -1), e0 = addDays(pd(sp.end), 1), nd = Math.round((e0 - s0) / DAY) + 1, px = GW / nd;
   const X = d => GX + Math.round((pd(d) - s0) / DAY) * px, HH = 11;
   const font = (sz, b) => { doc.setFont('DejaVu', b === 'i' ? 'italic' : b ? 'bold' : 'normal'); doc.setFontSize(sz); };
-  // baris "Status:" daripada kemas kini kemajuan terkini
-  const stText = t => {
+  // "Status:" = isi kandungan kemas kini (remark) terkini, baris asal dikekalkan
+  const stLines = (t, w, max) => {
     const u = (t.updates || []).filter(x => (x.remark || '').trim()).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.at - a.at)[0];
-    return u ? 'Status: ' + u.remark.replace(/\s*\n+\s*/g, ' · ').trim() : '';
+    if (!u || max <= 0) return [];
+    let out = ['Status:']; u.remark.split(/\n+/).map(x => x.trim()).filter(Boolean).forEach(l => out.push(...doc.splitTextToSize(l, w)));
+    if (out.length > max) { out = out.slice(0, max); out[max - 1] = out[max - 1].replace(/.{0,2}$/, '…'); }
+    return out;
   };
   const cut = (a, n) => { if (a.length > n) { a = a.slice(0, n); a[n - 1] = a[n - 1].replace(/.{0,2}$/, '…'); } return a; };
   const num = {}; p.tasks.forEach((t, i) => num[t.id] = i + 1);
@@ -195,9 +198,9 @@ function drawGantt(o, p, rows, sp) {
     font(7.6, true); let tl = doc.splitTextToSize(r.t.title, cols[1].w - 2.5); if (maxD < 0 && tl.length > 2) { tl = tl.slice(0, 2); tl[1] = tl[1].replace(/.{0,2}$/, '…'); }
     font(6.4, false); let dl = maxD > 0 && r.t.desc ? doc.splitTextToSize(r.t.desc.replace(/\\n+/g, ' · '), cols[1].w - 2.5) : [];
     if (dl.length > maxD) { dl = dl.slice(0, maxD); if (dl.length) dl[dl.length - 1] = dl[dl.length - 1].replace(/.{0,2}$/, '…'); }
-    font(6.2, 'i'); const st = stText(r.t), sl = st ? cut(doc.splitTextToSize(st, cols[1].w - 2.5), maxD > 1 ? 5 : 1) : [];
+    font(6.2, 'i'); const sl = stLines(r.t, cols[1].w - 2.5, maxD > 1 ? 9 : maxD > 0 ? 3 : 0);
     font(6.8, false); let pl = doc.splitTextToSize(r.t.pic || '-', cols[2].w - 2); if (maxD < 0 && pl.length > 2) pl = pl.slice(0, 2);
-    return { ...r, tl, dl, sl, pl, h: Math.max(maxD < 0 ? 7 : 9, 2.2 + tl.length * 3.1 + dl.length * 2.7 + (sl.length ? 0.6 + sl.length * 2.6 : 0) + 1.2, 2.2 + pl.length * 2.9 + 1) };
+    return { ...r, tl, dl, sl, pl, h: Math.max(maxD < 0 ? 7 : 9, 2.2 + tl.length * 3.1 + dl.length * 2.7 + (sl.length ? 1 + sl.length * 2.6 : 0) + 1.2, 2.2 + pl.length * 2.9 + 1) };
   });
   const fullPage = o.H - o.m.t - o.m.b - 6 - HH - 9, total = ms => ms.reduce((a, r) => a + r.h, 0);
   // mod satu halaman: tulisan kecil, tajuk maks 2 baris, tanpa keterangan
@@ -205,8 +208,8 @@ function drawGantt(o, p, rows, sp) {
     if (r.phase) return { ...r, h: 4.2, u: true };
     font(6, true); let tl = doc.splitTextToSize(r.t.title, cols[1].w - 2.5); if (tl.length > 2) { tl = tl.slice(0, 2); tl[1] = tl[1].replace(/.{0,2}$/, '…'); }
     font(5.6, false); let pl = doc.splitTextToSize(r.t.pic || '-', cols[2].w - 2); if (pl.length > 2) { pl = pl.slice(0, 2); pl[1] = pl[1].replace(/.{0,2}$/, '…'); }
-    font(5, 'i'); const sx = st ? stText(r.t) : '', sl = sx ? cut(doc.splitTextToSize(sx, cols[1].w - 2.5), 1) : [];
-    return { ...r, tl, dl: [], sl, pl, u: true, h: Math.max(5.2, 1.4 + Math.max(tl.length + sl.length, pl.length, 2) * 2.2) };
+    font(5, 'i'); const sl = st ? stLines(r.t, cols[1].w - 2.5, 2) : [];
+    return { ...r, tl, dl: [], sl, pl, u: true, h: Math.max(5.2, 1.4 + Math.max(tl.length, pl.length, 2) * 2.2 + sl.length * 2.1) };
   });
   let meas = measure(4);
   if (total(meas) > fullPage) { const m1 = measure(1), m0 = measure(-1), mu = measureU(), mu0 = measureU(false); meas = [m1, m0, mu, mu0].find(m => total(m) <= fullPage) || m1; }
@@ -263,7 +266,7 @@ function drawGantt(o, p, rows, sp) {
     font(F.n, false); doc.setTextColor(...C.txt); doc.text(String(num[t.id]), x + 1.2, ty); x += cols[0].w;
     font(F.t, true); doc.text(r.tl, x + 1.2, ty, { lineHeightFactor: F.lh });
     font(6.4, false); doc.setTextColor(...C.mut); if (r.dl.length) doc.text(r.dl, x + 1.2, ty + r.tl.length * (r.u ? 2.2 : 3.1), { lineHeightFactor: 1.2 });
-    if (r.sl?.length) { font(r.u ? 5 : 6.2, 'i'); doc.setTextColor(44, 122, 123); doc.text(r.sl, x + 1.2, ty + r.tl.length * (r.u ? 2.2 : 3.1) + r.dl.length * 2.7 + (r.u ? 0 : 0.6), { lineHeightFactor: 1.2 }); }
+    if (r.sl?.length) { font(r.u ? 5 : 6.2, 'i'); doc.setTextColor(44, 122, 123); doc.text(r.sl, x + 1.2, ty + r.tl.length * (r.u ? 2.2 : 3.1) + r.dl.length * 2.7 + (r.u ? 0 : 1), { lineHeightFactor: 1.2 }); }
     x += cols[1].w; font(F.p, false); doc.setTextColor(...C.txt); doc.text(r.pl, x + 1, ty, { lineHeightFactor: r.u ? 1.1 : 1.2 });
     x += cols[2].w; doc.text([fmtD(t.start), fmtD(t.end)], x + 1, ty, { lineHeightFactor: r.u ? 1.1 : 1.25 });
     x += cols[3].w; doc.text(String(workDays(t.start, t.end)), x + cols[4].w - 1.5, ty, { align: 'right' });
