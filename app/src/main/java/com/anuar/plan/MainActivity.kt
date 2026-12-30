@@ -33,6 +33,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var web: WebView
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private val PICK = 7001
+    private val CAM = 7002
+    private var camUri: Uri? = null
     private var printView: WebView? = null
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -80,6 +82,21 @@ class MainActivity : AppCompatActivity() {
             ): Boolean {
                 fileCallback?.onReceiveValue(null)
                 fileCallback = cb
+                if (p.isCaptureEnabled) {
+                    // Kamera terus (gambar untuk lampiran kemas kini)
+                    try {
+                        val dir = java.io.File(cacheDir, "share"); dir.mkdirs()
+                        val f = java.io.File(dir, "Kamera_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".jpg")
+                        camUri = androidx.core.content.FileProvider.getUriForFile(this@MainActivity, "$packageName.files", f)
+                        val ci = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                            putExtra(android.provider.MediaStore.EXTRA_OUTPUT, camUri)
+                            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(ci, CAM)
+                        return true
+                    } catch (e: Exception) { /* tiada app kamera: guna pemilih fail */ }
+                }
                 val i = Intent(Intent.ACTION_GET_CONTENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
                     putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
@@ -102,6 +119,11 @@ class MainActivity : AppCompatActivity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == CAM) {
+            fileCallback?.onReceiveValue(if (resultCode == RESULT_OK && camUri != null) arrayOf(camUri!!) else null)
+            fileCallback = null; camUri = null
+            return
+        }
         if (requestCode == PICK) {
             val uris = mutableListOf<Uri>()
             if (resultCode == RESULT_OK && data != null) {

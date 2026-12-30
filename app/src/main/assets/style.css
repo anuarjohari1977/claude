@@ -140,3 +140,7 @@ table.dt th{color:var(--mut);font-weight:600}
 
 .docgo{display:flex;gap:12px;align-items:center;flex-wrap:wrap;border:2px dashed var(--gold);background:#1c1a10;border-radius:14px;padding:14px;margin:10px 0}
 .docgo .sp{min-width:220px}
+
+.upd{border-left:3px solid var(--gold);background:#1a1b14;border-radius:8px;padding:7px 9px;margin-top:6px}
+.upd.last{border-left-color:var(--acc);background:#10202a}
+.updh summary{cursor:pointer;color:var(--mut);font-size:12px;margin-top:6px}

@@ -438,7 +438,9 @@ function vTugasan() {
         ${t.ai?.text ? `<details class="jk" onclick="event.stopPropagation()"><summary>✦ Jalan kerja${t.ai.src === 'susunatur' ? ' · daripada analisa dokumen' : ''}</summary><div class="out">${md(t.ai.text.replace(/```json[\s\S]*?(```|$)/g, ''))}</div>
           <div class="row wrap" style="margin-top:6px"><button class="btn sm" onclick="jkPdf('${t.id}')">PDF jalan kerja</button><button class="btn sm red" onclick="delJK('${t.id}')">🗑 Padam jalan kerja</button></div></details>` : ''}
         <div class="bar"><div style="width:${prog}%"></div></div>
-        <div class="row" style="margin-top:6px" onclick="event.stopPropagation()"><span class="mut sp">${prog}%</span>
+        ${updBlock(t)}
+        <div class="row" style="margin-top:6px" onclick="event.stopPropagation()"><span class="mut">${prog}%</span><span class="sp"></span>
+          <button class="btn sm gold" onclick="openUpdate('${t.id}')">📝 Kemas kini</button>
           <button class="btn sm red" onclick="delTask('${t.id}')" title="Padam">🗑</button><button class="btn sm" onclick="dupTask('${t.id}')" title="Duplicate">⧉</button><button class="btn sm" onclick="moveTask('${t.id}',-1)">▲</button><button class="btn sm" onclick="moveTask('${t.id}',1)">▼</button></div></div>`;
     });
   });
@@ -1086,6 +1088,88 @@ window.layoutUndo = async () => {
   p.tasks = p.layUndo.tasks; delete p.layUndo; if (p.ai?.susunatur) delete p.ai.susunatur.applied; save(); render(); toast('Tugasan dipulihkan');
 };
 
+/* ================= KEMAS KINI KEMAJUAN (status, remark, lampiran) ================= */
+const stColor = s => ({ Belum: 'var(--mut)', Berjalan: 'var(--blu)', Selesai: 'var(--grn)', Tertangguh: 'var(--red)' }[s] || 'var(--mut)');
+function updBlock(t) {
+  const u = (t.updates || []).slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.at - a.at);
+  if (!u.length) return '';
+  const chip = x => `<span class="chip" style="color:${stColor(x.status)};border-color:${stColor(x.status)}">${esc(x.status)} · ${x.progress}%</span>`;
+  const att = x => (x.docs || []).length ? `<div class="row wrap" style="gap:6px;margin-top:4px">${x.docs.map(d => `<button class="btn sm" onclick="openAtt('${d.id}')">📎 ${esc(d.name.length > 28 ? d.name.slice(0, 26) + '…' : d.name)}</button>`).join('')}</div>` : '';
+  const one = (x, last) => `<div class="upd${last ? ' last' : ''}"><div class="row" style="gap:6px"><b style="font-size:12px">🕒 ${fmtD(x.date)}</b>${chip(x)}<span class="sp"></span>${last ? '' : `<button class="btn sm red" style="padding:2px 7px" onclick="delUpdate('${t.id}','${x.id}')">🗑</button>`}</div>
+    ${x.remark ? `<div style="font-size:13px;white-space:pre-wrap;margin-top:3px">${esc(x.remark)}</div>` : ''}${att(x)}</div>`;
+  return `<div onclick="event.stopPropagation()" style="margin-top:8px">${one(u[0], true)}
+    ${u.length > 1 ? `<details class="updh"><summary>Sejarah kemas kini (${u.length})</summary>${u.map(x => one(x, false)).join('')}</details>` : `<div class="row" style="justify-content:flex-end"><button class="btn sm red" style="padding:2px 7px;margin-top:4px" onclick="delUpdate('${t.id}','${u[0].id}')">🗑 Padam kemas kini</button></div>`}</div>`;
+}
+let UPD = null;
+window.openUpdate = id => {
+  const p = P(), t = p.tasks.find(x => x.id === id); if (!t) return;
+  UPD = { tid: id, files: [] };
+  const st = t.status === 'Belum' && !(t.progress > 0) ? 'Berjalan' : t.status;
+  openModal(`<h2>📝 Kemas kini kemajuan</h2><div class="mut">${esc(t.title)}</div>
+    <div class="grid3"><div><label>Tarikh</label><input type="date" id="u_date" value="${fd(today())}"></div>
+      <div><label>Status</label><select id="u_st">${['Belum', 'Berjalan', 'Selesai', 'Tertangguh'].map(x => `<option ${x === st ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+      <div><label>Kemajuan %</label><input type="number" id="u_pr" min="0" max="100" value="${t.status === 'Selesai' ? 100 : (t.progress || 0)}"></div></div>
+    <input type="range" id="u_rng" min="0" max="100" step="5" value="${t.status === 'Selesai' ? 100 : (t.progress || 0)}" style="padding:0;margin-top:8px">
+    <label>Remark / catatan kemajuan</label><textarea id="u_rm" style="min-height:110px" placeholder="cth: Cabling inter-rack siap 80%. Fiber MM 25m ke PDSA menunggu patch panel — dijangka siap Jumaat."></textarea>
+    <div class="aibox"><h3>📎 Lampiran (pilihan)</h3><div id="u_files" class="mut" style="font-size:12px">Tiada lampiran.</div>
+      <div class="grid2" style="margin-top:6px"><button class="btn" onclick="updPick(false)">📎 Dokumen / gambar</button><button class="btn" onclick="updPick(true)">📷 Kamera</button></div>
+      <div class="mut" style="font-size:11px;margin-top:4px">Lampiran disimpan dalam app dan ke Box: ANUAR_PLAN/${esc(safeFolder(p.name))}/kemaskini/</div></div>
+    <div class="grid2" style="margin-top:12px"><button class="btn" onclick="closeModal()">Batal</button><button class="btn pri" id="u_save" onclick="saveUpdate()">Simpan kemas kini</button></div>`);
+  const pr = $('#u_pr'), rg = $('#u_rng'), sel = $('#u_st');
+  rg.oninput = () => { pr.value = rg.value; if (+rg.value === 100) sel.value = 'Selesai'; else if (sel.value === 'Selesai') sel.value = 'Berjalan'; };
+  pr.oninput = () => { rg.value = pr.value; };
+  sel.onchange = () => { if (sel.value === 'Selesai') { pr.value = rg.value = 100; } };
+};
+window.updPick = cam => {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = !cam;
+  inp.accept = cam ? 'image/*' : '.pdf,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,image/*'; if (cam) inp.setAttribute('capture', 'environment');
+  inp.onchange = () => { UPD.files = UPD.files.concat([...inp.files]); const el = $('#u_files'); if (el) el.innerHTML = UPD.files.map((f, i) => `<div class="row" style="gap:6px;margin:3px 0"><span class="sp">📄 ${esc(f.name)} <span class="mut">(${(f.size / 1024).toFixed(0)} KB)</span></span><button class="btn sm red" style="padding:2px 7px" onclick="UPD.files.splice(${i},1);updPick.refresh()">✕</button></div>`).join(''); };
+  inp.click();
+};
+updPick.refresh = () => { const el = $('#u_files'); if (el) el.innerHTML = UPD.files.length ? UPD.files.map((f, i) => `<div class="row" style="gap:6px;margin:3px 0"><span class="sp">📄 ${esc(f.name)}</span><button class="btn sm red" style="padding:2px 7px" onclick="UPD.files.splice(${i},1);updPick.refresh()">✕</button></div>`).join('') : 'Tiada lampiran.'; };
+window.saveUpdate = async () => {
+  const p = P(), t = p.tasks.find(x => x.id === UPD?.tid); if (!t) return;
+  const status = $('#u_st').value, progress = status === 'Selesai' ? 100 : Math.max(0, Math.min(100, +$('#u_pr').value || 0)), remark = $('#u_rm').value.trim(), date = $('#u_date').value || fd(today());
+  if (!remark && !UPD.files.length && status === t.status && progress === (t.progress || 0)) return toast('Tiada perubahan untuk disimpan');
+  const btn = $('#u_save'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Menyimpan…';
+  const u = { id: uid(), at: Date.now(), date, status, progress, remark, docs: [], by: p.owner || '' };
+  for (const f of UPD.files) {
+    try {
+      const raw = await f.arrayBuffer(), d = await readDoc(f, p.id);
+      Object.assign(d, { taskId: t.id, updId: u.id, orig: raw.byteLength <= 15e6 ? b64(raw) : '', mime: f.type || d.mime || '' });
+      if (boxOn()) { try { d.boxPath = await boxPutDoc(d, f, `kemaskini/${date}_${safeFolder(t.title).slice(0, 40)}`); } catch (er) { toast('Box: ' + er.message); } }
+      await putDoc(d); u.docs.push({ id: d.id, name: d.name, boxPath: d.boxPath || '' });
+    } catch (e) { alert('Gagal lampir ' + f.name + ': ' + e.message); }
+  }
+  (t.updates = t.updates || []).push(u);
+  t.status = status; t.progress = progress;
+  save(); closeModal(); render(); toast(`Kemas kini disimpan${u.docs.length ? ` · ${u.docs.length} lampiran` : ''}${boxOn() ? ' · Box' : ''}`);
+};
+window.delUpdate = async (tid, uidd) => {
+  const p = P(), t = p.tasks.find(x => x.id === tid), u = t?.updates?.find(x => x.id === uidd); if (!u) return;
+  if (!(await confirmBox({ danger: true, title: 'Padam kemas kini?', ok: 'Ya, padam', msg: `${fmtD(u.date)} · ${esc(u.status)} ${u.progress}%\n${esc(u.remark || '')}\n\nLampiran dalam app turut dipadam (salinan di Box kekal).` }))) return;
+  for (const d of u.docs || []) await delDoc(d.id);
+  t.updates = t.updates.filter(x => x.id !== uidd);
+  const last = t.updates.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.at - a.at)[0];
+  if (last) { t.status = last.status; t.progress = last.progress; }
+  save(); render(); toast('Kemas kini dipadam');
+};
+window.openAtt = async id => {
+  const p = P(), d = (await docsOf(p.id)).find(x => x.id === id);
+  if (!d) {
+    const u = p.tasks.flatMap(t => t.updates || []).flatMap(x => x.docs || []).find(x => x.id === id);
+    if (u?.boxPath && boxOn()) { try { toast('Memuat turun dari Box…'); const b = await box('getB64', { path: u.boxPath }); return isAndroid ? Android.openBase64(u.name, mimeOf(u.name), b) : null; } catch (e) { return alert('Gagal muat turun: ' + e.message); } }
+    return toast('Lampiran tiada dalam telefon ini');
+  }
+  const data = d.orig || (d.kind === 'pdf' || d.kind === 'image' ? d.data : btoa(unescape(encodeURIComponent(d.data || ''))));
+  const mime = d.orig ? (d.mime || mimeOf(d.name)) : d.kind === 'pdf' ? 'application/pdf' : d.kind === 'image' ? (d.mime || 'image/jpeg') : 'text/plain';
+  if (isAndroid && Android.openBase64) Android.openBase64(d.orig || d.kind !== 'text' ? d.name : d.name + '.txt', mime, data);
+  else { const a = document.createElement('a'); a.href = `data:${mime};base64,${data}`; a.download = d.name; a.click(); }
+};
+const mimeOf = n => ({ pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', doc: 'application/msword', xls: 'application/vnd.ms-excel', txt: 'text/plain', csv: 'text/csv' })[(n.split('.').pop() || '').toLowerCase()] || 'application/octet-stream';
+const updRows = p => p.tasks.flatMap((t, i) => (t.updates || []).map(u => [p.id, p.name, t.id, i + 1, t.title, u.id, u.date, u.status, u.progress, u.remark, (u.docs || []).map(d => d.name).join('; '), (u.docs || []).map(d => d.boxPath).filter(Boolean).join('; '), u.by, iso(u.at), JSON.stringify(u.docs || [])]));
+const UPD_HEAD = ['projek_id', 'projek', 'tugasan_id', 'no_tugasan', 'tugasan', 'id', 'tarikh', 'status', 'kemajuan', 'remark', 'lampiran', 'lampiran_box', 'oleh', 'direkod', 'lampiran_json'];
+
 /* ================= VIEW: TIMEPLAN (Gantt + time vs date) ================= */
 let zoom = 'hari';
 function vTimeplan() {
@@ -1720,10 +1804,11 @@ async function buildCSVs() {
   P_.forEach(p => Object.entries(p.ai || {}).forEach(([k, o]) => o && o.text && ar.push([p.id, p.name, k, iso(o.at), o.text])));
   out['analisis_ai.csv'] = toCSV(['projek_id', 'projek', 'jenis', 'masa', 'teks'], ar);
   const dr = [];
-  for (const p of P_) (await docsOf(p.id)).forEach(d => dr.push([p.id, p.name, d.id, d.name, d.ext, d.kind, d.mime || '', d.size, iso(d.addedAt), d.boxPath || '']));
-  out['dokumen.csv'] = toCSV(['projek_id', 'projek', 'id', 'nama', 'jenis', 'kategori', 'mime', 'saiz', 'ditambah', 'laluan_box'], dr);
+  for (const p of P_) (await docsOf(p.id)).forEach(d => dr.push([p.id, p.name, d.id, d.name, d.ext, d.kind, d.mime || '', d.size, iso(d.addedAt), d.boxPath || '', d.taskId || '', d.updId || '']));
+  out['dokumen.csv'] = toCSV(['projek_id', 'projek', 'id', 'nama', 'jenis', 'kategori', 'mime', 'saiz', 'ditambah', 'laluan_box', 'tugasan_id', 'kemaskini_id'], dr);
   const st = S.settings;
   out['tetapan.csv'] = toCSV(['kunci', 'nilai'], [['model', st.model], ['cuti_mingguan', st.weekend.join(';')], ['jam_sehari', st.hoursPerDay], ['cuti_umum', st.holidays], ['dikemaskini', iso(S.settingsAt)]]);
+  out['kemaskini.csv'] = toCSV(UPD_HEAD, P_.flatMap(updRows));
   out['dipadam.csv'] = toCSV(['projek_id', 'dipadam'], Object.entries(S.deleted || {}).map(([k, v]) => [k, iso(v)]));
   return out;
 }
@@ -1754,9 +1839,9 @@ async function pushAll() {
 }
 const safeFolder = n => String(n || 'Projek').replace(/[\\/:*?"<>|#%]+/g, '_').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Projek';
 const projFolder = p => bp(safeFolder(p?.name || 'Projek'));
-async function boxPutDoc(d, file) {
+async function boxPutDoc(d, file, sub) {
   const p = S.projects.find(x => x.id === d.projectId);
-  const path = `${projFolder(p)}/dokumen/${d.id}_${(d.name || 'fail').replace(/[\\/:*?"<>|#%]+/g, '_')}`;
+  const path = `${projFolder(p)}/${sub || 'dokumen'}/${d.id}_${(d.name || 'fail').replace(/[\\/:*?"<>|#%]+/g, '_')}`;
   return await box('putB64', { path, b64: b64(await file.arrayBuffer()), mime: file.type || d.mime || 'application/octet-stream' });
 }
 /* Subfolder Box bagi setiap projek: ANUAR_PLAN/<Nama Projek>/ */
@@ -1776,6 +1861,7 @@ async function projectFiles(p) {
     if (cl.risks?.length) out['risiko.csv'] = toCSV(['risiko', 'kebarangkalian', 'impak', 'mitigasi', 'pemilik'], cl.risks.map(x => [x.risk, x.prob, x.impact, x.mitigation, x.owner]));
     if (cl.milestones?.length) out['milestone.csv'] = toCSV(['milestone', 'tarikh', 'deliverable'], cl.milestones.map(x => [x.name, x.date, x.deliverable]));
   }
+  out['kemaskini.csv'] = toCSV(UPD_HEAD.slice(1).filter(h => h !== 'lampiran_json'), updRows(p).map(r => r.slice(1, 14)));
   out['dokumen.csv'] = toCSV(['nama', 'jenis', 'saiz', 'tugasan', 'ditambah', 'laluan_box'], docs.map(d => [d.name, d.ext, d.size, d.taskId ? (p.tasks.find(t => t.id === d.taskId)?.title || '') : '(projek)', iso(d.addedAt), d.boxPath || '']));
   Object.entries(p.ai || {}).forEach(([k, o]) => { if (o?.text) out[`laporan_${k}.md`] = `# ${AI_ACTIONS[k]?.t || k} — ${p.name}\n_Dijana: ${new Date(o.at).toLocaleString('ms-MY')}_\n\n` + o.text.replace(/```json[\s\S]*?```/g, '').trim() + '\n'; });
   p.tasks.filter(t => t.ai?.text).forEach(t => { out[`jalan_kerja/${safeFolder(t.title)}.md`] = `# Jalan kerja — ${t.title}\n\n` + t.ai.text.replace(/```json[\s\S]*?```/g, '').trim() + '\n'; });
@@ -1797,6 +1883,7 @@ async function pushProjectFolders() {
 async function getCSV(n) { try { return parseCSV(await box('getText', { path: bp(n) })); } catch (e) { return null; } }
 async function pullMerge() {
   const pr = await getCSV('projek.csv'); if (!pr) return { found: false };
+  const ur = await getCSV('kemaskini.csv') || [];
   const tr = await getCSV('tugasan.csv') || [], ar = await getCSV('analisis_ai.csv') || [], dr = await getCSV('dokumen.csv') || [], st = await getCSV('tetapan.csv') || [], dl = await getCSV('dipadam.csv') || [];
   S.deleted = S.deleted || {};
   dl.forEach(r => { const t = ms(r.dipadam); if (t > (S.deleted[r.projek_id] || 0)) S.deleted[r.projek_id] = t; });
@@ -1810,6 +1897,7 @@ async function pullMerge() {
       hours: t.jam_ditetapkan === '' ? '' : Number(t.jam_ditetapkan), progress: Number(t.kemajuan) || 0, status: t.status || 'Belum', priority: t.keutamaan || 'Sederhana', deps: (t.bergantung_id || '').split(';').filter(Boolean), ...(t.jalan_kerja ? (() => { try { return { ai: JSON.parse(t.jalan_kerja) }; } catch (e) { return {}; } })() : {}), ...(t.pert ? (() => { try { return { pert: JSON.parse(t.pert) }; } catch (e) { return {}; } })() : {}) }));
     let claude = null; const ai = {}; ar.filter(a => a.projek_id === r.id).forEach(a => { if (a.jenis === 'claude_projek') { try { claude = JSON.parse(a.teks); } catch (e) {} return; } ai[a.jenis] = { text: a.teks, at: ms(a.masa) }; if (a.jenis === 'struktur') { const pl = parsePlan(a.teks); if (pl) ai[a.jenis].plan = pl; } if (a.jenis === 'durasi') { const j = parseJsonBlock(a.teks); if (j) ai[a.jenis].plan = j; } if (a.jenis === 'susunatur') { const j = parseJsonBlock(a.teks); if (Array.isArray(j?.tasks)) ai[a.jenis].plan = j.tasks; } });
     const np = { id: r.id, name: r.nama, objective: r.objektif, desc: r.keterangan, owner: r.pemilik, start: r.tarikh_mula, end: r.tarikh_sasaran, createdAt: ms(r.dicipta), updatedAt: rUpd, aiNote: r.arahan_ai, type: r.jenis || 'IT', dupFrom: r.diduplicate_daripada_id ? { id: r.diduplicate_daripada_id, name: r.diduplicate_daripada, at: ms(r.diduplicate_pada) } : undefined, tasks, ai };
+    np.tasks.forEach(t => { const us = ur.filter(u => u.projek_id === r.id && u.tugasan_id === t.id); if (us.length) t.updates = us.map(u => ({ id: u.id, date: u.tarikh, status: u.status, progress: +u.kemajuan || 0, remark: u.remark, by: u.oleh, at: ms(u.direkod) || Date.now(), docs: (() => { try { return JSON.parse(u.lampiran_json || '[]'); } catch (e) { return []; } })() })); });
     if (claude) np.claude = claude; else if (loc) delete loc.claude;
     if (loc) Object.assign(loc, np); else S.projects.push(np);
     changed++;
@@ -1829,7 +1917,7 @@ async function pullMerge() {
       const b = await box('getB64', { path: r.laluan_box }), bin = atob(b), u8 = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
       const d = await readDoc(new File([u8], r.nama, { type: r.mime || '' }), r.projek_id);
-      d.id = r.id; d.boxPath = r.laluan_box; d.addedAt = ms(r.ditambah) || Date.now(); await putDoc(d); docs++;
+      d.id = r.id; d.boxPath = r.laluan_box; d.addedAt = ms(r.ditambah) || Date.now(); if (r.tugasan_id) d.taskId = r.tugasan_id; if (r.kemaskini_id) d.updId = r.kemaskini_id; if (r.mime && r.mime !== 'application/pdf' && d.kind === 'text') d.orig = b; await putDoc(d); docs++;
     } catch (e) { /* abaikan fail yang gagal */ }
   }
   if (!S.projects.some(p => p.id === S.currentId)) S.currentId = S.projects[0]?.id || null;
