@@ -172,7 +172,9 @@ function go(v) {
   document.querySelectorAll('nav.bottom button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   render(); window.scrollTo(0, 0);
 }
+document.addEventListener('toggle', e => { if (e.target.matches?.('details.updh') && e.target.open) hydrateThumbs(); }, true);
 window.goBack = () => {
+  if (document.querySelector('.lightbox')) { document.querySelector('.lightbox').remove(); return true; }
   const c = document.querySelector('.cfm'); if (c) { window._cfmClose?.(); return true; }
   if (!$('#modal').classList.contains('hidden')) { closeModal(); return true; }
   if (view !== 'projek') { go('projek'); return true; }
@@ -184,6 +186,7 @@ function render() {
   showSync();
   if (view !== 'projek' && !p) { $('#view').innerHTML = `<div class="empty">Cipta atau pilih projek dahulu.<br><br><button class="btn pri" onclick="go('projek')">Ke Projek</button></div>`; return; }
   ({ projek: vProjek, tugasan: vTugasan, timeplan: vTimeplan, analisis: vAnalisis, ai: vAI })[view]();
+  setTimeout(hydrateThumbs, 0);
 }
 function openModal(html) { $('#sheet').innerHTML = html; $('#modal').classList.remove('hidden'); }
 function closeModal() {
@@ -1094,12 +1097,42 @@ function updBlock(t) {
   const u = (t.updates || []).slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.at - a.at);
   if (!u.length) return '';
   const chip = x => `<span class="chip" style="color:${stColor(x.status)};border-color:${stColor(x.status)}">${esc(x.status)} · ${x.progress}%</span>`;
-  const att = x => (x.docs || []).length ? `<div class="row wrap" style="gap:6px;margin-top:4px">${x.docs.map(d => `<button class="btn sm" onclick="openAtt('${d.id}')">📎 ${esc(d.name.length > 28 ? d.name.slice(0, 26) + '…' : d.name)}</button>`).join('')}</div>` : '';
-  const one = (x, last) => `<div class="upd${last ? ' last' : ''}"><div class="row" style="gap:6px"><b style="font-size:12px">🕒 ${fmtD(x.date)}</b>${chip(x)}<span class="sp"></span>${last ? '' : `<button class="btn sm red" style="padding:2px 7px" onclick="delUpdate('${t.id}','${x.id}')">🗑</button>`}</div>
-    ${x.remark ? `<div style="font-size:13px;white-space:pre-wrap;margin-top:3px">${esc(x.remark)}</div>` : ''}${att(x)}</div>`;
+  const att = x => (x.docs || []).length ? `<div class="thumbs">${x.docs.map(d => thumbTile(d)).join('')}</div>` : '';
+  const one = (x, last) => `<div class="upd${last ? ' last' : ''}"><div class="updrow"><div class="sp" style="min-width:0"><div class="row" style="gap:6px"><b style="font-size:12px">🕒 ${fmtD(x.date)}</b>${chip(x)}<span class="sp"></span>${last ? '' : `<button class="btn sm red" style="padding:2px 7px" onclick="delUpdate('${t.id}','${x.id}')">🗑</button>`}</div>
+    ${x.remark ? `<div style="font-size:13px;white-space:pre-wrap;margin-top:3px">${esc(x.remark)}</div>` : ''}</div>${att(x)}</div></div>`;
   return `<div onclick="event.stopPropagation()" style="margin-top:8px">${one(u[0], true)}
     ${u.length > 1 ? `<details class="updh"><summary>Sejarah kemas kini (${u.length})</summary>${u.map(x => one(x, false)).join('')}</details>` : `<div class="row" style="justify-content:flex-end"><button class="btn sm red" style="padding:2px 7px;margin-top:4px" onclick="delUpdate('${t.id}','${u[0].id}')">🗑 Padam kemas kini</button></div>`}</div>`;
 }
+/* ---- thumbnail lampiran ---- */
+const EXT_COL = { PDF: '#E53E3E', DOC: '#3182CE', DOCX: '#3182CE', XLS: '#38A169', XLSX: '#38A169', CSV: '#38A169', PPT: '#DD6B20', PPTX: '#DD6B20', TXT: '#718096' };
+function thumbTile(d) {
+  const ext = (d.name.split('.').pop() || '').toUpperCase().slice(0, 4), img = /^(PNG|JPG|JPEG|WEBP|GIF|HEIC)$/.test(ext);
+  return `<button class="thumb" onclick="viewAtt('${d.id}')" title="${esc(d.name)}">${img ? `<img data-att="${d.id}" alt="">` : `<span class="tico" style="background:${EXT_COL[ext] || '#4A5568'}">${esc(ext || 'FAIL')}</span>`}<span class="tname">${esc(d.name.replace(/\.[^.]+$/, ''))}</span></button>`;
+}
+const THUMB = {};
+async function hydrateThumbs() {
+  const imgs = [...document.querySelectorAll('img[data-att]:not([src])')]; if (!imgs.length) return;
+  const p = P(); if (!p) return;
+  const docs = Object.fromEntries((await docsOf(p.id)).map(d => [d.id, d]));
+  imgs.forEach(im => {
+    const id = im.dataset.att, d = docs[id];
+    if (THUMB[id]) { im.src = THUMB[id]; return; }
+    if (d && d.kind === 'image' && d.data) { THUMB[id] = `data:${d.mime || 'image/jpeg'};base64,${d.data}`; im.src = THUMB[id]; }
+    else im.replaceWith(Object.assign(document.createElement('span'), { className: 'tico', style: 'background:#4A5568', textContent: '🖼' }));
+  });
+}
+window.viewAtt = async id => {
+  const p = P(), d = (await docsOf(p.id)).find(x => x.id === id);
+  if (!d || d.kind !== 'image') return openAtt(id);
+  const src = THUMB[id] || `data:${d.mime || 'image/jpeg'};base64,${d.data}`;
+  const lb = document.createElement('div'); lb.className = 'lightbox';
+  lb.innerHTML = `<div class="lbbar"><span class="sp" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(d.name)}</span><button class="btn sm" id="lb_open">↗ Buka / Kongsi</button><button class="btn sm" id="lb_x">✕</button></div><div class="lbimg"><img src="${src}"></div>`;
+  document.body.appendChild(lb);
+  const close = () => { lb.remove(); window.removeEventListener('popstate', close); };
+  lb.querySelector('#lb_x').onclick = close; lb.querySelector('.lbimg').onclick = e => { if (e.target.tagName !== 'IMG') close(); };
+  lb.querySelector('#lb_open').onclick = () => openAtt(id);
+  const im = lb.querySelector('img'); let z = 1; im.onclick = () => { z = z === 1 ? 2.2 : 1; im.style.transform = `scale(${z})`; im.style.cursor = z > 1 ? 'zoom-out' : 'zoom-in'; };
+};
 let UPD = null;
 window.openUpdate = id => {
   const p = P(), t = p.tasks.find(x => x.id === id); if (!t) return;
@@ -1136,7 +1169,7 @@ window.saveUpdate = async () => {
   for (const f of UPD.files) {
     try {
       const raw = await f.arrayBuffer(), d = await readDoc(f, p.id);
-      Object.assign(d, { taskId: t.id, updId: u.id, orig: raw.byteLength <= 15e6 ? b64(raw) : '', mime: f.type || d.mime || '' });
+      Object.assign(d, { taskId: t.id, updId: u.id, orig: raw.byteLength <= 15e6 ? b64(raw) : '', origMime: f.type || mimeOf(f.name) });
       if (boxOn()) { try { d.boxPath = await boxPutDoc(d, f, `kemaskini/${date}_${safeFolder(t.title).slice(0, 40)}`); } catch (er) { toast('Box: ' + er.message); } }
       await putDoc(d); u.docs.push({ id: d.id, name: d.name, boxPath: d.boxPath || '' });
     } catch (e) { alert('Gagal lampir ' + f.name + ': ' + e.message); }
@@ -1162,7 +1195,7 @@ window.openAtt = async id => {
     return toast('Lampiran tiada dalam telefon ini');
   }
   const data = d.orig || (d.kind === 'pdf' || d.kind === 'image' ? d.data : btoa(unescape(encodeURIComponent(d.data || ''))));
-  const mime = d.orig ? (d.mime || mimeOf(d.name)) : d.kind === 'pdf' ? 'application/pdf' : d.kind === 'image' ? (d.mime || 'image/jpeg') : 'text/plain';
+  const mime = d.orig ? (d.origMime || d.mime || mimeOf(d.name)) : d.kind === 'pdf' ? 'application/pdf' : d.kind === 'image' ? (d.mime || 'image/jpeg') : 'text/plain';
   if (isAndroid && Android.openBase64) Android.openBase64(d.orig || d.kind !== 'text' ? d.name : d.name + '.txt', mime, data);
   else { const a = document.createElement('a'); a.href = `data:${mime};base64,${data}`; a.download = d.name; a.click(); }
 };
