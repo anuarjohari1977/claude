@@ -1267,7 +1267,8 @@ function gantt(p, tasks, sp) {
     else if (zoom === 'minggu') { if (d.getDay() === 1) { g += `<line x1="${x}" y1="${HH - 14}" x2="${x}" y2="${H}" stroke="#1B2740"/><text x="${x + 2}" y="32" fill="#8A9BB8">${d.getDate()}/${d.getMonth() + 1}</text>`; } if (d.getDate() === 1 || (i === 0 && d.getDate() < new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - 3)) g += `<text x="${x + 2}" y="14" fill="#F5B93A">${BULAN[d.getMonth()]} ${d.getFullYear()}</text>`; }
     else if (d.getDate() === 1 || (i === 0 && d.getDate() < new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - 3)) g += `<line x1="${x}" y1="${HH - 20}" x2="${x}" y2="${H}" stroke="#24314D"/><text x="${x + 2}" y="30" fill="#F5B93A">${BULAN[d.getMonth()]} ${String(d.getFullYear()).slice(2)}</text>`;
   }
-  const pos = {};
+  const pos = {}; let bars = '';
+  const mix = (c, a) => '#' + [1, 3, 5].map(i => Math.round(parseInt(c.slice(i, i + 2), 16) * a + [15, 26, 46][(i - 1) / 2] * (1 - a)).toString(16).padStart(2, '0')).join('');
   rows.forEach((r, i) => {
     const y = HH + i * RH;
     if (r.phase) { g += `<rect x="0" y="${y}" width="${W}" height="${RH}" fill="#4FD1C512"/>`; lf += `<rect x="0" y="${y}" width="${LBL}" height="${RH}" fill="#4FD1C512"/><text x="6" y="${y + RH / 2 + 4}" fill="#4FD1C5" font-weight="700">Fasa: ${esc(wrap(r.phase, CPL - 6, 1)[0])}</text>`; return; }
@@ -1281,11 +1282,15 @@ function gantt(p, tasks, sp) {
       if (t.pic) lf += `<text x="8" y="${ty + ln.length * 13 + 1}" fill="#8A9BB8" font-size="9">👤 ${esc(t.pic.length > PCL ? t.pic.slice(0, PCL - 1) + '…' : t.pic)}</text>`;
       lf += `<line x1="0" x2="${LBL}" y1="${y + RH}" y2="${y + RH}" stroke="#1B2740"/>`;
     }
-    g += `<rect x="${x1}" y="${y + RH / 2 - 11}" width="${Math.max(3, x2 - x1)}" height="22" rx="4" fill="${col}" opacity=".35"/>`;
-    g += `<rect x="${x1}" y="${y + RH / 2 - 11}" width="${Math.max(0, (x2 - x1) * prog / 100)}" height="22" rx="4" fill="${col}"/>`;
-    if (x2 - x1 > 58) g += `<text x="${x1 + 5}" y="${y + RH / 2 + 4}" fill="#04121A" font-weight="700" font-size="11">${workDays(t.start, t.end)} h.k · ${prog}%</text>`; else g += `<text x="${x2 + 4}" y="${y + RH / 2 + 4}" fill="#8A9BB8" font-size="10">${workDays(t.start, t.end)} h.k</text>`;
+    // bar legap (garisan kebergantungan di belakang) + label kontras tinggi
+    bars += `<rect x="${x1}" y="${y + RH / 2 - 11}" width="${Math.max(3, x2 - x1)}" height="22" rx="4" fill="${mix(col, .4)}" stroke="${col}" stroke-width="1"/>`;
+    if (prog) bars += `<rect x="${x1}" y="${y + RH / 2 - 11}" width="${Math.max(0, (x2 - x1) * prog / 100)}" height="22" rx="4" fill="${col}"/>`;
+    const lab = `${workDays(t.start, t.end)} h.k · ${prog}%`;
+    if (x2 - x1 > 66) bars += `<text x="${x1 + 7}" y="${y + RH / 2 + 4}" fill="#FFFFFF" font-weight="700" font-size="11.5" stroke="#0B1220" stroke-width="2.6" paint-order="stroke" stroke-linejoin="round">${lab}</text>`;
+    else bars += `<text x="${x2 + 5}" y="${y + RH / 2 + 4}" fill="#E2E8F0" font-weight="600" font-size="11" stroke="#0B1220" stroke-width="2.6" paint-order="stroke">${lab}</text>`;
   });
   p.tasks.forEach(t => (t.deps || []).forEach(d => { const a = pos[d], b = pos[t.id]; if (a && b) g += `<path d="M${a.x2} ${a.y} H${a.x2 + 6} V${b.y} H${b.x1}" fill="none" stroke="#B794F4" stroke-width="1.2" opacity=".8"/><circle cx="${b.x1}" cy="${b.y}" r="2.5" fill="#B794F4"/>`; }));
+  g += bars;
   const tx = LW + Math.round((today() - s0) / DAY) * px + px / 2;
   if (tx > LW && tx < W) g += `<line id="todayLine" x1="${tx}" y1="${HH - 6}" x2="${tx}" y2="${H}" stroke="#F56565" stroke-width="1.5" stroke-dasharray="4 3"/><text x="${tx + 3}" y="${H - 4}" fill="#F56565">Hari ini</text>`;
   g += `</svg>`; lf += `</svg>`;

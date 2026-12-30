@@ -245,6 +245,8 @@ function drawGantt(o, p, rows, sp) {
     const pos = {}; pageRows.forEach(r => { if (r.t) pos[r.t.id] = r; });
     doc.setDrawColor(128, 90, 213); doc.setLineWidth(0.3);
     pageRows.forEach(r => (r.t?.deps || []).forEach(d => { const a = pos[d]; if (!a) return; const xa = a.x2, xb = r.x1, ya = a.yc, yb = r.yc; doc.line(xa, ya, xa + 1.2, ya); doc.line(xa + 1.2, ya, xa + 1.2, yb); doc.line(xa + 1.2, yb, xb, yb); doc.setFillColor(128, 90, 213); doc.circle(xb, yb, 0.55, 'F'); }));
+    // bar & label dilukis selepas garisan supaya tulisan tidak dipotong
+    pageRows.forEach(r => r.draw && r.draw());
     // hari ini
     const tx = GX + Math.round((today() - s0) / DAY) * px + px / 2;
     if (tx > GX && tx < L + o.cw) { doc.setDrawColor(229, 62, 62); doc.setLineWidth(0.35); doc.setLineDashPattern([1.2, 0.8], 0); doc.line(tx, y0, tx, yEnd); doc.setLineDashPattern([], 0); }
@@ -271,7 +273,7 @@ function drawGantt(o, p, rows, sp) {
     x += cols[2].w; doc.text([fmtD(t.start), fmtD(t.end)], x + 1, ty, { lineHeightFactor: r.u ? 1.1 : 1.25 });
     x += cols[3].w; doc.text(String(workDays(t.start, t.end)), x + cols[4].w - 1.5, ty, { align: 'right' });
     // bar
-    if (t.start && t.end) {
+    if (t.start && t.end) { const x1 = X(t.start), x2 = X(t.end) + px, yc = y + r.h / 2; pageRows.push({ t, x1, x2, yc, draw: () => {
       const x1 = X(t.start), x2 = X(t.end) + px, yc = y + r.h / 2, bh = r.u ? 3.2 : 4;
       doc.setFillColor(...col.map(v => Math.round(v + (255 - v) * 0.68))); doc.roundedRect(x1, yc - bh / 2, Math.max(0.8, x2 - x1), bh, 0.8, 0.8, 'F');
       if (prog) { doc.setFillColor(...col); doc.roundedRect(x1, yc - bh / 2, Math.max(0.8, (x2 - x1) * prog / 100), bh, 0.8, 0.8, 'F'); }
@@ -280,8 +282,7 @@ function drawGantt(o, p, rows, sp) {
       if (x2 - x1 > lw + 3) { doc.setTextColor(20, 30, 45); doc.text(lab, x1 + 1.8, yc + 1); }
       else if (x2 + lw + 2 < L + o.cw) { doc.setTextColor(...C.mut); doc.text(lab, x2 + 1, yc + 1); }
       else { doc.setTextColor(...C.mut); doc.text(lab, x1 - 1, yc + 1, { align: 'right' }); }
-      pageRows.push({ t, x1, x2, yc });
-    }
+    } }); }
     doc.setDrawColor(228, 234, 240); doc.setLineWidth(0.15); doc.line(L, y + r.h, L + o.cw, y + r.h);
     o.y += r.h;
   });
