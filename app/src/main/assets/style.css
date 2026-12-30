@@ -158,3 +158,4 @@ table.dt th{color:var(--mut);font-weight:600}
 .lbimg{flex:1;overflow:auto;display:flex;align-items:center;justify-content:center;padding:10px}
 .lbimg img{max-width:100%;max-height:100%;transition:transform .2s;transform-origin:center;cursor:zoom-in}
 .updrm{cursor:pointer}
+.captb tr[onclick]{cursor:pointer}.captb tr.over td{background:#F5656512}.captb td.capn{min-width:200px;font-size:12px;white-space:pre-wrap}.captb td.capn b{color:var(--gold)}

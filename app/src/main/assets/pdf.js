@@ -323,8 +323,9 @@ async function timeplanPdf(p) {
   const cap = 5 * S.settings.hoursPerDay;
   if (Object.keys(wk).length) {
     o.heading('Masa vs Tarikh — Jam Dirancang Seminggu', 2);
-    o.table(['Minggu bermula', 'Jam dirancang', `Kapasiti 1 orang (${cap} jam)`, 'Status'], Object.keys(wk).sort().map(k => [fmtD(k), Math.round(wk[k]), cap, wk[k] > cap + 0.01 ? 'Melebihi kapasiti' : 'OK']),
-      { didParseCell: d => { if (d.section === 'body' && d.column.index === 3 && d.cell.raw !== 'OK') d.cell.styles.textColor = [200, 30, 30]; } });
+    const CN = p.capNotes || {}, note = k => { const n = CN[k] || {}; return [n.respond ? 'Respond: ' + n.respond : '', n.action ? 'Tindakan: ' + n.action : ''].filter(Boolean).join('\n'); };
+    o.table(['Minggu bermula', 'Jam dirancang', `Kapasiti 1 orang (${cap} jam)`, 'Status', 'Nota respond & tindakan'], Object.keys(wk).sort().map(k => [fmtD(k), Math.round(wk[k]), cap, wk[k] > cap + 0.01 ? 'Melebihi kapasiti' : 'OK', note(k)]),
+      { columnStyles: { 0: { cellWidth: 30 }, 1: { cellWidth: 26 }, 2: { cellWidth: 38 }, 3: { cellWidth: 32 } }, didParseCell: d => { if (d.section === 'body' && d.column.index === 3 && d.cell.raw !== 'OK') d.cell.styles.textColor = [200, 30, 30]; if (d.section === 'body' && d.column.index === 4) { d.cell.styles.fontStyle = 'italic'; d.cell.styles.textColor = [44, 122, 123]; } } });
   }
   if (cl?.risks?.length) { o.heading('Daftar Risiko (Automated)', 2); o.table(['Risiko', 'Kebarangkalian', 'Impak', 'Mitigasi', 'Pemilik'], cl.risks.map(x => [x.risk, x.prob || '', x.impact || '', x.mitigation || '', x.owner || ''])); }
   if (cl?.decisions?.length) { o.heading('Keputusan Diperlukan (Automated)', 3); cl.decisions.forEach(d => o.text(d, { size: 9, indent: 6, gap: 0.6, bullet: '•' })); }

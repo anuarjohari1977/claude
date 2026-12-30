@@ -1226,7 +1226,7 @@ function vTimeplan() {
   h += `${ganttBox(G)}
     <div class="row wrap mut" style="font-size:11px;margin-top:6px;gap:10px"><span style="color:#63B3ED">■ Biasa</span><span style="color:#F5B93A">■ Keutamaan tinggi</span><span style="color:#48BB78">■ Selesai</span><span style="color:#F56565">■ Lewat</span><span style="color:#B794F4">─ Kebergantungan</span></div>`;
   h += claudeTimeplan(p);
-  h += `<h3>Masa vs tarikh (jam dirancang ${zoom === 'bulan' ? 'sebulan' : 'seminggu'})</h3><div class="card">${hoursChart(p, sp)}</div>`;
+  h += `<h3>Masa vs tarikh (jam dirancang ${zoom === 'bulan' ? 'sebulan' : 'seminggu'})</h3><div class="card">${hoursChart(p, sp)}</div>${capTable(p)}`;
   h += `<h3>Jadual durasi</h3><div class="card" style="overflow-x:auto"><table class="dt"><tr><th>Tugasan</th><th>Mula</th><th>Tamat</th><th>Hari</th><th>H.Kerja</th><th>Jam</th><th>PERT ✦</th></tr>
     ${p.tasks.map(t => `<tr><td>${esc(t.title)}</td><td>${fmtD(t.start)}</td><td>${fmtD(t.end)}</td><td>${calDays(t.start, t.end)}</td><td>${workDays(t.start, t.end)}</td><td>${taskHours(t)}</td><td style="color:var(--gold)">${pertOf(t) ? `${pertOf(t)} <span class="mut" style="font-size:10px">(${t.pert.o}/${t.pert.m}/${t.pert.p})</span>` : '-'}</td></tr>`).join('')}
     <tr><th>Jumlah</th><th>${fmtD(sp.start)}</th><th>${fmtD(sp.end)}</th><th>${calDays(sp.start, sp.end)}</th><th>${workDays(sp.start, sp.end)}</th><th>${p.tasks.reduce((a, t) => a + taskHours(t), 0)}</th><th></th></tr></table></div>
@@ -1307,6 +1307,41 @@ function gantt(p, tasks, sp) {
   g += `</svg>`; lf += `</svg>`;
   return { left: lf, right: g };
 }
+function capBuckets(p, byMonth) {
+  const buckets = {};
+  p.tasks.filter(t => t.start && t.end).forEach(t => {
+    const wd = workDays(t.start, t.end) || 1, per = taskHours(t) / wd;
+    for (let d = pd(t.start); d <= pd(t.end); d = addDays(d, 1)) {
+      if (S.settings.weekend.includes(d.getDay())) continue;
+      const k = byMonth ? fd(d).slice(0, 7) : fd(addDays(d, -((d.getDay() + 6) % 7)));
+      buckets[k] = (buckets[k] || 0) + per;
+    }
+  });
+  return buckets;
+}
+/* Nota respond & tindakan bagi setiap minggu (jadual Masa vs Tarikh) */
+function capTable(p) {
+  const b = capBuckets(p, false), keys = Object.keys(b).sort(), cap = 5 * S.settings.hoursPerDay, N = p.capNotes || {};
+  if (!keys.length) return '';
+  return `<div class="card" style="overflow-x:auto;margin-top:8px"><div class="mut" style="font-size:12px;margin-bottom:6px">Ketik baris untuk tulis nota respond & tindakan (disimpan ke CSV & Box, dipaparkan dalam PDF).</div><table class="dt captb"><tr><th>Minggu bermula</th><th>Jam</th><th>Kapasiti</th><th>Status</th><th>Nota respond & tindakan</th></tr>
+    ${keys.map(k => { const over = b[k] > cap + 0.01, n = N[k] || {}; return `<tr class="${over ? 'over' : ''}" onclick="editCapNote('${k}')"><td>${fmtD(k)}</td><td>${Math.round(b[k])}</td><td>${cap}</td><td style="color:${over ? '#F56565' : '#48BB78'};font-weight:600">${over ? 'Melebihi kapasiti' : 'OK'}</td>
+      <td class="capn">${n.respond || n.action ? `${n.respond ? `<div><b>Respond:</b> ${esc(n.respond)}</div>` : ''}${n.action ? `<div><b>Tindakan:</b> ${esc(n.action)}</div>` : ''}` : `<span class="mut">${over ? '✏️ Tambah nota…' : '＋'}</span>`}</td></tr>`; }).join('')}</table></div>`;
+}
+window.editCapNote = k => {
+  const p = P(); if (!p) return; const b = capBuckets(p, false), cap = 5 * S.settings.hoursPerDay, n = (p.capNotes || {})[k] || {};
+  openModal(`<h2>📝 Nota respond & tindakan</h2><div class="mut">Minggu bermula ${fmtD(k)} · ${Math.round(b[k] || 0)} jam dirancang / kapasiti ${cap} jam${(b[k] || 0) > cap + 0.01 ? ' · <b style="color:#F56565">Melebihi kapasiti</b>' : ''}</div>
+    <label>Respond</label><textarea id="cn_r" style="min-height:80px" placeholder="cth: Dimaklumkan kepada PM, beban minggu ini ditanggung 2 orang (Empire + IE Convergence).">${esc(n.respond || '')}</textarea>
+    <label>Tindakan</label><textarea id="cn_a" style="min-height:80px" placeholder="cth: Tambah 1 jurutera dari FHSB; anjak Sangfor SCP 2 hari.">${esc(n.action || '')}</textarea>
+    <div class="grid2" style="margin-top:12px"><button class="btn" onclick="closeModal()">Batal</button><button class="btn pri" onclick="saveCapNote('${k}')">Simpan nota</button></div>`);
+};
+window.saveCapNote = k => {
+  const p = P(); if (!p) return; const respond = $('#cn_r').value.trim(), action = $('#cn_a').value.trim();
+  p.capNotes = p.capNotes || {};
+  if (respond || action) p.capNotes[k] = { respond, action, at: Date.now() }; else delete p.capNotes[k];
+  save(); closeModal(); render(); toast('Nota disimpan' + (boxOn() ? ' · Box' : ''));
+};
+const CAPN_HEAD = ['projek_id', 'projek', 'minggu_bermula', 'jam_dirancang', 'kapasiti', 'status', 'respond', 'tindakan', 'dikemaskini'];
+const capRows = p => { const b = capBuckets(p, false), cap = 5 * S.settings.hoursPerDay; return Object.entries(p.capNotes || {}).map(([k, n]) => [p.id, p.name, k, Math.round(b[k] || 0), cap, (b[k] || 0) > cap + 0.01 ? 'Melebihi kapasiti' : 'OK', n.respond || '', n.action || '', iso(n.at)]); };
 function hoursChart(p, sp) {
   const byMonth = zoom === 'bulan', buckets = {};
   p.tasks.filter(t => t.start && t.end).forEach(t => {
@@ -1858,6 +1893,7 @@ async function buildCSVs() {
   const st = S.settings;
   out['tetapan.csv'] = toCSV(['kunci', 'nilai'], [['model', st.model], ['cuti_mingguan', st.weekend.join(';')], ['jam_sehari', st.hoursPerDay], ['cuti_umum', st.holidays], ['dikemaskini', iso(S.settingsAt)]]);
   out['kemaskini.csv'] = toCSV(UPD_HEAD, P_.flatMap(updRows));
+  out['nota_kapasiti.csv'] = toCSV(CAPN_HEAD, P_.flatMap(capRows));
   out['dipadam.csv'] = toCSV(['projek_id', 'dipadam'], Object.entries(S.deleted || {}).map(([k, v]) => [k, iso(v)]));
   return out;
 }
@@ -1911,6 +1947,7 @@ async function projectFiles(p) {
     if (cl.milestones?.length) out['milestone.csv'] = toCSV(['milestone', 'tarikh', 'deliverable'], cl.milestones.map(x => [x.name, x.date, x.deliverable]));
   }
   out['kemaskini.csv'] = toCSV(UPD_HEAD.slice(1).filter(h => h !== 'lampiran_json'), updRows(p).map(r => r.slice(1, 14)));
+  if (Object.keys(p.capNotes || {}).length) out['nota_kapasiti.csv'] = toCSV(CAPN_HEAD.slice(1), capRows(p).map(r => r.slice(1)));
   out['dokumen.csv'] = toCSV(['nama', 'jenis', 'saiz', 'tugasan', 'ditambah', 'laluan_box'], docs.map(d => [d.name, d.ext, d.size, d.taskId ? (p.tasks.find(t => t.id === d.taskId)?.title || '') : '(projek)', iso(d.addedAt), d.boxPath || '']));
   Object.entries(p.ai || {}).forEach(([k, o]) => { if (o?.text) out[`laporan_${k}.md`] = `# ${AI_ACTIONS[k]?.t || k} — ${p.name}\n_Dijana: ${new Date(o.at).toLocaleString('ms-MY')}_\n\n` + o.text.replace(/```json[\s\S]*?```/g, '').trim() + '\n'; });
   p.tasks.filter(t => t.ai?.text).forEach(t => { out[`jalan_kerja/${safeFolder(t.title)}.md`] = `# Jalan kerja — ${t.title}\n\n` + t.ai.text.replace(/```json[\s\S]*?```/g, '').trim() + '\n'; });
@@ -1932,7 +1969,7 @@ async function pushProjectFolders() {
 async function getCSV(n) { try { return parseCSV(await box('getText', { path: bp(n) })); } catch (e) { return null; } }
 async function pullMerge() {
   const pr = await getCSV('projek.csv'); if (!pr) return { found: false };
-  const ur = await getCSV('kemaskini.csv') || [];
+  const ur = await getCSV('kemaskini.csv') || [], cn = await getCSV('nota_kapasiti.csv') || [];
   const tr = await getCSV('tugasan.csv') || [], ar = await getCSV('analisis_ai.csv') || [], dr = await getCSV('dokumen.csv') || [], st = await getCSV('tetapan.csv') || [], dl = await getCSV('dipadam.csv') || [];
   S.deleted = S.deleted || {};
   dl.forEach(r => { const t = ms(r.dipadam); if (t > (S.deleted[r.projek_id] || 0)) S.deleted[r.projek_id] = t; });
@@ -1947,6 +1984,7 @@ async function pullMerge() {
     let claude = null; const ai = {}; ar.filter(a => a.projek_id === r.id).forEach(a => { if (a.jenis === 'claude_projek') { try { claude = JSON.parse(a.teks); } catch (e) {} return; } ai[a.jenis] = { text: a.teks, at: ms(a.masa) }; if (a.jenis === 'struktur') { const pl = parsePlan(a.teks); if (pl) ai[a.jenis].plan = pl; } if (a.jenis === 'durasi') { const j = parseJsonBlock(a.teks); if (j) ai[a.jenis].plan = j; } if (a.jenis === 'susunatur') { const j = parseJsonBlock(a.teks); if (Array.isArray(j?.tasks)) ai[a.jenis].plan = j.tasks; } });
     const np = { id: r.id, name: r.nama, objective: r.objektif, desc: r.keterangan, owner: r.pemilik, start: r.tarikh_mula, end: r.tarikh_sasaran, createdAt: ms(r.dicipta), updatedAt: rUpd, aiNote: r.arahan_ai, type: r.jenis || 'IT', dupFrom: r.diduplicate_daripada_id ? { id: r.diduplicate_daripada_id, name: r.diduplicate_daripada, at: ms(r.diduplicate_pada) } : undefined, tasks, ai };
     np.tasks.forEach(t => { const us = ur.filter(u => u.projek_id === r.id && u.tugasan_id === t.id); if (us.length) t.updates = us.map(u => ({ id: u.id, date: u.tarikh, status: u.status, progress: +u.kemajuan || 0, remark: u.remark, by: u.oleh, at: ms(u.direkod) || Date.now(), docs: (() => { try { return JSON.parse(u.lampiran_json || '[]'); } catch (e) { return []; } })() })); });
+    np.capNotes = Object.fromEntries(cn.filter(x => x.projek_id === r.id).map(x => [x.minggu_bermula, { respond: x.respond, action: x.tindakan, at: ms(x.dikemaskini) }]));
     if (claude) np.claude = claude; else if (loc) delete loc.claude;
     if (loc) Object.assign(loc, np); else S.projects.push(np);
     changed++;
