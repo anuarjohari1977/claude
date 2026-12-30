@@ -226,7 +226,8 @@ class RouterConsole(
                 val sw = Regex("""WS-C|C9[2-6]00|C1000|IE-\d|CBS\d|SG\d|N\dK|NEXUS|C2960|C3560|C3650|C3750|C3850""").containsMatchIn(m)
                 val rt = Regex("""ISR|ASR|C8[0-9]00|C11[0-9][0-9]|CISCO\d{4}|^IR\d""").containsMatchIn(m)
                 when {
-                    sw && (has("^ip routing") || has("""^interface Vlan\d+\s*$[\s\S]{0,200}?^\s*ip address \d""")) -> "Layer 3 Switch"
+                    // SVIs with an IP are normal for management on layer 2 switches – only "ip routing" makes it layer 3
+                    sw && has("^ip routing") -> "Layer 3 Switch"
                     sw -> "Switch"
                     rt -> "Router"
                     has("^switchport|show interfaces status") -> "Switch"
