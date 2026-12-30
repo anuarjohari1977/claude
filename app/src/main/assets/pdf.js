@@ -183,11 +183,8 @@ function drawGantt(o, p, rows, sp) {
   const font = (sz, b) => { doc.setFont('DejaVu', b === 'i' ? 'italic' : b ? 'bold' : 'normal'); doc.setFontSize(sz); };
   // baris "Status:" daripada kemas kini kemajuan terkini
   const stText = t => {
-    const u = (t.updates || []).slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.at - a.at)[0];
-    const prog = t.status === 'Selesai' ? 100 : (t.progress || 0);
-    if (!u) return `Status: ${t.status || 'Belum'} · ${prog}%`;
-    const rm = (u.remark || '').replace(/\s*\n+\s*/g, ' · ').trim();
-    return `Status: ${u.status || t.status} · ${u.progress ?? prog}% (${fmtD(u.date)})${rm ? ' — ' + rm : ''}`;
+    const u = (t.updates || []).filter(x => (x.remark || '').trim()).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.at - a.at)[0];
+    return u ? 'Status: ' + u.remark.replace(/\s*\n+\s*/g, ' · ').trim() : '';
   };
   const cut = (a, n) => { if (a.length > n) { a = a.slice(0, n); a[n - 1] = a[n - 1].replace(/.{0,2}$/, '…'); } return a; };
   const num = {}; p.tasks.forEach((t, i) => num[t.id] = i + 1);
@@ -198,9 +195,9 @@ function drawGantt(o, p, rows, sp) {
     font(7.6, true); let tl = doc.splitTextToSize(r.t.title, cols[1].w - 2.5); if (maxD < 0 && tl.length > 2) { tl = tl.slice(0, 2); tl[1] = tl[1].replace(/.{0,2}$/, '…'); }
     font(6.4, false); let dl = maxD > 0 && r.t.desc ? doc.splitTextToSize(r.t.desc.replace(/\\n+/g, ' · '), cols[1].w - 2.5) : [];
     if (dl.length > maxD) { dl = dl.slice(0, maxD); if (dl.length) dl[dl.length - 1] = dl[dl.length - 1].replace(/.{0,2}$/, '…'); }
-    font(6.2, 'i'); const sl = cut(doc.splitTextToSize(stText(r.t), cols[1].w - 2.5), maxD > 1 ? 3 : 1);
+    font(6.2, 'i'); const st = stText(r.t), sl = st ? cut(doc.splitTextToSize(st, cols[1].w - 2.5), maxD > 1 ? 5 : 1) : [];
     font(6.8, false); let pl = doc.splitTextToSize(r.t.pic || '-', cols[2].w - 2); if (maxD < 0 && pl.length > 2) pl = pl.slice(0, 2);
-    return { ...r, tl, dl, sl, pl, h: Math.max(maxD < 0 ? 7 : 9, 2.2 + tl.length * 3.1 + dl.length * 2.7 + 0.6 + sl.length * 2.6 + 1.2, 2.2 + pl.length * 2.9 + 1) };
+    return { ...r, tl, dl, sl, pl, h: Math.max(maxD < 0 ? 7 : 9, 2.2 + tl.length * 3.1 + dl.length * 2.7 + (sl.length ? 0.6 + sl.length * 2.6 : 0) + 1.2, 2.2 + pl.length * 2.9 + 1) };
   });
   const fullPage = o.H - o.m.t - o.m.b - 6 - HH - 9, total = ms => ms.reduce((a, r) => a + r.h, 0);
   // mod satu halaman: tulisan kecil, tajuk maks 2 baris, tanpa keterangan
@@ -208,7 +205,7 @@ function drawGantt(o, p, rows, sp) {
     if (r.phase) return { ...r, h: 4.2, u: true };
     font(6, true); let tl = doc.splitTextToSize(r.t.title, cols[1].w - 2.5); if (tl.length > 2) { tl = tl.slice(0, 2); tl[1] = tl[1].replace(/.{0,2}$/, '…'); }
     font(5.6, false); let pl = doc.splitTextToSize(r.t.pic || '-', cols[2].w - 2); if (pl.length > 2) { pl = pl.slice(0, 2); pl[1] = pl[1].replace(/.{0,2}$/, '…'); }
-    font(5, 'i'); const sl = st ? cut(doc.splitTextToSize(stText(r.t), cols[1].w - 2.5), 1) : [];
+    font(5, 'i'); const sx = st ? stText(r.t) : '', sl = sx ? cut(doc.splitTextToSize(sx, cols[1].w - 2.5), 1) : [];
     return { ...r, tl, dl: [], sl, pl, u: true, h: Math.max(5.2, 1.4 + Math.max(tl.length + sl.length, pl.length, 2) * 2.2) };
   });
   let meas = measure(4);
