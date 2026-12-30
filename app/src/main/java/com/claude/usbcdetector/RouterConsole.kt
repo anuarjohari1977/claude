@@ -24,7 +24,8 @@ class RouterConsole(
 
     class Result(
         val vendor: Vendor, val hostname: String, val model: String, val version: String, val serial: String,
-        val sections: List<Section>, val transcript: String, val problems: List<String>
+        val sections: List<Section>, val transcript: String, val problems: List<String>,
+        val role: String = ""
     )
 
     class LoginFailed(msg: String) : Exception(msg)
@@ -172,24 +173,69 @@ class RouterConsole(
 
     // ------------------------------------------------------------ per vendor
 
+    /** Commands for every device of a vendor. The config dump stays last. */
     fun commandsFor(v: Vendor): List<String> = when (v) {
         Vendor.MIKROTIK -> listOf(
-            "/system identity print", "/system resource print", "/system routerboard print",
-            "/interface print detail without-paging", "/ip address print without-paging",
-            "/ip route print without-paging", "/ip neighbor print without-paging", "/export hide-sensitive"
+            "/system identity print", "/system resource print", "/system routerboard print", "/system license print",
+            "/system clock print", "/interface print detail without-paging", "/ip address print without-paging",
+            "/ip route print without-paging", "/ip neighbor print without-paging", "/ip service print", "/user print",
+            "/export hide-sensitive"
         )
         Vendor.CISCO -> listOf(
-            "show version", "show inventory", "show ip interface brief", "show interfaces status",
-            "show vlan brief", "show cdp neighbors", "show running-config"
+            "show version", "show inventory", "show ip interface brief", "show ip route", "show cdp neighbors",
+            "show lldp neighbors", "show running-config"
         )
         Vendor.HUAWEI -> listOf(
             "display version", "display device", "display esn", "display interface brief",
-            "display ip interface brief", "display vlan", "display lldp neighbor brief", "display current-configuration"
+            "display ip interface brief", "display ip routing-table", "display lldp neighbor brief", "display current-configuration"
         )
         Vendor.BROCADE -> listOf(
-            "show version", "show chassis", "show interfaces brief", "show vlan", "show lldp neighbors", "show running-config"
+            "show version", "show chassis", "show interfaces brief", "show vlan", "show ip route", "show lag",
+            "show lldp neighbors", "show running-config"
         )
         Vendor.AUTO -> emptyList()
+    }
+
+    /** Extra commands once we know whether it is a router or a switch. */
+    fun extrasFor(v: Vendor, role: String): List<String> {
+        val sw = role.contains("Switch")
+        return when (v) {
+            Vendor.MIKROTIK -> if (sw) listOf("/interface bridge print", "/interface bridge port print without-paging", "/interface bridge vlan print without-paging")
+                               else listOf("/ip firewall nat print without-paging", "/ip firewall filter print without-paging", "/ip dhcp-server print")
+            Vendor.CISCO -> if (sw) listOf("show vlan brief", "show interfaces status", "show interfaces trunk", "show spanning-tree summary", "show etherchannel summary")
+                            else listOf("show ip nat statistics", "show ip ospf neighbor", "show standby brief", "show ip protocols")
+            Vendor.HUAWEI -> if (sw) listOf("display vlan", "display stp brief", "display eth-trunk")
+                             else listOf("display nat outbound", "display ospf peer brief", "display vrrp brief")
+            else -> emptyList()
+        }
+    }
+
+    /** Router / Switch / Layer 3 Switch, from the model name and what is configured. */
+    fun roleOf(v: Vendor, model: String, all: String, prompt: String): String {
+        val m = model.uppercase()
+        fun has(r: String) = Regex(r, setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE)).containsMatchIn(all)
+        return when (v) {
+            Vendor.MIKROTIK -> if (Regex("^(CRS|CSS|NETPOWER)").containsMatchIn(m)) "Switch" else "Router"
+            Vendor.HUAWEI -> when {
+                Regex("""^(AR|NE|CX|NETENGINE|ME\d)""").containsMatchIn(m) || has("""^\s*Huawei\s+\S+\s+Router\s+uptime""") -> "Router"
+                Regex("""^(S\d|CE\d|CLOUDENGINE|E\d)""").containsMatchIn(m) || has("Routing Switch|Switch uptime") ->
+                    if (has("""^interface Vlanif\d+\s*$[\s\S]{0,200}?^\s*ip address""")) "Layer 3 Switch" else "Switch"
+                else -> "Router"
+            }
+            Vendor.CISCO -> {
+                val sw = Regex("""WS-C|C9[2-6]00|C1000|IE-\d|CBS\d|SG\d|N\dK|NEXUS|C2960|C3560|C3650|C3750|C3850""").containsMatchIn(m)
+                val rt = Regex("""ISR|ASR|C8[0-9]00|C11[0-9][0-9]|CISCO\d{4}|^IR\d""").containsMatchIn(m)
+                when {
+                    sw && (has("^ip routing") || has("""^interface Vlan\d+\s*$[\s\S]{0,200}?^\s*ip address \d""")) -> "Layer 3 Switch"
+                    sw -> "Switch"
+                    rt -> "Router"
+                    has("^switchport|show interfaces status") -> "Switch"
+                    else -> "Router"
+                }
+            }
+            Vendor.BROCADE -> if (prompt.contains("Router") || has("router-interface ve|^ip route ")) "Layer 3 Switch" else "Switch"
+            Vendor.AUTO -> ""
+        }
     }
 
     /** The whole job: login → identify → disable paging → enable → run commands → logout. */
@@ -224,21 +270,30 @@ class RouterConsole(
             Vendor.HUAWEI -> command("screen-length 0 temporary", 15_000, 5_000)
             else -> {}
         }
-        val cmds = commandsFor(vendor) + o.extraCommands
+        val cmds = ArrayList(commandsFor(vendor) + o.extraCommands)
         val sections = ArrayList<Section>()
-        cmds.forEachIndexed { i, c ->
+        var i = 0
+        while (i < cmds.size) {
+            val c = cmds[i]
             progress(i, cmds.size, c)
             var out = command(c)
             if (Regex("""^\s*(% Invalid input|% Unrecognized command|Error: Unrecognized command|Invalid input ->|bad command name|syntax error|expected end of command)""", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)).containsMatchIn(out.take(400)))
                 out = "(command not supported on this model)\n$out"
             if (o.maskSecrets) out = maskSecrets(out)
             sections += Section(c, out)
+            if (i == 0) {
+                // first command is "show/display version" – now we know the model, so add router- or switch-specific commands
+                val early = roleOf(vendor, identify(vendor, out, prompt)[1], out, prompt)
+                val extra = extrasFor(vendor, early)
+                if (extra.isNotEmpty()) { log("✔ looks like a $early – adding ${extra.size} commands"); cmds.addAll(cmds.size - 1, extra) }
+            }
+            i++
         }
         progress(cmds.size, cmds.size, "done")
         try { send(when (vendor) { Vendor.MIKROTIK -> "/quit\r"; Vendor.HUAWEI -> "quit\r"; else -> "exit\r" }, "logout"); pump(500) } catch (e: Exception) {}
         val all = sections.joinToString("\n") { it.output }
         val info = identify(vendor, all, prompt)
-        return Result(vendor, info[0], info[1], info[2], info[3], sections, buf.toString(), problems)
+        return Result(vendor, info[0], info[1], info[2], info[3], sections, buf.toString(), problems, roleOf(vendor, info[1], all, prompt))
     }
 
     private fun lastPromptOf(p: String) = p.trim()
@@ -286,7 +341,7 @@ class RouterConsole(
                 f("""System serial number\s*:\s*(\S+)""", """Processor board ID\s+(\S+)""", """SN:\s*(\S+)"""))
             Vendor.HUAWEI -> listOf(
                 f("""^\s*sysname\s+(\S+)""").ifEmpty { hostFromPrompt },
-                f("""^\s*(?:HUAWEI|Quidway)\s+(\S+)\s+(?:uptime|Routing Switch)""", """^\s*(S\d{4}\S*|AR\d+\S*|CE\d+\S*|NE\d+\S*)\b"""),
+                f("""^\s*(?:HUAWEI|Quidway)\s+(\S+)\s+(?:uptime|Routing Switch|Router|Switch)""", """^\s*(S\d{4}\S*|AR\d+\S*|CE\d+\S*|NE\d+\S*)\b"""),
                 f("""VRP \(R\) software,\s*Version\s+(.+?)\s*$"""),
                 f("""ESN of [^:]*:\s*(\S+)""", """^\s*ESN\s*:\s*(\S+)""", """Equipment SN\s*:\s*(\S+)"""))
             Vendor.BROCADE -> listOf(

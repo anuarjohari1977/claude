@@ -70,6 +70,8 @@ class Rs485Page(private val act: Activity, private val host: Host) {
     private var lastPdf: Uri? = null
     private var lastName = ""
     private var lastBytes: ByteArray? = null
+    private var aiLang = prefs.getString("ai_lang", "BM")!!
+    @Volatile private var aiClient: MayaClient? = null
 
     init {
         // row 1: mode
@@ -134,9 +136,13 @@ class Rs485Page(private val act: Activity, private val host: Host) {
         a.addField(act.field("ENABLE PW", enIn, 1f, right = 0))
         panel232.addView(a, act.lp(match(), wrap(), t = 6))
         val b = act.hRow()
-        b.addView(act.neoButton("CONNECT & READ CONFIG", primary = true) { job("Router report") { grabConfig(it) } }, act.lp(wrap(), wrap(), r = 8))
+        b.addView(act.neoButton("CLAUDE AUTO REPORT", primary = true) { job("Claude report") { grabConfig(it, ai = true) } }, act.lp(wrap(), wrap(), r = 8))
+        lateinit var langBtn: TextView
+        langBtn = act.neoButton("AI: $aiLang") { aiLang = if (aiLang == "BM") "EN" else "BM"; langBtn.text = "AI: $aiLang"; prefs.edit().putString("ai_lang", aiLang).apply() }
+        b.addView(langBtn, act.lp(wrap(), wrap(), r = 8))
+        b.addView(act.neoButton("READ CONFIG ONLY") { job("Router report") { grabConfig(it) } }, act.lp(wrap(), wrap(), r = 8))
         b.addView(act.neoToggle("HIDE SECRETS", hideSecrets) { hideSecrets = it; prefs.edit().putBoolean("rc_hide", it).apply() }, act.lp(wrap(), wrap(), r = 8))
-        b.addView(act.neoButton("STOP") { stopReq = true }, act.lp(wrap(), wrap(), r = 8))
+        b.addView(act.neoButton("STOP") { stopReq = true; aiClient?.stop() }, act.lp(wrap(), wrap(), r = 8))
         b.addView(act.neoButton("OPEN PDF") { openLast() }, act.lp(wrap(), wrap(), r = 8))
         b.addView(act.neoButton("SHARE") { shareLast() }, act.lp(wrap(), wrap(), r = 8))
         b.addView(act.neoButton("UPLOAD TO BOX") { uploadLast() }, act.lp(wrap(), wrap(), r = 8))
@@ -522,25 +528,51 @@ class Rs485Page(private val act: Activity, private val host: Host) {
 
     // ------------------------------------------------------------ RS232 router report
 
-    private fun grabConfig(link: Link) {
+    private fun grabConfig(link: Link, ai: Boolean = false) {
         val o = RouterConsole.Options(vendor, userIn.text.toString().trim(), passIn.text.toString(), enIn.text.toString(), hideSecrets)
         console.print("Waking console and logging in (${if (vendor == RouterConsole.Vendor.AUTO) "auto-detect" else vendor.label})…\r\n")
         val rc = RouterConsole(link, { console.print("$D$it$N\r\n") }, ::stopped)
         val res = rc.grab(o) { i, n, c -> if (i < n) console.print("${C}[${i + 1}/$n] $c$N\r\n") }
-        console.print("$G✔ ${res.vendor.label}  ${res.hostname}  ${res.model}  ${res.version}  S/N ${res.serial}$N\r\n")
+        link.close()   // console is no longer needed – free the port while Claude works
+        console.print("$G✔ ${res.vendor.label} ${res.role}  ${res.hostname}  ${res.model}  ${res.version}  S/N ${res.serial}$N\r\n")
         res.problems.forEach { console.print("$Y⚠ $it$N\r\n") }
+
+        // ---- Claude analysis
+        var analysis: ConfigAnalyst.Analysis? = null
+        var modelName = ""
+        if (ai) {
+            val key = prefs.getString("maya_key", "") ?: ""
+            val model = prefs.getString("maya_model", MayaClient.MODELS[0].first)!!
+            modelName = MayaClient.MODELS.firstOrNull { it.first == model }?.second ?: model
+            if (key.isEmpty()) {
+                console.print("$Y⚠ No Claude API key – set it in MAYA › ☰ MENU › Set API key. Saving the report without analysis.$N\r\n")
+            } else if (!stopReq) {
+                console.print("\r\n$C◆ Claude ($modelName) is reading the configuration… (secrets are masked before sending)$N\r\n\r\n")
+                try {
+                    analysis = ConfigAnalyst.analyze(key, model, res, aiLang, client = { aiClient = it }) { t -> console.print(t.replace("\n", "\r\n")) }
+                    console.print("\r\n\r\n$G✔ Analysis done (${analysis.sections.size} sections)$N\r\n")
+                } catch (e: Exception) {
+                    console.print("\r\n$R✘ Claude analysis failed: ${e.message}. Saving the report without it.$N\r\n")
+                } finally { aiClient = null }
+            }
+        }
+
         val fields = baseFields() + listOf(
-            "Device" to res.vendor.label, "Hostname" to res.hostname, "Model" to res.model, "Software" to res.version,
+            "Device" to res.vendor.label, "Role" to res.role, "Hostname" to res.hostname, "Model" to res.model, "Software" to res.version,
             "Serial no." to res.serial, "Connection" to "${link.description}, $baud $format (console)",
-            "Secrets" to if (hideSecrets) "hidden (passwords/keys replaced with <hidden>)" else "NOT hidden – keep this report private")
+            "Secrets" to if (hideSecrets) "hidden (passwords/keys replaced with <hidden>)" else "NOT hidden – keep this report private") +
+            (if (analysis != null) listOf("Analysis" to "Claude $modelName") else emptyList())
         val summary = ArrayList<String>()
         summary += "${res.sections.size} commands collected from ${res.hostname.ifEmpty { "the device" }}."
         res.sections.filter { it.output.startsWith("(command not supported") }.forEach { summary += "Not supported on this model: ${it.command}" }
         summary += res.problems
-        val report = Report("NETWORK DEVICE CONFIGURATION REPORT", fields, summary, res.sections.map { it.command to it.output.ifBlank { "(no output)" } })
+        val note = if (aiLang == "EN") "Written by Claude ($modelName) from the console output below. Check it before relying on it."
+            else "Ditulis oleh Claude ($modelName) berdasarkan output console di bawah. Sila semak sebelum digunakan."
+        val report = Report("NETWORK DEVICE CONFIGURATION REPORT", fields, summary, res.sections.map { it.command to it.output.ifBlank { "(no output)" } },
+            analysis?.sections ?: emptyList(), if (analysis != null) note else "")
         val base = "${res.vendor.label}-${RouterConsole.safeName(res.hostname)}-${RouterConsole.stamp()}"
-        // the raw config as a .txt too (handy for restore / diff)
-        val txt = res.sections.joinToString("\n\n") { "### ${it.command}\n${it.output}" }
+        // the raw config as a .txt too (handy for restore / diff), with the analysis on top
+        val txt = (analysis?.let { it.raw + "\n\n==========\n\n" } ?: "") + res.sections.joinToString("\n\n") { "### ${it.command}\n${it.output}" }
         savePdf(report, base, txt)
     }
 

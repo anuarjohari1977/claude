@@ -6,7 +6,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** Talks to the Claude API (Messages, streaming). Call [ask] off the main thread. */
-class MayaClient(private val apiKey: String, private val model: String) {
+class MayaClient(private val apiKey: String, private val model: String, private val maxTokens: Int = 4096) {
 
     data class Turn(val role: String, val text: String) // role = "user" | "assistant"
 
@@ -25,7 +25,7 @@ class MayaClient(private val apiKey: String, private val model: String) {
         for (t in history) messages.put(JSONObject().put("role", t.role).put("content", t.text))
         val body = JSONObject()
             .put("model", model)
-            .put("max_tokens", 4096)
+            .put("max_tokens", maxTokens)
             .put("system", system)
             .put("stream", true)
             .put("messages", messages)
@@ -34,7 +34,7 @@ class MayaClient(private val apiKey: String, private val model: String) {
         conn = c
         c.requestMethod = "POST"
         c.connectTimeout = 15_000
-        c.readTimeout = 120_000
+        c.readTimeout = 180_000
         c.doOutput = true
         c.setRequestProperty("content-type", "application/json")
         c.setRequestProperty("x-api-key", apiKey)
