@@ -442,7 +442,8 @@ function vTugasan() {
           <div class="row wrap" style="margin-top:6px"><button class="btn sm" onclick="jkPdf('${t.id}')">PDF jalan kerja</button><button class="btn sm red" onclick="delJK('${t.id}')">🗑 Padam jalan kerja</button></div></details>` : ''}
         <div class="bar"><div style="width:${prog}%"></div></div>
         ${updBlock(t)}
-        <div class="row" style="margin-top:6px" onclick="event.stopPropagation()"><span class="mut">${prog}%</span><span class="sp"></span>
+        ${PROG_RUN[t.id] ? `<div class="aiprog"><span class="spin"></span> ✦ Automated sedang menilai kemajuan…</div>` : t.aiProg ? `<div class="aiprog" onclick="event.stopPropagation()">✦ <b>Kemajuan automatik ${t.aiProg.progress}%</b> · ${esc(t.aiProg.reason)}</div>` : ''}
+        <div class="row" style="margin-top:6px" onclick="event.stopPropagation()"><span class="mut">${prog}%</span>${S.settings.apiKey ? `<button class="btn sm" style="padding:2px 8px;margin-left:6px" title="Automated analisa kemajuan" onclick="aiProgress('${t.id}',{silent:false})">✦ Auto %</button>` : ''}<span class="sp"></span>
           <button class="btn sm gold" onclick="openUpdate('${t.id}')">📝 Kemas kini</button>
           <button class="btn sm red" onclick="delTask('${t.id}')" title="Padam">🗑</button><button class="btn sm" onclick="dupTask('${t.id}')" title="Duplicate">⧉</button><button class="btn sm" onclick="moveTask('${t.id}',-1)">▲</button><button class="btn sm" onclick="moveTask('${t.id}',1)">▼</button></div></div>`;
     });
@@ -476,7 +477,8 @@ window.editTask = id => {
     <div><label>Tarikh tamat</label><input type="date" id="t_e" value="${t.end || ''}"></div></div>
     <div class="grid3"><div><label>Hari kerja</label><input type="number" min="1" id="t_wd" placeholder="auto"></div>
     <div><label>Jam (anggaran)</label><input type="number" min="0" id="t_h" value="${t.hours || ''}" placeholder="auto"></div>
-    <div><label>Kemajuan %</label><input type="number" min="0" max="100" id="t_p" value="${t.progress || 0}"></div></div>
+    <div><label>Kemajuan %</label><div class="row" style="gap:6px"><input type="number" min="0" max="100" id="t_p" value="${t.status === 'Selesai' ? 100 : (+t.progress || 0)}" style="flex:1;min-width:0"><button type="button" class="btn sm gold" id="t_pauto" title="Automated analisa kemajuan" onclick="aiProgForm('${id || ''}')">✦ Auto</button></div></div></div>
+    <div class="mut" id="t_preason" style="margin-top:6px;color:var(--gold);font-size:12px">${t.aiProg ? `✦ ${t.aiProg.progress}% · ${esc(t.aiProg.status)} — ${esc(t.aiProg.reason)} <span class="mut">(${fmtD(fd(new Date(t.aiProg.at)))})</span>` : ''}</div>
     <div class="mut" id="t_dur" style="margin-top:6px"></div>
     <div class="grid2"><div><label>Status</label><select id="t_st">${['Belum', 'Berjalan', 'Selesai', 'Tertangguh'].map(s => `<option ${s === t.status ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
     <div><label>Keutamaan</label><select id="t_pr">${['Tinggi', 'Sederhana', 'Rendah'].map(s => `<option ${s === t.priority ? 'selected' : ''}>${s}</option>`).join('')}</select></div></div>
@@ -1145,6 +1147,7 @@ window.openUpdate = (id, eid) => {
       <div><label>Status</label><select id="u_st">${['Belum', 'Berjalan', 'Selesai', 'Tertangguh'].map(x => `<option ${x === st ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
       <div><label>Kemajuan %</label><input type="number" id="u_pr" min="0" max="100" value="${pv}"></div></div>
     <input type="range" id="u_rng" min="0" max="100" step="5" value="${pv}" style="padding:0;margin-top:8px">
+    <label style="display:flex;gap:8px;align-items:center;color:var(--gold);margin-top:8px"><input type="checkbox" id="u_auto" style="width:auto" ${S.settings.apiKey && S.settings.autoProg !== false ? 'checked' : ''} ${S.settings.apiKey ? '' : 'disabled'}>✦ Kemajuan % automatik — Automated analisa remark, lampiran & jadual selepas simpan</label>
     <label>Remark / catatan kemajuan</label><textarea id="u_rm" style="min-height:110px" placeholder="cth: Cabling inter-rack siap 80%. Fiber MM 25m ke PDSA menunggu patch panel — dijangka siap Jumaat.">${esc(e?.remark || '')}</textarea>
     <div class="aibox"><h3>📎 Lampiran (pilihan)</h3><div id="u_files" class="mut" style="font-size:12px">Tiada lampiran.</div>
       <div class="grid2" style="margin-top:6px"><button class="btn" onclick="updPick(false)">📎 Dokumen / gambar</button><button class="btn" onclick="updPick(true)">📷 Kamera</button></div>
@@ -1187,7 +1190,53 @@ window.saveUpdate = async () => {
   if (!old) (t.updates = t.updates || []).push(u);
   const last = t.updates.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.at - a.at)[0];
   t.status = last.status; t.progress = last.progress;
+  const auto = $('#u_auto')?.checked; if ($('#u_auto') && S.settings.apiKey) S.settings.autoProg = !!auto;
   save(); closeModal(); render(); toast(`${old ? 'Perubahan disimpan' : 'Kemas kini disimpan'}${u.docs.length ? ` · ${u.docs.length} lampiran` : ''}${boxOn() ? ' · Box' : ''}`);
+  if (auto && S.settings.apiKey) aiProgress(t.id, { updId: u.id });
+};
+/* ✦ Kemajuan automatik: Automated menilai % siap daripada keterangan, semua kemas kini (remark + lampiran) & jadual */
+const PROG_RUN = {};
+const PROG_PROMPT = `Anda pengurus projek IT yang menilai kemajuan SATU tugasan.
+Berdasarkan keterangan/jalan kerja tugasan, SEMUA kemas kini kemajuan (remark) dan lampiran (screenshot/dokumen bukti), anggarkan peratus SIAP sebenar tugasan (0-100) — nilai berdasarkan bukti kerja yang telah dibuat berbanding skop jalan kerja, BUKAN berdasarkan masa berlalu.
+- Kelulusan/permohonan sahaja tanpa kerja fizikal = kemajuan rendah. Skop siap sepenuhnya dengan bukti = 100.
+- Jika ada halangan (cth respond negatif, menunggu kelulusan) nyatakan dalam sebab dan cadang status "Tertangguh" hanya jika kerja benar-benar terhenti.
+Jawab HANYA JSON satu baris: {"progress":<0-100 integer>,"status":"Belum|Berjalan|Selesai|Tertangguh","reason":"<1-2 ayat Bahasa Melayu ringkas: apa yang telah siap & apa yang berbaki>"}`;
+async function aiProgress(tid, { updId, silent = true, onDone } = {}) {
+  const p = P(), t = p?.tasks.find(x => x.id === tid); if (!t || PROG_RUN[tid]) return;
+  if (!S.settings.apiKey) { openSettings(); return toast('Masukkan Automated API key dahulu'); }
+  PROG_RUN[tid] = 1; render();
+  try {
+    const us = (t.updates || []).slice().sort((a, b) => (a.date || '').localeCompare(b.date || '') || a.at - b.at);
+    const info = { tugasan: t.title, keterangan_jalan_kerja: t.desc || '', jalan_kerja_ai: (t.ai?.text || '').slice(0, 4000), mula: t.start, tamat: t.end, hari_ini: fd(today()), status_semasa: t.status, kemajuan_semasa: t.progress || 0,
+      bergantung_pada: (t.deps || []).map(d => { const x = p.tasks.find(y => y.id === d); return x ? `${x.title} (${x.status}, ${x.progress || 0}%)` : ''; }),
+      kemas_kini: us.map(u => ({ tarikh: u.date, status: u.status, kemajuan_dilapor: u.progress, remark: u.remark, lampiran: (u.docs || []).map(d => d.name) })) };
+    const ids = new Set(us.flatMap(u => (u.docs || []).map(d => d.id)));
+    const docs = (await docsOf(p.id)).filter(d => ids.has(d.id) && d.data).slice(-8);
+    const content = [...docBlocks(docs, 60000), { type: 'text', text: `MAKLUMAT TUGASAN (JSON):
+${JSON.stringify(info, null, 1)}
+
+Nilai kemajuan tugasan ini. Jawab JSON sahaja.` }];
+    const out = await claudeStream({ system: PROG_PROMPT, content, maxTokens: 600, onStatus: m => !silent && toast(m) });
+    const m = out.match(/\{[\s\S]*\}/); const j = m ? JSON.parse(m[0]) : null;
+    if (!j || isNaN(+j.progress)) throw new Error('Jawapan tidak sah');
+    const pr = Math.max(0, Math.min(100, Math.round(+j.progress))), st = ['Belum', 'Berjalan', 'Selesai', 'Tertangguh'].includes(j.status) ? j.status : (pr >= 100 ? 'Selesai' : pr > 0 ? 'Berjalan' : t.status);
+    const t2 = P()?.tasks.find(x => x.id === tid) || t;
+    t2.aiProg = { progress: pr, status: st, reason: String(j.reason || '').slice(0, 400), at: Date.now() };
+    if (onDone) onDone(t2.aiProg);
+    else {
+      t2.progress = pr; t2.status = st;
+      const u = updId ? (t2.updates || []).find(x => x.id === updId) : null; if (u) { u.progress = pr; u.status = st; u.aiProg = 1; }
+      save(); render(); toast(`✦ Kemajuan automatik: ${t2.title} → ${pr}%`);
+    }
+  } catch (e) { toast('✦ Kemajuan automatik gagal: ' + (e.message || e)); }
+  finally { delete PROG_RUN[tid]; render(); }
+}
+window.aiProgress = aiProgress;
+window.aiProgForm = id => {
+  if (!id) return toast('Simpan tugasan dahulu');
+  const b = $('#t_pauto'); if (b) { b.disabled = true; b.innerHTML = '<span class="spin"></span>'; }
+  aiProgress(id, { silent: false, onDone: r => { if ($('#t_p')) { $('#t_p').value = r.progress; $('#t_st').value = r.status; $('#t_preason').innerHTML = `✦ ${r.progress}% · ${esc(r.status)} — ${esc(r.reason)}`; } } })
+    .finally(() => { const b = $('#t_pauto'); if (b) { b.disabled = false; b.innerHTML = '✦ Auto'; } });
 };
 window.delUpdate = async (tid, uidd) => {
   const p = P(), t = p.tasks.find(x => x.id === tid), u = t?.updates?.find(x => x.id === uidd); if (!u) return;
@@ -1881,8 +1930,8 @@ async function buildCSVs() {
   out['projek.csv'] = toCSV(['id', 'nama', 'objektif', 'keterangan', 'pemilik', 'tarikh_mula', 'tarikh_sasaran', 'dicipta', 'dikemaskini', 'arahan_ai', 'jenis', 'diduplicate_daripada_id', 'diduplicate_daripada', 'diduplicate_pada'],
     P_.map(p => [p.id, p.name, p.objective, p.desc, p.owner, p.start, p.end, iso(p.createdAt), iso(p.updatedAt || p.createdAt), p.aiNote, projType(p), p.dupFrom?.id || '', p.dupFrom?.name || '', iso(p.dupFrom?.at)]));
   const tr = [];
-  P_.forEach(p => p.tasks.forEach((t, i) => tr.push([p.id, p.name, t.id, i + 1, t.phase, t.title, t.desc, t.pic, t.start, t.end, calDays(t.start, t.end), workDays(t.start, t.end), t.hours, taskHours(t), t.progress, t.status, t.priority, (t.deps || []).join(';'), (t.deps || []).map(d => p.tasks.find(x => x.id === d)?.title || '').join('; '), t.ai?.text ? JSON.stringify(t.ai) : '', t.pert ? JSON.stringify(t.pert) : ''])));
-  out['tugasan.csv'] = toCSV(['projek_id', 'projek', 'id', 'susunan', 'fasa', 'tugasan', 'keterangan', 'pic', 'mula', 'tamat', 'hari', 'hari_kerja', 'jam_ditetapkan', 'jam', 'kemajuan', 'status', 'keutamaan', 'bergantung_id', 'bergantung_pada', 'jalan_kerja', 'pert'], tr);
+  P_.forEach(p => p.tasks.forEach((t, i) => tr.push([p.id, p.name, t.id, i + 1, t.phase, t.title, t.desc, t.pic, t.start, t.end, calDays(t.start, t.end), workDays(t.start, t.end), t.hours, taskHours(t), t.progress, t.status, t.priority, (t.deps || []).join(';'), (t.deps || []).map(d => p.tasks.find(x => x.id === d)?.title || '').join('; '), t.ai?.text ? JSON.stringify(t.ai) : '', t.pert ? JSON.stringify(t.pert) : '', t.aiProg ? JSON.stringify(t.aiProg) : ''])));
+  out['tugasan.csv'] = toCSV(['projek_id', 'projek', 'id', 'susunan', 'fasa', 'tugasan', 'keterangan', 'pic', 'mula', 'tamat', 'hari', 'hari_kerja', 'jam_ditetapkan', 'jam', 'kemajuan', 'status', 'keutamaan', 'bergantung_id', 'bergantung_pada', 'jalan_kerja', 'pert', 'kemajuan_ai'], tr);
   const ar = [];
   P_.forEach(p => p.claude && ar.push([p.id, p.name, 'claude_projek', iso(p.claude.at), JSON.stringify(p.claude)]));
   P_.forEach(p => Object.entries(p.ai || {}).forEach(([k, o]) => o && o.text && ar.push([p.id, p.name, k, iso(o.at), o.text])));
@@ -1936,8 +1985,8 @@ async function projectFiles(p) {
   out['projek.csv'] = toCSV(['perkara', 'nilai'], [['Nama', p.name], ['Jenis', projType(p)], ['Objektif', p.objective], ['Keterangan', p.desc], ['Pemilik', p.owner], ['Tarikh mula', p.start], ['Tarikh sasaran', p.end],
     ['Jadual tugasan', `${sp.start || ''} → ${sp.end || ''}`], ['Hari kalendar', calDays(sp.start, sp.end)], ['Hari kerja', workDays(sp.start, sp.end)], ['Jumlah jam', Math.round(a.totH)],
     ['Kemajuan %', a.prog.toFixed(0)], ['SPI', a.spi.toFixed(2)], ['Skor kesihatan', a.score], ['ID projek', p.id], ['Dikemaskini', iso(p.updatedAt || p.createdAt)]]);
-  out['susun_atur_tugasan.csv'] = toCSV(['no', 'fasa', 'tugasan', 'keterangan', 'pic', 'mula', 'tamat', 'hari', 'hari_kerja', 'jam', 'kemajuan', 'status', 'keutamaan', 'bergantung_pada'],
-    p.tasks.map((t, i) => [i + 1, t.phase, t.title, t.desc, t.pic, t.start, t.end, calDays(t.start, t.end), workDays(t.start, t.end), taskHours(t), t.status === 'Selesai' ? 100 : (t.progress || 0), t.status, t.priority, (t.deps || []).map(d => p.tasks.find(x => x.id === d)?.title || '').join('; ')]));
+  out['susun_atur_tugasan.csv'] = toCSV(['no', 'fasa', 'tugasan', 'keterangan', 'pic', 'mula', 'tamat', 'hari', 'hari_kerja', 'jam', 'kemajuan', 'status', 'keutamaan', 'bergantung_pada', 'kemajuan_automatik_sebab'],
+    p.tasks.map((t, i) => [i + 1, t.phase, t.title, t.desc, t.pic, t.start, t.end, calDays(t.start, t.end), workDays(t.start, t.end), taskHours(t), t.status === 'Selesai' ? 100 : (t.progress || 0), t.status, t.priority, (t.deps || []).map(d => p.tasks.find(x => x.id === d)?.title || '').join('; '), t.aiProg ? `${t.aiProg.progress}% — ${t.aiProg.reason}` : '']));
   const docs = await docsOf(p.id);
   const cl = p.claude?.project;
   if (cl) {
@@ -1980,7 +2029,7 @@ async function pullMerge() {
     const loc = S.projects.find(p => p.id === r.id);
     if (loc && (loc.updatedAt || loc.createdAt || 0) >= rUpd) return;
     const tasks = tr.filter(t => t.projek_id === r.id).sort((a, b) => (+a.susunan) - (+b.susunan)).map(t => ({ id: t.id, phase: t.fasa, title: t.tugasan, desc: t.keterangan, pic: t.pic, start: t.mula, end: t.tamat,
-      hours: t.jam_ditetapkan === '' ? '' : Number(t.jam_ditetapkan), progress: Number(t.kemajuan) || 0, status: t.status || 'Belum', priority: t.keutamaan || 'Sederhana', deps: (t.bergantung_id || '').split(';').filter(Boolean), ...(t.jalan_kerja ? (() => { try { return { ai: JSON.parse(t.jalan_kerja) }; } catch (e) { return {}; } })() : {}), ...(t.pert ? (() => { try { return { pert: JSON.parse(t.pert) }; } catch (e) { return {}; } })() : {}) }));
+      hours: t.jam_ditetapkan === '' ? '' : Number(t.jam_ditetapkan), progress: Number(t.kemajuan) || 0, status: t.status || 'Belum', priority: t.keutamaan || 'Sederhana', deps: (t.bergantung_id || '').split(';').filter(Boolean), ...(t.jalan_kerja ? (() => { try { return { ai: JSON.parse(t.jalan_kerja) }; } catch (e) { return {}; } })() : {}), ...(t.pert ? (() => { try { return { pert: JSON.parse(t.pert) }; } catch (e) { return {}; } })() : {}), ...(t.kemajuan_ai ? (() => { try { return { aiProg: JSON.parse(t.kemajuan_ai) }; } catch (e) { return {}; } })() : {}) }));
     let claude = null; const ai = {}; ar.filter(a => a.projek_id === r.id).forEach(a => { if (a.jenis === 'claude_projek') { try { claude = JSON.parse(a.teks); } catch (e) {} return; } ai[a.jenis] = { text: a.teks, at: ms(a.masa) }; if (a.jenis === 'struktur') { const pl = parsePlan(a.teks); if (pl) ai[a.jenis].plan = pl; } if (a.jenis === 'durasi') { const j = parseJsonBlock(a.teks); if (j) ai[a.jenis].plan = j; } if (a.jenis === 'susunatur') { const j = parseJsonBlock(a.teks); if (Array.isArray(j?.tasks)) ai[a.jenis].plan = j.tasks; } });
     const np = { id: r.id, name: r.nama, objective: r.objektif, desc: r.keterangan, owner: r.pemilik, start: r.tarikh_mula, end: r.tarikh_sasaran, createdAt: ms(r.dicipta), updatedAt: rUpd, aiNote: r.arahan_ai, type: r.jenis || 'IT', dupFrom: r.diduplicate_daripada_id ? { id: r.diduplicate_daripada_id, name: r.diduplicate_daripada, at: ms(r.diduplicate_pada) } : undefined, tasks, ai };
     np.tasks.forEach(t => { const us = ur.filter(u => u.projek_id === r.id && u.tugasan_id === t.id); if (us.length) t.updates = us.map(u => ({ id: u.id, date: u.tarikh, status: u.status, progress: +u.kemajuan || 0, remark: u.remark, by: u.oleh, at: ms(u.direkod) || Date.now(), docs: (() => { try { return JSON.parse(u.lampiran_json || '[]'); } catch (e) { return []; } })() })); });
