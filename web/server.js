@@ -9,6 +9,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const VERSION = '2.38 (2027-01-02)';
 const https = require('https');
 const dns = require('dns');
 try { dns.setDefaultResultOrder('ipv4first'); } catch {}
@@ -386,7 +387,7 @@ async function pushCsv() {
 /* ------------------------------------------------------------------ HTTP */
 function send(res, code, body, type = 'application/json; charset=utf-8', extra = {}) {
   const b = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
-  res.writeHead(code, { 'Content-Type': type, 'Content-Length': b.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...extra });
+  res.writeHead(code, { 'Content-Type': type, 'Content-Length': b.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-ISD-Version': VERSION, ...extra });
   res.end(b);
 }
 const J = (res, o, code = 200) => send(res, code, o);
@@ -656,9 +657,10 @@ async function handle(req, res) {
   if (BASE && p.startsWith(BASE)) p = p.slice(BASE.length) || '/';
   const key = `${req.method} ${p}`;
   try {
-    if (p === '/health') return send(res, 200, 'ok', 'text/plain');
+    if (p === '/health') return send(res, 200, 'ok v' + VERSION, 'text/plain');
+    if (p === '/api/version') return send(res, 200, { v: VERSION });
     if (p === '/diag') {   // semakan sambungan Box (tiada data sensitif)
-      const out = { masa: new Date().toISOString(), box: MAIN.base, boxOrigin: BOX_ORIGIN || '(domain awam)', tlsInsecure: process.env.BOX_TLS_INSECURE === '1' };
+      const out = { versi: VERSION, masa: new Date().toISOString(), box: MAIN.base, boxOrigin: BOX_ORIGIN || '(domain awam)', tlsInsecure: process.env.BOX_TLS_INSECURE === '1' };
       try { const r = await dav(MAIN, 'GET', F.USERS); out.users = r.code === 200 ? 'OK' : 'HTTP ' + r.code; } catch (e) { out.users = 'GAGAL: ' + e.message; }
       try { const r = await dav(ATT, 'GET', 'tiada.txt'); out.attachment = 'OK (HTTP ' + r.code + ')'; } catch (e) { out.attachment = 'GAGAL: ' + e.message; }
       return J(res, out);
@@ -695,7 +697,9 @@ async function handle(req, res) {
     send(res, 404, 'Tiada', 'text/plain');
   } catch (e) {
     console.error(key, e);
-    if (p.startsWith('/api/')) J(res, { err: e.message || 'ralat pelayan' }, 500); else send(res, 500, 'Ralat pelayan: ' + e.message, 'text/plain');
+    if (p.startsWith('/api/')) J(res, { err: e.message || 'ralat pelayan' }, 500); else send(res, 503, '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="6"><title>ANUAR ISD</title>' +
+      '<body style="background:#161412;color:#eee;font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:90vh;text-align:center"><div><h2>ANUAR ISD</h2>' +
+      '<p>Pelayan sedang menyambung semula ke Box…</p><p style="opacity:.6;font-size:13px">' + String(e.message).replace(/[<>&]/g, '') + '</p><p style="opacity:.6;font-size:13px">Halaman akan dimuat semula sendiri.</p></div>', 'text/html; charset=utf-8');
   }
 }
 

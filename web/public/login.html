@@ -67,7 +67,7 @@ body.glass .btn{background:#e0352b;box-shadow:0 8px 22px rgba(224,53,43,.45)}bod
  </div>
 
  <div id="msg"></div>
- <div class="lnk"><span id="thm" onclick="tgl()"></span> • Versi web</div>
+ <div class="lnk"><span id="thm" onclick="tgl()"></span> • Versi web <span id="ver"></span></div>
 </div>
 <script>
 let TH='glass';
@@ -96,4 +96,5 @@ async function doReg(){ if(!v('rw')){msg('Pilih zon / Admin',false);return} if(v
  if(r.ok){tab('L');msg('Permohonan dihantar. Tunggu kelulusan Root.',true)} else msg(r.err||'Gagal',false)}
 document.getElementById('lpin').addEventListener('keydown',e=>{if(e.key=='Enter')doLogin()});
 let t0='glass'; try{t0=localStorage.getItem('theme')||'glass'}catch(e){} thm(t0);
-</script></body></html>
+</script><script>fetch((typeof B!='undefined'?B:'')+'/api/version').then(r=>r.json()).then(j=>{document.getElementById('ver').textContent=j.v}).catch(()=>{})</script>
+</body></html>
